@@ -70,7 +70,7 @@ addSbtPlugin("org.typelevel" % "sbt-typelevel-site" % "0.8.7")
 // the docs build on the latest mdoc (and its compiler-API fixes) regardless
 // of that transitive pin. Drop this line when sbt-typelevel ships a release
 // that already pins >= 2.9.2.
-addSbtPlugin("org.scalameta" % "sbt-mdoc" % "2.9.2")
+addSbtPlugin("org.scalameta" % "sbt-mdoc" % "2.10.0")
 
 // `unused-code-plugin` from xuwei-k contributes the `WarnUnusedCode` /
 // `ErrorUnusedCode` / `RemoveUnusedCode` Scalafix `SyntacticRule`s,
