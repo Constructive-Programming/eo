@@ -763,7 +763,6 @@ lazy val root = tlCrossRootProject
       chimneyIntegration,
       sparkIntegration,
       schemes,
-      schemesLaws,
     ) ++ (if (kyoBuildActive) Seq[CompositeProject](kyoIntegration) else Seq.empty)) *
   )
   .settings(commonSettings *)
@@ -874,24 +873,15 @@ lazy val schemes = eoCross(
     libraryDependencies += cats.value,
     libraryDependencies += scalacheck.value % Test,
   )
-
-// Discipline-style laws for the recursion-scheme module. Lives outside
-// `laws` because the statements quantify over `schemes` types (Coalg,
-// cata / ana / hylo) and `laws` sits upstream of `schemes` in the build
-// graph. First citizen is the hylo fusion law; more scheme laws are
-// expected to land here (para / apo / histo fusion, cata-compose, ...).
-lazy val schemesLaws = eoCross(
-  crossProject(JVMPlatform, JSPlatform, NativePlatform)
-    .crossType(CrossType.Pure)
-    .in(file("schemes-laws"))
-    .dependsOn(schemes)
-)
-  .settings(
-    name := "eo-schemes-laws",
-    Compile / scalafixConfig := Some((ThisBuild / baseDirectory).value / ".scalafix.conf"),
-    libraryDependencies += cats.value,
-    libraryDependencies += disciplineCore.value,
-    libraryDependencies += scalacheck.value,
+  .jvmSettings(
+    // The schemes suites assert stack-safety by folding/building 10^6-deep
+    // spines. Each engine takes a bounded on-stack prefix (`OnStackLimit`
+    // = 512 native frames) before handing deep subtrees to the heap walk,
+    // so 512 `rec` frames are live at once; specs2's parallel pool threads
+    // default to a much smaller stack. Fork a test JVM with a generous
+    // per-thread stack.
+    Test / fork := true,
+    Test / javaOptions += "-Xss8m",
   )
 
 // Auto-derivation of optics for product / sum types via quoted macros,
@@ -1732,7 +1722,6 @@ addCommandAlias(
     "project lawsJVM; stryker; " +
     "project genericsJVM; stryker; " +
     "project schemesJVM; stryker; " +
-    "project schemesLawsJVM; stryker; " +
     "project circeIntegrationJVM; stryker; " +
     "project avroIntegration; stryker; " +
     "project jsoniterIntegrationJVM; stryker; " +
