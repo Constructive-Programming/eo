@@ -92,7 +92,7 @@ addSbtPlugin("com.github.sbt" % "sbt-unidoc" % "0.6.1")
 // sbt-typelevel already brings sbt-scalajs-crossproject / sbt-scala-native-crossproject
 // transitively; the platform plugins themselves are explicit.
 addSbtPlugin("org.scala-js" % "sbt-scalajs" % "1.23.0")
-addSbtPlugin("org.scala-native" % "sbt-scala-native" % "0.5.12")
+addSbtPlugin("org.scala-native" % "sbt-scala-native" % "0.5.13")
 addSbtPlugin("org.portable-scala" % "sbt-scalajs-crossproject" % "1.4.0")
 addSbtPlugin("org.portable-scala" % "sbt-scala-native-crossproject" % "1.4.0")
 
