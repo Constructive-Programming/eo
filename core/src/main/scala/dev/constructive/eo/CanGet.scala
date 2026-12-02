@@ -17,6 +17,7 @@ import optics.Optic
   * Every `CanGet` is a [[CanFold]] over its one focus: `foldMap(f)(s) = f(get(s))`. A query for
   * `CanFold[S, A]` searches only `CanFold`'s companion, so the subtyping adds no ambiguity there.
   */
+@FunctionalInterface
 trait CanGet[S, A] extends CanFold[S, A]:
   def get(s: S): A
 
@@ -32,8 +33,7 @@ object CanGet:
     * given wins over this one by specificity, so this instance only serves optics known at the
     * generic `Optic[…, F]` type.
     */
-  given [S, T, A, B, F[_, _]](using o: Optic[S, T, A, B, F], acc: Accessor[F]): CanGet[S, A] =
-    s => o.get(s)
+  given [S, T, A, B, F[_, _]](using o: Optic[S, T, A, B, F], acc: Accessor[F]): CanGet[S, A] = o.get
 
 export optics.Optic.get
 

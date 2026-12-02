@@ -10,6 +10,7 @@ import optics.Optic
   * evidence over the optic's existential `X`. Construct it explicitly: `CanTransform.from(myLens)`.
   * See [[CanGet]] for the doctrine and the coherence rule.
   */
+@FunctionalInterface
 trait CanTransform[T, D, B]:
   def transform(f: D => B): T => T
 
@@ -19,8 +20,7 @@ object CanTransform:
   def from[S, T, A, B, D, F[_, _]](o: Optic[S, T, A, B, F])(using
       ff: ForgetfulFunctor[F],
       ev: T => F[o.X, D],
-  ): CanTransform[T, D, B] =
-    f => o.transform(f)
+  ): CanTransform[T, D, B] = o.transform
 
 export optics.Optic.transform
 

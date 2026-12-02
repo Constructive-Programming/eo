@@ -9,6 +9,7 @@ import optics.Optic
   * Prefer this trait in consuming signatures; see [[CanGet]] for the doctrine and the coherence
   * rule.
   */
+@FunctionalInterface
 trait CanReverseGet[T, B]:
   def reverseGet(b: B): T
 
@@ -20,8 +21,7 @@ object CanReverseGet:
   given [S, T, A, B, F[_, _]](using
       o: Optic[S, T, A, B, F],
       ra: ReverseAccessor[F],
-  ): CanReverseGet[T, B] =
-    b => o.reverseGet(b)
+  ): CanReverseGet[T, B] = o.reverseGet
 
 export optics.Optic.reverseGet
 
