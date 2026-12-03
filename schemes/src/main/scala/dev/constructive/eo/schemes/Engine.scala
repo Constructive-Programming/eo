@@ -65,8 +65,9 @@ private[schemes] object Engine:
   def refold[M[_], N, R](walk: Walk[M, ?, N, R]): N => M[R] = n => new OnStack(walk).run(n)
 
   /** Nesting budget for [[refold]]'s on-stack path: one per level plus one per earlier sibling,
-    * since under a strict `M` each sibling runs inside the previous one's `flatMap`. A lazy `M`
-    * (`Eval`) nests less, so the count over-estimates there. `Plated.transformM`'s limit.
+    * since under a strict `M` that wraps each result (`Writer`) each sibling runs inside the
+    * previous one's `flatMap`. `Option`, `Either` and a lazy `M` (`Eval`) nest less, so the count
+    * over-estimates there. `Plated.transformM`'s limit.
     */
   final private val OnStackMLimit = 256
 
@@ -75,8 +76,13 @@ private[schemes] object Engine:
     * current child, end, budget) in `ints`. The continuations — `this` for a child's result,
     * `onLayer` / `onEarly` for an effectful step — are shared by every node: whichever runs belongs
     * to the innermost open node, because `M` sequences them in the walk's own order, even when it
-    * defers them (`Eval`). A plain result (a pure fold, an early `Left`) skips `M`: it is handed
-    * over as [[Plain]], the value in `plain`.
+    * defers them (`Eval`).
+    *
+    * A value ready at once skips `M`: a pure fold or an early `Left` hands its result over as
+    * `done` (`M.pure` of [[Plain]]), the value in `plain`. [[seq]] arms each continuation before
+    * `M.flatMap` calls it: one that `M` runs at once (`Option`, `Either`) only hands its value back
+    * the same way, and the walk goes on in the caller's frame — no `M.pure` per node, and no
+    * `flatMap` frame left under the subtree. One that `M` defers runs the walk itself.
     */
   final private class OnStack[M[_], F[_], N, R](walk: Walk[M, F, N, R]) extends (R => M[R]):
     import walk.{alg, step, F, M}
@@ -86,6 +92,7 @@ private[schemes] object Engine:
     private var fp = 0
     private var plain: Any = null
     private var cursor = 0
+    private var armed = false
 
     private val push: (Unit, N) => Unit = (_, c) => pushVal(c)
 
@@ -93,20 +100,46 @@ private[schemes] object Engine:
       cursor += 1
       vals(cursor - 1)
 
-    private val onLayer: F[N] => M[R] = l => lift(expand(l))
-    private val onEarly: Either[R, F[N]] => M[R] = e => lift(early(e))
+    /** `M`'s [[Plain]]: what a step hands back for a result it put in `plain`. */
+    private val done: M[R] = M.pure(Plain.asInstanceOf[R])
 
-    def run(n: N): M[R] = lift(rec(n, 0))
+    private val onLayer: F[N] => M[R] = l => if disarm() then plainly(l) else expand(l)
+    private val onEarly: Either[R, F[N]] => M[R] = e => if disarm() then plainly(e) else early(e)
+    private val expandAny: Any => M[R] = l => expand(l.asInstanceOf[F[N]])
+    private val earlyAny: Any => M[R] = e => early(e.asInstanceOf[Either[R, F[N]]])
+    private val childAny: Any => M[R] = child
 
-    def apply(r: R): M[R] = lift(child(r))
+    def run(n: N): M[R] =
+      val m = rec(n, 0)
+      if isDone(m) then M.pure(plain.asInstanceOf[R]) else M.map(m)(resolve)
 
-    private def isPlain(m: M[R]): Boolean = m.asInstanceOf[AnyRef] eq Plain
+    def apply(r: R): M[R] = if disarm() then plainly(resolve(r)) else child(resolve(r))
 
-    private def lift(m: M[R]): M[R] = if isPlain(m) then M.pure(plain.asInstanceOf[R]) else m
+    private def resolve(r: R): R =
+      if r.asInstanceOf[AnyRef] eq Plain then plain.asInstanceOf[R] else r
+
+    private def isDone(m: M[R]): Boolean = m.asInstanceOf[AnyRef] eq done.asInstanceOf[AnyRef]
 
     private def plainly(r: Any): M[R] =
       plain = r
-      Plain.asInstanceOf[M[R]]
+      done
+
+    private def disarm(): Boolean =
+      val a = armed
+      armed = false
+      a
+
+    /** `M.flatMap(fa)(k)`, `k` armed. `done` (the value in `plain`) when `M` ran `k` at once and
+      * purely; else what goes on with `go` — `k` itself, if `M` defers it or fails.
+      */
+    private def seq[A](fa: M[A], k: A => M[R], go: Any => M[R]): M[R] =
+      armed = true
+      val m = M.flatMap(fa)(k)
+      if disarm() then m
+      else if isDone(m) then m
+      else
+        val v = plain // ran at once, but `M` wraps the result (`Writer`): go on under its effects
+        M.flatMap(m)(_ => go(v))
 
     private def pushVal(v: Any): Unit =
       if top == vals.length then
@@ -131,8 +164,12 @@ private[schemes] object Engine:
         step match
           case Step.Layer(f)  => expand(f(n))
           case Step.Early(f)  => early(f(n))
-          case Step.LayerM(f) => M.flatMap(f(n))(onLayer)
-          case Step.EarlyM(f) => M.flatMap(f(n))(onEarly)
+          case Step.LayerM(f) =>
+            val m = seq(f(n), onLayer, expandAny)
+            if isDone(m) then expand(plain.asInstanceOf[F[N]]) else m
+          case Step.EarlyM(f) =>
+            val m = seq(f(n), onEarly, earlyAny)
+            if isDone(m) then early(plain.asInstanceOf[Either[R, F[N]]]) else m
 
     private def early(e: Either[R, F[N]]): M[R] =
       e match
@@ -155,24 +192,30 @@ private[schemes] object Engine:
         pop()
         new Run(walk).resume(n, l)
       else
-        ints(f + 1) = first
         ints(f + 2) = top
-        next(rec(vals(first).asInstanceOf[N], ints(f + 3) + 1))
+        kids(f, first)
 
-    /** Continue with the child result `m`: plainly, or through `M`. */
-    private def next(m: M[R]): M[R] = if isPlain(m) then child(plain) else M.flatMap(m)(this)
+    /** Run the children of the node at `f` from slot `i` on, each result in its slot, then fold. */
+    @tailrec private def kids(f: Int, i: Int): M[R] =
+      ints(f + 1) = i
+      val m = rec(vals(i).asInstanceOf[N], ints(f + 3) + i - ints(f) - 1)
+      val r = if isDone(m) then m else seq(m, this, childAny)
+      if !isDone(r) then r
+      else
+        vals(i) = plain
+        if i + 1 < ints(f + 2) then kids(f, i + 1) else close(f)
 
     /** `r` is the innermost open node's current child's result: start on the next, or fold. */
     private def child(r: Any): M[R] =
       val f = fp - 4
       val i = ints(f + 1)
       vals(i) = r
-      if i + 1 < ints(f + 2) then
-        ints(f + 1) = i + 1
-        next(rec(vals(i + 1).asInstanceOf[N], ints(f + 3) + i - ints(f)))
-      else
-        cursor = ints(f) + 2
-        fold(F.map(vals(ints(f) + 1).asInstanceOf[F[Any]])(refill).asInstanceOf[F[R]])
+      if i + 1 < ints(f + 2) then kids(f, i + 1) else close(f)
+
+    /** Fold the node at `f`, its children's slots all results. */
+    private def close(f: Int): M[R] =
+      cursor = ints(f) + 2
+      fold(F.map(vals(ints(f) + 1).asInstanceOf[F[Any]])(refill).asInstanceOf[F[R]])
 
     /** Close the innermost open node and fold its layer of results. */
     private def fold(l: F[R]): M[R] =
