@@ -41,7 +41,7 @@ class BasisResolutionSuite extends munit.FunSuite:
 
   test("the deprecated untyped forwarders still resolve, beside the typed overloads") {
     given Plated[Bin] = Basis.plated[BinF, Bin]
-    val size = Unfold.algebra[Int, Int, PSVec](kids => 1 + kids.toList.sum)
+    val size = Unfold.algebra[Int, Int, PSVec](children => 1 + children.toList.sum)
     val (byPair, byPSVec, byInference, built, refold) = deprecatedCalls(size)
     assertEquals(byPair, 6)
     assertEquals(byPSVec, 5) // F = PSVec: the untyped overload is the more specific one
@@ -55,10 +55,10 @@ class BasisResolutionSuite extends munit.FunSuite:
 
   @nowarn("cat=deprecation")
   private def deprecatedCalls(size: Unfold[Int, Int, PSVec])(using Plated[Bin]) =
-    val leaves = Schemes.cata[Bin, Int]((b, kids) =>
+    val leaves = Schemes.cata[Bin, Int]((b, children) =>
       b match
         case Bin.Leaf(n) => n
-        case _           => kids(0) + kids(1)
+        case _           => children(0) + children(1)
     )
     val inferred: Getter[Bin, Int] = Schemes.cata(size)
     val coalg: Schemes.Coalg[Int, Bin] = n =>

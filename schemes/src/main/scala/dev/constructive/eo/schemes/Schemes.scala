@@ -256,9 +256,9 @@ object Schemes:
     /** Closure-carrying coalgebra (the anamorphism input): a seed yields its child seeds plus a
       * combiner from the built/folded child results. A leaf is `(PSVec.empty, _ => value)`. The
       * combiner is handed a `PSVec[R]` of the same length and order as the child-seed vector —
-      * index it consistently with that arity (reading `kids(1)` of a 1-element vector throws
-      * `IndexOutOfBounds`; ignoring `kids(2)` of a 3-element one silently drops that subtree). A
-      * builder that captures nothing (e.g. `ks => Node(ks(0), ks(1))`) is a singleton in Scala 3,
+      * index it consistently with that arity (reading `children(1)` of a 1-element vector throws
+      * `IndexOutOfBounds`; ignoring `children(2)` of a 3-element one silently drops that subtree).
+      * A builder that captures nothing (e.g. `ks => Node(ks(0), ks(1))`) is a singleton in Scala 3,
       * so the per-node cost of this bundled shape is just the tuple.
       */
     type Coalg[N, R] = N => (PSVec[N], PSVec[R] => R)
@@ -285,7 +285,7 @@ object Schemes:
       * `(S, PSVec[A]) => A` overload above, or the typed [[Schemes.cata]] over a pattern functor.
       */
     def cata[S, A](alg: Unfold[A, A, PSVec])(using Plated[S]): Getter[S, A] =
-      cata[S, A]((_, kids) => alg.embed(kids))
+      cata[S, A]((_, children) => alg.embed(children))
 
     /** Anamorphism as a `Review` (reverse-construction optic): a stack-safe unfold `Seed => S`
       * driven by a [[Coalg]]. Materializing — the built `S` is `O(nodes)`.
@@ -339,7 +339,7 @@ object Schemes:
     */
   final private val OnStackLimit = 512
 
-  /** Engine for the *build* scheme ([[untyped.ana]]) and — via a per-node `(kids, combine)`
+  /** Engine for the *build* scheme ([[untyped.ana]]) and — via a per-node `(children, combine)`
     * bundling of `expand` + `alg` — for the fused [[untyped.hylo]]. One [[untyped.Coalg]] call per
     * node yields its children and its combiner closure (stored in the frame on the heap path).
     * On-stack fast path below [[OnStackLimit]], heap `ArrayBuffer` machine past it; stack-safe for
@@ -355,14 +355,14 @@ object Schemes:
   private def unfoldCoalgRec[N, R](coalg: untyped.Coalg[N, R], n: N, depth: Int): R =
     if depth >= OnStackLimit then unfoldCoalgHeap(coalg, n)
     else
-      val (kids, combine) = coalg(n)
-      val k = kids.length
+      val (children, combine) = coalg(n)
+      val k = children.length
       if k == 0 then combine(PSVec.empty[R])
       else
         val out = new Array[Any](k)
         @tailrec def loop(i: Int): Unit =
           if i < k then
-            out(i) = unfoldCoalgRec(coalg, kids(i), depth + 1)
+            out(i) = unfoldCoalgRec(coalg, children(i), depth + 1)
             loop(i + 1)
         loop(0)
         combine(PSVec.unsafeWrap[R](out))
@@ -375,7 +375,7 @@ object Schemes:
   private def unfoldCoalgHeap[N, R](coalg: untyped.Coalg[N, R], root: N): R =
     final class Frame(
         val combine: PSVec[R] => R,
-        val kids: PSVec[N],
+        val children: PSVec[N],
         val out: Array[Any],
         var i: Int,
     )
@@ -384,17 +384,17 @@ object Schemes:
     val stack = new ArrayBuffer[Frame]()
     var ret: Any = null
     def enter(n: N): Unit =
-      val (kids, combine) = coalg(n)
-      if kids.isEmpty then ret = combine(PSVec.empty[R])
-      else stack.append(new Frame(combine, kids, new Array[Any](kids.length), 0))
+      val (children, combine) = coalg(n)
+      if children.isEmpty then ret = combine(PSVec.empty[R])
+      else stack.append(new Frame(combine, children, new Array[Any](children.length), 0))
     enter(root)
     @tailrec def loop(): R =
       if stack.isEmpty then ret.asInstanceOf[R]
       else
         val fr = stack.last
         if fr.i > 0 then fr.out(fr.i - 1) = ret
-        if fr.i < fr.kids.length then
-          val child = fr.kids(fr.i)
+        if fr.i < fr.children.length then
+          val child = fr.children(fr.i)
           fr.i += 1
           enter(child)
         else

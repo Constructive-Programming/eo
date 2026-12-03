@@ -53,13 +53,13 @@ object Basis:
   def plated[F[_], S](using B: Basis[F, S], F: Traverse[F]): Plated[S] =
     Plated.fromChildrenVec(
       s => PSVec.from(B.project.read(s)),
-      (parent, kids) => B.embed.embed(refill(B.project.read(parent), kids)),
+      (parent, children) => B.embed.embed(refill(B.project.read(parent), children)),
     )
 
-  /** `fa` with its slots replaced, in order, by `kids` (same arity). */
-  private[schemes] def refill[F[_], A, B](fa: F[A], kids: PSVec[B])(using F: Functor[F]): F[B] =
+  /** `fa` with its slots replaced, in order, by `children` (same arity). */
+  private[schemes] def refill[F[_], A, B](fa: F[A], children: PSVec[B])(using F: Functor[F]): F[B] =
     var i = -1
     F.map(fa) { _ =>
       i += 1
-      kids(i)
+      children(i)
     }

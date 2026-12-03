@@ -102,10 +102,10 @@ class SchemesSuite extends munit.ScalaCheckSuite:
     given Plated[Bin] = Basis.plated[BinF, Bin]
     val untyped = Schemes
       .untyped
-      .cata[Bin, Int]((b, kids) =>
+      .cata[Bin, Int]((b, children) =>
         b match
           case Bin.Leaf(n) => n
-          case _           => kids(0) + kids(1)
+          case _           => children(0) + children(1)
       )
     assertEquals(untyped.get(tree), 6)
     assertEquals(Plated.universe(tree).size, 5)

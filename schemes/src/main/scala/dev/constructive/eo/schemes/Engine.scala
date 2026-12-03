@@ -193,24 +193,24 @@ private[schemes] object Engine:
         new Run(walk).resume(n, l)
       else
         ints(f + 2) = top
-        kids(f, first)
+        children(f, first)
 
     /** Run the children of the node at `f` from slot `i` on, each result in its slot, then fold. */
-    @tailrec private def kids(f: Int, i: Int): M[R] =
+    @tailrec private def children(f: Int, i: Int): M[R] =
       ints(f + 1) = i
       val m = rec(vals(i).asInstanceOf[N], ints(f + 3) + i - ints(f) - 1)
       val r = if isDone(m) then m else seq(m, this, childAny)
       if !isDone(r) then r
       else
         vals(i) = plain
-        if i + 1 < ints(f + 2) then kids(f, i + 1) else close(f)
+        if i + 1 < ints(f + 2) then children(f, i + 1) else close(f)
 
     /** `r` is the innermost open node's current child's result: start on the next, or fold. */
     private def child(r: Any): M[R] =
       val f = fp - 4
       val i = ints(f + 1)
       vals(i) = r
-      if i + 1 < ints(f + 2) then kids(f, i + 1) else close(f)
+      if i + 1 < ints(f + 2) then children(f, i + 1) else close(f)
 
     /** Fold the node at `f`, its children's slots all results. */
     private def close(f: Int): M[R] =
@@ -296,11 +296,12 @@ private[schemes] object Engine:
             case Step.LayerM(f) => M.map(f(n))(onLayer)
             case Step.EarlyM(f) => M.map(f(n))(onEarly)
         case Expand =>
-          val kids = childArray(value.asInstanceOf[F[N]])(using F)
-          if kids.length == 0 then phase = Fold // no child: the layer already is a layer of results
+          val children = childArray(value.asInstanceOf[F[N]])(using F)
+          if children.length == 0 then
+            phase = Fold // no child: the layer already is a layer of results
           else
-            stack.append(new Frame(node.asInstanceOf[N], value, kids))
-            val _ = set(Visit, kids(0))
+            stack.append(new Frame(node.asInstanceOf[N], value, children))
+            val _ = set(Visit, children(0))
           drive()
         case Fold =>
           val n = node.asInstanceOf[N]
@@ -325,16 +326,16 @@ private[schemes] object Engine:
   /** A node on [[Run]]'s stack: its layer and its children, each slot overwritten with that child's
     * result. Doubles as the function that refills the layer, so a fold allocates no closure.
     */
-  final private class Frame[N](val node: N, layer: Any, kids: Array[Any]) extends (Any => Any):
+  final private class Frame[N](val node: N, layer: Any, children: Array[Any]) extends (Any => Any):
     private var i = 0
 
     /** Record `r` as the current child's result; `true` while children remain. */
     def offer(r: Any): Boolean =
-      kids(i) = r
+      children(i) = r
       i += 1
-      i < kids.length
+      i < children.length
 
-    def next(): Any = kids(i)
+    def next(): Any = children(i)
 
     /** The layer with each child replaced, in order, by its result. */
     def refilled[F[_]](using F: Functor[F]): Any =
@@ -342,16 +343,16 @@ private[schemes] object Engine:
       F.map(layer.asInstanceOf[F[Any]])(this)
 
     def apply(child: Any): Any =
-      val r = kids(i)
+      val r = children(i)
       i += 1
       r
 
-  private val NoKids = new Array[Any](0)
+  private val NoChildren = new Array[Any](0)
 
   /** `l`'s children in a fresh array (a shared empty one for a leaf). */
   private def childArray[F[_], N](l: F[N])(using F: Foldable[F]): Array[Any] =
     val n = F.foldLeft(l, 0)((i, _) => i + 1)
-    if n == 0 then NoKids
+    if n == 0 then NoChildren
     else
       val arr = new Array[Any](n)
       val _ = F.foldLeft(l, 0) { (i, c) =>

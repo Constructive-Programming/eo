@@ -67,24 +67,24 @@ object BinF:
         case NodeF(l, r) => Bin.Node(f(l), f(r))
 
 /** A rose tree (any number of children) and its pattern functor. */
-final case class Rose(label: Int, kids: List[Rose])
+final case class Rose(label: Int, children: List[Rose])
 
-final case class RoseF[+A](label: Int, kids: List[A])
+final case class RoseF[+A](label: Int, children: List[A])
 
 object RoseF:
 
   given Traverse[RoseF] with
 
     def traverse[G[_]: Applicative, A, B](fa: RoseF[A])(f: A => G[B]): G[RoseF[B]] =
-      fa.kids.traverse(f).map(RoseF(fa.label, _))
+      fa.children.traverse(f).map(RoseF(fa.label, _))
 
-    def foldLeft[A, B](fa: RoseF[A], b: B)(f: (B, A) => B): B = fa.kids.foldLeft(b)(f)
+    def foldLeft[A, B](fa: RoseF[A], b: B)(f: (B, A) => B): B = fa.children.foldLeft(b)(f)
 
     def foldRight[A, B](fa: RoseF[A], lb: Eval[B])(f: (A, Eval[B]) => Eval[B]): Eval[B] =
-      fa.kids.foldr(lb)(f)
+      fa.children.foldr(lb)(f)
 
   given Basis[RoseF, Rose] =
-    Basis(project = r => RoseF(r.label, r.kids), embed = f => Rose(f.label, f.kids))
+    Basis(project = r => RoseF(r.label, r.children), embed = f => Rose(f.label, f.children))
 
 /** Algebras, coalgebras and generators over [[Bin]] and [[Rose]]. */
 object TypedFixtures:
@@ -100,7 +100,7 @@ object TypedFixtures:
   val binSpine = Fold.coalgebra[Int, BinF, Int](n => if n <= 0 then LeafF(1) else NodeF(0, n - 1))
 
   /** Label sum. */
-  val roseSum = Unfold.algebra[Int, Int, RoseF](f => f.label + f.kids.sum)
+  val roseSum = Unfold.algebra[Int, Int, RoseF](f => f.label + f.children.sum)
 
   /** Seed `n` grows a node labelled `n` with up to three smaller children. */
   val roseGrow =
@@ -127,8 +127,8 @@ object TypedFixtures:
     for
       label <- Gen.choose(-100, 100)
       n <- Gen.choose(0, (size - 1).min(4))
-      kids <- Gen.listOfN(n, genRose((size - 1) / (n.max(1))))
-    yield Rose(label, kids)
+      children <- Gen.listOfN(n, genRose((size - 1) / (n.max(1))))
+    yield Rose(label, children)
 
   given arbBin: Arbitrary[Bin] = Arbitrary(Gen.sized(s => genBin(s.max(1))))
   given arbRose: Arbitrary[Rose] = Arbitrary(Gen.sized(s => genRose(s.max(1))))
