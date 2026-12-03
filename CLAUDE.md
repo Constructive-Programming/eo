@@ -85,12 +85,11 @@ sbt-typelevel aggregates are `rootJVM` / `rootJS` / `rootNative` (`sbt rootJS/te
   specs2 and is a known Native gap. munit-scalacheck must stay above discipline-munit's own 1.0.0
   (that one fails Native's interop phase against munit ≥ 1.1). Native tests link with the
   system clang.
-- **MiMa.** JS / Native artifacts first shipped in 1.3.0 (`newPlatform` sets
-  `tlVersionIntroduced := Map("3" -> "1.3.0")`), so releases after 1.3.0 are checked against it;
-  JVM keeps the 1.0.0 / 1.1.x / 1.2.x baselines. `tlBaseVersion` is 2.0, so sbt-typelevel's
-  default baseline (same-major tags) is EMPTY for every module until a 2.x release — the 1.x
-  artifacts were also `cats-eo*`, not `eo*`; only eo-schemes(-laws) is wired to the 1.x
-  `cats-eo-schemes*` releases (`catsEoBaseline`).
+- **MiMa.** `tlBaseVersion` is 2.0, a deliberate major release: binary compatibility with 1.x
+  (published as `cats-eo*`) is not a goal. sbt-typelevel's default baseline takes same-major tags
+  only, so it is EMPTY for every module until a 2.x release; no module carries a hand-written
+  baseline. JS / Native artifacts first shipped in 1.3.0 (`newPlatform` sets
+  `tlVersionIntroduced := Map("3" -> "1.3.0")`).
 - **JVM-only modules and why.** `avro` (Apache Avro is a Java library: reflection / `IndexedRecord`
   / `GenericData`, plus the Optional vulcan / jsoniter / circe bridges), `spark` (Spark has no
   Scala.js / Native build and the specs need a Connect server JVM), `benchmarks` / `sparkBench` /
