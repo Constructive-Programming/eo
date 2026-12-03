@@ -54,7 +54,7 @@ private[schemes] object Engine:
   private val IdMonad: Monad[Id] = Monad[Id]
 
   /** Whether `M` is cats' `Id`, whose effectful schemes are the pure ones. */
-  def isId(M: Monad[?]): Boolean = M eq IdMonad
+  inline def isId(M: Monad[?]): Boolean = M eq IdMonad
 
   /** The effectful engine, `Plated.transformM`'s hybrid: recurses on the stack while shallow,
     * sequencing each node's children left to right through `M.flatMap`, and hands a subtree that
