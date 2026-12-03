@@ -2,8 +2,9 @@ package dev.constructive.eo.schemes
 
 import scala.annotation.tailrec
 import scala.collection.mutable.ArrayBuffer
+import scala.compiletime.uninitialized
 
-import cats.{Foldable, Functor, Id, Monad, Traverse}
+import cats.{Functor, Id, Monad, Traverse}
 
 /** The engines under [[Schemes]]. */
 private[schemes] object Engine:
@@ -71,166 +72,263 @@ private[schemes] object Engine:
     */
   final private val OnStackMLimit = 256
 
-  /** One run of [[refold]]'s on-stack path. No heap frame per node: each open node keeps its node,
-    * its layer and its children (each overwritten by its result) in `vals`, and four ints (start,
-    * current child, end, budget) in `ints`. The continuations — `this` for a child's result,
-    * `onLayer` / `onEarly` for an effectful step — are shared by every node: whichever runs belongs
-    * to the innermost open node, because `M` sequences them in the walk's own order, even when it
-    * defers them (`Eval`).
+  /** One run of [[refold]]'s on-stack path. No heap frame per node: an [[Open]] per nesting level,
+    * reused, holds the open node there and its layer; the open nodes' children wait on `waiting`,
+    * their finished children's results on `results`. The continuations (`onLayer`, `onEarly`,
+    * `onResult`) are shared by every node: whichever runs belongs to the innermost open node,
+    * because `M` sequences them in the walk's own order, even when it defers them (`Eval`).
     *
-    * A value ready at once skips `M`: a pure fold or an early `Left` hands its result over as
-    * `done` (`M.pure` of [[Plain]]), the value in `plain`. [[seq]] arms each continuation before
-    * `M.flatMap` calls it: one that `M` runs at once (`Option`, `Either`) only hands its value back
-    * the same way, and the walk goes on in the caller's frame — no `M.pure` per node, and no
-    * `flatMap` frame left under the subtree. One that `M` defers runs the walk itself.
+    * A node's result never travels inside `M`: it is in `value` when the walk hands back `done`
+    * (`M.unit`), and goes straight on to the parent otherwise. Each continuation is *armed* before
+    * `M.flatMap` calls it ([[seq]]): one that `M` runs at once (`Option`, `Either`) only records
+    * its value, and the walk goes on in the caller's frame — no `M.pure` per node, and no `flatMap`
+    * frame left under the subtree. One that `M` defers runs the walk itself: the open nodes' frames
+    * are gone by then (`live`), so a node it closes hands its result on to its parent directly.
     */
-  final private class OnStack[M[_], F[_], N, R](walk: Walk[M, F, N, R]) extends (R => M[R]):
+  final private class OnStack[M[_], F[_], N, R](walk: Walk[M, F, N, R]) extends Stacks[N, R]:
     import walk.{alg, step, F, M}
-    private var vals = new Array[Any](32)
-    private var top = 0
-    private var ints = new Array[Int](32)
+
+    /** An open node: its layer, where its children sit on `waiting` and its children's results on
+      * `results`, the child running, and its nesting budget.
+      */
+    final private class Open:
+      var node: N = uninitialized
+      var layer: F[N] = uninitialized
+      var first = 0
+      var end = 0
+      var current = 0
+      var resultsFrom = 0
+      var budget = 0
+
+    private val frames = new ArrayBuffer[Open]()
     private var fp = 0
-    private var plain: Any = null
-    private var cursor = 0
+
+    /** Open nodes below `live` were left by a pending `M`: nothing waits for their result. */
+    private var live = 0
+
+    /** What a walk that did not hand back `done` handed back: an `M` still to run (`true`), or one
+      * that already ran but wraps the result in `value` in effects (`false`, `Writer`).
+      */
+    private var pending = false
     private var armed = false
+    private var value: R = uninitialized
+    private var layerNow: F[N] = uninitialized
+    private var earlyNow: Either[R, F[N]] = uninitialized
 
-    private val push: (Unit, N) => Unit = (_, c) => pushVal(c)
+    private val done: M[Unit] = M.unit
 
-    private val refill: Any => Any = _ =>
-      cursor += 1
-      vals(cursor - 1)
+    private val doneRef: AnyRef = done match
+      case d: AnyRef => d
+      case _         => new AnyRef
 
-    /** `M`'s [[Plain]]: what a step hands back for a result it put in `plain`. */
-    private val done: M[R] = M.pure(Plain.asInstanceOf[R])
+    private val onLayer: F[N] => M[Unit] = l =>
+      if disarm() then
+        layerNow = l
+        done
+      else
+        live = fp
+        expand(l)
 
-    private val onLayer: F[N] => M[R] = l => if disarm() then plainly(l) else expand(l)
-    private val onEarly: Either[R, F[N]] => M[R] = e => if disarm() then plainly(e) else early(e)
-    private val expandAny: Any => M[R] = l => expand(l.asInstanceOf[F[N]])
-    private val earlyAny: Any => M[R] = e => early(e.asInstanceOf[Either[R, F[N]]])
-    private val childAny: Any => M[R] = child
+    private val onEarly: Either[R, F[N]] => M[Unit] = e =>
+      if disarm() then
+        earlyNow = e
+        done
+      else
+        live = fp
+        early(e)
+
+    private val onResult: R => M[Unit] = r =>
+      if disarm() then
+        value = r
+        done
+      else
+        live = fp
+        handOn(r)
 
     def run(n: N): M[R] =
       val m = rec(n, 0)
-      if isDone(m) then M.pure(plain.asInstanceOf[R]) else M.map(m)(resolve)
+      if isDone(m) then M.pure(value) else M.map(m)(_ => value)
 
-    def apply(r: R): M[R] = if disarm() then plainly(resolve(r)) else child(resolve(r))
-
-    private def resolve(r: R): R =
-      if r.asInstanceOf[AnyRef] eq Plain then plain.asInstanceOf[R] else r
-
-    private def isDone(m: M[R]): Boolean = m.asInstanceOf[AnyRef] eq done.asInstanceOf[AnyRef]
-
-    private def plainly(r: Any): M[R] =
-      plain = r
-      done
+    /** Whether `m` is `done` itself: `M.flatMap` ran an armed continuation at once and kept no
+      * effect.
+      */
+    private def isDone(m: M[Unit]): Boolean = m match
+      case m: AnyRef => m eq doneRef
+      case _         => false
 
     private def disarm(): Boolean =
       val a = armed
       armed = false
       a
 
-    /** `M.flatMap(fa)(k)`, `k` armed. `done` (the value in `plain`) when `M` ran `k` at once and
-      * purely; else what goes on with `go` — `k` itself, if `M` defers it or fails.
-      */
-    private def seq[A](fa: M[A], k: A => M[R], go: Any => M[R]): M[R] =
+    /** `M.flatMap(fa)(k)`, `k` armed; `pending` if `M` did not run `k` (deferred or failed). */
+    private def seq[A](fa: M[A], k: A => M[Unit]): M[Unit] =
       armed = true
       val m = M.flatMap(fa)(k)
-      if disarm() then m
-      else if isDone(m) then m
-      else
-        val v = plain // ran at once, but `M` wraps the result (`Writer`): go on under its effects
-        M.flatMap(m)(_ => go(v))
+      pending = disarm()
+      m
 
-    private def pushVal(v: Any): Unit =
-      if top == vals.length then
-        vals = java
-          .util
-          .Arrays
-          .copyOf(vals.asInstanceOf[Array[AnyRef]], top * 2)
-          .asInstanceOf[Array[Any]]
-      vals(top) = v
-      top += 1
+    /** Go on with `body` under `m`, an `M` that ran at once but wraps its result (`Writer`). */
+    private def under(m: M[Unit], body: => M[Unit]): M[Unit] =
+      armed = true
+      val u = M.flatMap(m) { _ =>
+        if !disarm() then live = fp // `M` deferred this: the open nodes' frames are gone
+        val x = body
+        if isDone(x) then pending = false
+        x
+      }
+      if disarm() then pending = true
+      u
 
     /** `n`'s result; past the budget, the heap engine's. */
-    private def rec(n: N, budget: Int): M[R] =
-      if budget >= OnStackMLimit then new Run(walk).from(n)
+    private def rec(n: N, budget: Int): M[Unit] =
+      if budget >= OnStackMLimit then settle(new Run(walk).from(n), false)
       else
-        if fp == ints.length then ints = java.util.Arrays.copyOf(ints, fp * 2)
-        ints(fp) = top
-        ints(fp + 3) = budget
-        fp += 4
-        pushVal(n)
-        pushVal(null)
+        open(n, budget)
         step match
           case Step.Layer(f)  => expand(f(n))
           case Step.Early(f)  => early(f(n))
           case Step.LayerM(f) =>
-            val m = seq(f(n), onLayer, expandAny)
-            if isDone(m) then expand(plain.asInstanceOf[F[N]]) else m
+            val m = seq(f(n), onLayer)
+            if isDone(m) then expand(layerNow)
+            else if pending then m
+            else
+              val l = layerNow
+              under(m, expand(l))
           case Step.EarlyM(f) =>
-            val m = seq(f(n), onEarly, earlyAny)
-            if isDone(m) then early(plain.asInstanceOf[Either[R, F[N]]]) else m
+            val m = seq(f(n), onEarly)
+            if isDone(m) then early(earlyNow)
+            else if pending then m
+            else
+              val e = earlyNow
+              under(m, early(e))
 
-    private def early(e: Either[R, F[N]]): M[R] =
+    private def open(n: N, budget: Int): Unit =
+      if fp == frames.length then frames += new Open
+      val o = frames(fp)
+      o.node = n
+      o.budget = budget
+      o.first = waitingTop
+      o.resultsFrom = resultsTop
+      fp += 1
+
+    /** Close the innermost open node; whether a pending `M` had left it. */
+    private def pop(): Boolean =
+      fp -= 1
+      val o = frames(fp)
+      waitingTop = o.first
+      resultsTop = o.resultsFrom
+      val left = fp < live
+      if left then live = fp
+      left
+
+    private def early(e: Either[R, F[N]]): M[Unit] =
       e match
-        case Left(r) =>
-          pop()
-          plainly(r)
+        case Left(r)  => finish(r, pop())
         case Right(l) => expand(l)
 
     /** The innermost open node's layer is `l`: list its children and start on the first. */
-    private def expand(l: F[N]): M[R] =
-      val f = fp - 4
-      val start = ints(f)
-      vals(start + 1) = l
+    private def expand(l: F[N]): M[Unit] =
+      val o = frames(fp - 1)
+      o.layer = l
       F.foldLeft(l, ())(push)
-      val first = start + 2
-      if top == first then
-        fold(l.asInstanceOf[F[R]]) // no child: the layer already is a layer of results
-      else if ints(f + 3) + top - first >= OnStackMLimit then
-        val n = vals(start).asInstanceOf[N]
-        pop()
-        new Run(walk).resume(n, l)
+      if waitingTop == o.first then fold(o, noChildren(l))
+      else if o.budget + waitingTop - o.first >= OnStackMLimit then
+        val n = o.node
+        val left = pop()
+        settle(new Run(walk).resume(n, l), left)
       else
-        ints(f + 2) = top
-        children(f, first)
+        o.end = waitingTop
+        children(o, o.first)
 
-    /** Run the children of the node at `f` from slot `i` on, each result in its slot, then fold. */
-    @tailrec private def children(f: Int, i: Int): M[R] =
-      ints(f + 1) = i
-      val m = rec(vals(i).asInstanceOf[N], ints(f + 3) + i - ints(f) - 1)
-      val r = if isDone(m) then m else seq(m, this, childAny)
-      if !isDone(r) then r
+    /** Run the children of `o` from `i` on, each result onto `results`, then fold. */
+    @tailrec private def children(o: Open, i: Int): M[Unit] =
+      o.current = i
+      val m = rec(waitingAt(i), o.budget + i - o.first + 1)
+      if !isDone(m) then
+        if pending then m
+        else
+          val r = value
+          under(m, next(r))
       else
-        vals(i) = plain
-        if i + 1 < ints(f + 2) then children(f, i + 1) else close(f)
+        putResult(value)
+        if i + 1 < o.end then children(o, i + 1) else close(o)
 
     /** `r` is the innermost open node's current child's result: start on the next, or fold. */
-    private def child(r: Any): M[R] =
-      val f = fp - 4
-      val i = ints(f + 1)
-      vals(i) = r
-      if i + 1 < ints(f + 2) then children(f, i + 1) else close(f)
+    private def next(r: R): M[Unit] =
+      val o = frames(fp - 1)
+      putResult(r)
+      if o.current + 1 < o.end then children(o, o.current + 1) else close(o)
 
-    /** Fold the node at `f`, its children's slots all results. */
-    private def close(f: Int): M[R] =
-      cursor = ints(f) + 2
-      fold(F.map(vals(ints(f) + 1).asInstanceOf[F[Any]])(refill).asInstanceOf[F[R]])
+    /** Fold `o`, its children's results all on `results`. */
+    private def close(o: Open): M[Unit] =
+      fold(o, refilled(o.layer, o.resultsFrom)(using F))
 
-    /** Close the innermost open node and fold its layer of results. */
-    private def fold(l: F[R]): M[R] =
-      val n = vals(ints(fp - 4)).asInstanceOf[N]
-      pop()
+    /** Close `o`, the innermost open node, and fold its layer of results. */
+    private def fold(o: Open, l: F[R]): M[Unit] =
+      val n = o.node
+      val left = pop()
       alg match
-        case Alg.Pure(g) => plainly(g(n, l))
-        case Alg.InM(g)  => g(n, l)
+        case Alg.Pure(g) => finish(g(n, l), left)
+        case Alg.InM(g)  => settle(g(n, l), left)
 
-    private def pop(): Unit =
-      fp -= 4
-      top = ints(fp)
+    /** The node just closed has result `r`: hand it back, or on to its parent if it was `left`. */
+    private def finish(r: R, left: Boolean): M[Unit] =
+      if left then handOn(r)
+      else
+        value = r
+        done
 
-  /** [[OnStack]]'s marker for a result handed over plainly. */
-  private val Plain = new AnyRef
+    /** The node just closed has its result in `m`. */
+    private def settle(m: M[R], left: Boolean): M[Unit] =
+      val u = seq(m, onResult)
+      if isDone(u) then finish(value, left)
+      else if pending || !left then u // `onResult` hands it on when `M` runs it / `value` has it
+      else
+        val r = value
+        under(u, handOn(r))
+
+    /** Hand the result of a node no frame waits for to its parent, or keep it as the run's. */
+    private def handOn(r: R): M[Unit] =
+      if fp == 0 then
+        value = r
+        done
+      else next(r)
+
+  /** What both engines keep beside their open nodes: the children waiting to run (`waiting`, up to
+    * `waitingTop`) and the results of the finished ones (`results`, up to `resultsTop`).
+    */
+  abstract private class Stacks[N, R]:
+    private val waiting = new ArrayBuffer[N]()
+    private val results = new ArrayBuffer[R]()
+    private var cursor = 0
+    protected var waitingTop = 0
+    protected var resultsTop = 0
+
+    /** Push a child onto `waiting`: `F.foldLeft(layer, ())(push)` lists a layer's children. */
+    protected val push: (Unit, N) => Unit = (_, c) =>
+      if waitingTop < waiting.length then waiting(waitingTop) = c else waiting += c
+      waitingTop += 1
+
+    private val refill: N => R = _ =>
+      cursor += 1
+      results(cursor - 1)
+
+    protected def waitingAt(i: Int): N = waiting(i)
+
+    protected def putResult(r: R): Unit =
+      if resultsTop < results.length then results(resultsTop) = r else results += r
+      resultsTop += 1
+
+    /** `layer` with its children replaced, in order, by the results from `from` on. */
+    protected def refilled[F[_]](layer: F[N], from: Int)(using F: Functor[F]): F[R] =
+      cursor = from
+      F.map(layer)(refill)
+
+  /** A layer with no child already is a layer of results — the one cast in the engines: every other
+    * route to an `F[R]` maps the layer, allocating a copy of every leaf.
+    */
+  private def noChildren[F[_], N, R](l: F[N]): F[R] = l.asInstanceOf[F[R]]
 
   private val Continue: Either[Unit, Nothing] = Left(())
 
@@ -246,49 +344,63 @@ private[schemes] object Engine:
     * so a short-circuiting `M` (`Option`, `Either`) stops it at the first failure. Single-shot: the
     * run's state is mutable, so a monad that re-runs a continuation (`List`) is unsupported.
     *
-    * `value` is what `phase` says: the node to visit, the layer to expand or fold, or a finished
-    * result; `node` the node a layer belongs to.
+    * `phase` says which of `seed` (the node to visit), `layer` (its layer to expand), `folded` (a
+    * layer of results to fold) and `result` (a finished result) is current; `node` is the node a
+    * layer belongs to. The open nodes' children wait on `waiting`, their results on `results`.
     */
-  final private class Run[M[_], F[_], N, R](walk: Walk[M, F, N, R]):
-    import walk.{alg, step, F, M}
-    private val stack = new ArrayBuffer[Frame[N]]()
+  final private class Run[M[_], F[_], N, R](walk: Walk[M, F, N, R]) extends Stacks[N, R]:
+    private val stack = new ArrayBuffer[Frame[F, N]]()
+    import walk.{F, M}
     private var phase = Visit
-    private var node: Any = null
-    private var value: Any = null
+    private var node: N = uninitialized
+    private var seed: N = uninitialized
+    private var layer: F[N] = uninitialized
+    private var folded: F[R] = uninitialized
+    private var result: R = uninitialized
 
     // the continuations of the effectful steps and folds: record, then go round again
-    private val onLayer: F[N] => Either[Unit, R] = l => set(Expand, l)
+    private val onLayer: F[N] => Either[Unit, R] = l => expandNext(l)
     private val onEarly: Either[R, F[N]] => Either[Unit, R] = e => early(e)
-    private val onResult: R => Either[Unit, R] = r => set(Done, r)
+    private val onResult: R => Either[Unit, R] = r => doneWith(r)
 
-    private def set(p: Int, v: Any): Either[Unit, R] =
-      phase = p
-      value = v
+    private def visit(n: N): Either[Unit, R] =
+      phase = Visit
+      seed = n
+      Continue
+
+    private def expandNext(l: F[N]): Either[Unit, R] =
+      phase = Expand
+      layer = l
+      Continue
+
+    private def doneWith(r: R): Either[Unit, R] =
+      phase = Done
+      result = r
       Continue
 
     private def early(e: Either[R, F[N]]): Either[Unit, R] =
       e match
-        case Left(r)  => set(Done, r)
-        case Right(l) => set(Expand, l)
+        case Left(r)  => doneWith(r)
+        case Right(l) => expandNext(l)
 
     def from(root: N): M[R] =
-      val _ = set(Visit, root)
+      val _ = visit(root)
       M.tailRecM(())(_ => drive())
 
     /** Continue from `n`, whose step already gave the layer `l`. */
     def resume(n: N, l: F[N]): M[R] =
       node = n
-      val _ = set(Expand, l)
+      val _ = expandNext(l)
       M.tailRecM(())(_ => drive())
 
     @tailrec private def drive(): M[Either[Unit, R]] =
       phase match
         case Visit =>
-          val n = value.asInstanceOf[N]
+          val n = seed
           node = n
-          step match
+          walk.step match
             case Step.Layer(f) =>
-              val _ = set(Expand, f(n))
+              val _ = expandNext(f(n))
               drive()
             case Step.Early(f) =>
               val _ = early(f(n))
@@ -296,67 +408,47 @@ private[schemes] object Engine:
             case Step.LayerM(f) => M.map(f(n))(onLayer)
             case Step.EarlyM(f) => M.map(f(n))(onEarly)
         case Expand =>
-          val children = childArray(value.asInstanceOf[F[N]])(using F)
-          if children.length == 0 then
-            phase = Fold // no child: the layer already is a layer of results
+          val l = layer
+          val first = waitingTop
+          F.foldLeft(l, ())(push)
+          if waitingTop == first then
+            folded = noChildren(l)
+            phase = Fold
           else
-            stack.append(new Frame(node.asInstanceOf[N], value, children))
-            val _ = set(Visit, children(0))
+            stack.append(new Frame(node, l, first, waitingTop, resultsTop))
+            val _ = visit(waitingAt(first))
           drive()
         case Fold =>
-          val n = node.asInstanceOf[N]
-          val l = value.asInstanceOf[F[R]]
-          alg match
+          walk.alg match
             case Alg.Pure(f) =>
-              val _ = set(Done, f(n, l))
+              val _ = doneWith(f(node, folded))
               drive()
-            case Alg.InM(f) => M.map(f(n, l))(onResult)
+            case Alg.InM(f) => M.map(f(node, folded))(onResult)
         case _ =>
-          if stack.isEmpty then M.pure(Right(value.asInstanceOf[R]))
+          if stack.isEmpty then M.pure(Right(result))
           else
             val fr = stack.last
-            if fr.offer(value) then
-              val _ = set(Visit, fr.next())
+            putResult(result)
+            fr.next += 1
+            if fr.next < fr.end then
+              val _ = visit(waitingAt(fr.next))
             else
               val _ = stack.dropRightInPlace(1)
+              waitingTop = fr.first
               node = fr.node
-              val _ = set(Fold, fr.refilled(using F))
+              folded = refilled(fr.layer, fr.resultsFrom)(using F)
+              resultsTop = fr.resultsFrom
+              phase = Fold
             drive()
 
-  /** A node on [[Run]]'s stack: its layer and its children, each slot overwritten with that child's
-    * result. Doubles as the function that refills the layer, so a fold allocates no closure.
+  /** A node on [[Run]]'s stack: its layer, where its children sit on the run's `waiting` (`first`
+    * until `end`, `next` the one running) and where their results start on its `results`.
     */
-  final private class Frame[N](val node: N, layer: Any, children: Array[Any]) extends (Any => Any):
-    private var i = 0
-
-    /** Record `r` as the current child's result; `true` while children remain. */
-    def offer(r: Any): Boolean =
-      children(i) = r
-      i += 1
-      i < children.length
-
-    def next(): Any = children(i)
-
-    /** The layer with each child replaced, in order, by its result. */
-    def refilled[F[_]](using F: Functor[F]): Any =
-      i = 0
-      F.map(layer.asInstanceOf[F[Any]])(this)
-
-    def apply(child: Any): Any =
-      val r = children(i)
-      i += 1
-      r
-
-  private val NoChildren = new Array[Any](0)
-
-  /** `l`'s children in a fresh array (a shared empty one for a leaf). */
-  private def childArray[F[_], N](l: F[N])(using F: Foldable[F]): Array[Any] =
-    val n = F.foldLeft(l, 0)((i, _) => i + 1)
-    if n == 0 then NoChildren
-    else
-      val arr = new Array[Any](n)
-      val _ = F.foldLeft(l, 0) { (i, c) =>
-        arr(i) = c
-        i + 1
-      }
-      arr
+  final private class Frame[F[_], N](
+      val node: N,
+      val layer: F[N],
+      val first: Int,
+      val end: Int,
+      val resultsFrom: Int,
+  ):
+    var next: Int = first
