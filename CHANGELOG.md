@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Basis(project = ..., embed = ...)`) holds both directions as optics, derives a `Plated[S]`
   (`Basis.plated`), and may override the fused `projectMap` / `embedMap`. Every scheme is
   stack-safe at any depth; the `…M` ones recurse through `M.flatMap` while shallow (in `Id` they
-  are the pure schemes), hand deeper or wider subtrees to a heap walk driven by `M.tailRecM`, and
+  are the pure schemes, by a compile-time proof: each takes defaulted `Schemes.IsId[M, X]` =
+  `(M[X] =:= X) | Null` parameters the compiler fills in when `M` is statically `Id`; generic code
+  forwards them to keep that fast path, and without them runs the effectful engine, correctly), hand deeper or wider subtrees to a heap walk driven by `M.tailRecM`, and
   stop at the first failure of a short-circuiting `M` (`Option`, `Either`): no further node is visited. On
   `SchemesBench`'s 8,191-node tree a typed `cata` allocates 164,848 B/op (droste: 164,824 — one
   layer per node, the floor for an `F[A] => A` algebra), `ana` 327,656 (droste: 327,632), `hylo`

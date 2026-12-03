@@ -159,7 +159,7 @@ Schemes.hylo(perfect, leafSum).get(20) // fused: no tree is built
 All are stack-safe at any depth. The `…M` schemes recurse on the stack through `M.flatMap` while
 shallow and hand deeper or wider subtrees to a heap walk driven by `M.tailRecM` (so they are
 stack-safe whenever that is — every cats instance, `Eval` included); in `Id` they are the pure
-schemes. They sequence every step and every
+schemes ([below](#the-id-fast-path-in-generic-code)). They sequence every step and every
 algebra call before visiting the next node, so a short-circuiting `M` (`None`, `Left`) stops the
 walk at the first failure: no further node is projected, no further seed unfolded. They are
 single-shot — a monad that re-runs a continuation (`List`) is not supported. `Basis.plated` turns a `Basis` into
@@ -168,6 +168,63 @@ a `Plated[S]`, so the same type also gets `Schemes.untyped` and core's `Plated.t
 
 Keep algebras as plain values, not `given`s: a given `Unfold` is found by the capability
 extensions as a fold over `Unit`, and its read side throws.
+
+### The `Id` fast path in generic code
+
+Each `…M` scheme takes, besides its arguments, defaulted proofs that `M` is cats' `Id`:
+`Schemes.IsId[M, X]`, which is `(M[X] =:= X) | Null`, one per `M`-wrapped type the scheme handles,
+in a `using` clause of their own right after the scheme's arguments, each `= null` by default.
+When `M` is statically `Id` — `Schemes.cataM[Id, …]`, or any call where `M` is inferred as `Id` —
+the compiler finds every proof (the standard library's `=:=` reflexivity, since `Id[X]` is `X`),
+and the scheme runs its pure twin: the proofs rewrite the types, so there is no cast and no
+runtime test of the monad. Otherwise the proofs stay `null`, and the scheme runs on the effectful
+engine.
+
+Code generic in `M` does not know that `M` is `Id`, so inside it the compiler finds no proof:
+its `…M` calls run on the effectful engine even when the caller picks `Id`. That is still
+**correct** — the same result, one engine slower (it reads each layer and then refills it with
+results `M` hands back, where the pure scheme fuses the two). To keep the fast path, treat the
+proofs as a pass-through: declare the same defaulted `using` parameters on the generic code and
+let its callers supply them. A `using` parameter is a given inside the method, so the inner scheme
+call picks it up without being passed it:
+
+```scala mdoc:silent
+import cats.{Id, Monad}
+import Schemes.IsId
+
+// a fold: one proof, for the result
+def leafSumIn[M[_]: Monad](t: Tree)(using ev: IsId[M, Int] = null): M[Int] =
+  Schemes.cataM(Unfold.algebra[M[Int], Int, TreeF](l => Monad[M].pure(leafSum.embed(l)))).get(t)
+
+// a build: the result's proof and the coalgebra's layer's
+def growIn[M[_]: Monad](d: Int)(using
+    ev: IsId[M, Tree] = null,
+    evStep: IsId[M, TreeF[Int]] = null,
+): M[Tree] =
+  Schemes.anaM[M, TreeF, Int, Tree](n => Monad[M].pure(perfect.read(n))).reverseGet(d)
+```
+
+```scala mdoc
+leafSumIn[Id](growIn[Id](3))       // both proofs found: the pure cata and ana
+leafSumIn[Option](grow.reverseGet(3)) // no proof: the effectful engine
+```
+
+Which proofs to forward — `ev` for the result, `evStep` for the coalgebra's layer — with `M`, `F`,
+`S`, `A`, `B` as in the table above:
+
+| Scheme | `ev` | `evStep` |
+|--------|------|----------|
+| `cataM` / `paraM` / `histoM` | `IsId[M, A]` | — |
+| `hyloM` | `IsId[M, B]` | `IsId[M, F[A]]` |
+| `elgotM` | `IsId[M, B]` | `IsId[M, Either[B, F[A]]]` |
+| `anaM` | `IsId[M, S]` | `IsId[M, F[A]]` |
+| `apoM` | `IsId[M, S]` | `IsId[M, F[Either[S, A]]]` |
+| `futuM` | `IsId[M, S]` | `IsId[M, F[Coattr[F, A]]]` |
+
+A refold or build takes the pure path only with both. A proof is about one type: `IsId[M, Int]`
+says nothing about `M[Tree]`, so generic code calling several schemes declares one parameter per
+`M`-wrapped type they use, not per call (`growIn` above needs two; a helper running every `…M`
+scheme over one tree type, like the benchmarks' `SchemesM`, needs six).
 
 ## Recipes
 
