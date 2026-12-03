@@ -8,7 +8,7 @@ import cats.{Id, Monad, Traverse}
 
 import data.PSVec
 import optics.{ForgetFold, Getter, Plated, Review, Unfold}
-import Engine.{layered, refold, Alg, Step}
+import Engine.{layered, refold, Alg, Step, Walk}
 
 /** A fold result decorating one layer of already-decorated children — what [[Schemes.histo]]'s
   * algebra sees for each child: its result (`head`) and its whole decorated history (`tail`).
@@ -31,8 +31,10 @@ enum Coattr[F[_], A]:
   * algebra and satisfy the capability traits (`CanGet`, `CanReverseGet`).
   *
   * Every scheme is stack-safe at any depth. The pure ones recurse on the stack while shallow and
-  * hand a subtree past 512 levels to a heap engine; the effectful ones (`…M`) run on a heap engine
-  * driven by `M.tailRecM`, and stop at the first failure of a short-circuiting `M`.
+  * hand a subtree past 512 levels to a heap engine; the effectful ones (`…M`) recurse through
+  * `M.flatMap` while shallow, hand a deeper or wider subtree to a heap engine driven by
+  * `M.tailRecM`, and stop at the first failure of a short-circuiting `M`. In `Id` they are the pure
+  * schemes.
   *
   * [[untyped]] holds the schemes over `Plated[S]` with `PSVec` children, no pattern functor needed.
   */
@@ -91,11 +93,11 @@ object Schemes:
 
   /** Unfold a seed and fold it in one pass, building no `S`. */
   def hylo[F[_]: Traverse, A, B](coalg: ForgetFold[A, F, A], alg: Unfold[B, B, F]): Getter[A, B] =
-    Getter(refoldPure[F, A, B](Step.Layer(coalg.read), alg.embed, through(alg)))
+    Getter(refoldPure(Walk[Id, F, A, B](Step.Layer(coalg.read), embedding(alg)), through(alg)))
 
   /** [[hylo]] whose unfold may stop early: `Left(b)` is that subtree's result. */
   def elgot[F[_]: Traverse, A, B](coalg: A => Either[B, F[A]], alg: Unfold[B, B, F]): Getter[A, B] =
-    Getter(refoldPure[F, A, B](Step.Early(coalg), alg.embed, through(alg)))
+    Getter(refoldPure(Walk[Id, F, A, B](Step.Early(coalg), embedding(alg)), through(alg)))
 
   /** Build an `S` from a seed. */
   def ana[F[_]: Traverse, A, S](coalg: ForgetFold[A, F, A])(using Basis[F, S]): Review[S, A] =
@@ -120,26 +122,32 @@ object Schemes:
       coalg: A => M[F[A]],
       alg: Unfold[M[B], B, F]
   ): Getter[A, M[B]] =
-    Getter(refold(Step.LayerM(coalg), Alg.InM((_, l) => alg.embed(l))))
+    Getter(refoldM(Walk(Step.LayerM(coalg), Alg.InM((_, l) => alg.embed(l))), throughId(alg)))
 
   /** [[elgot]] with an effectful coalgebra and algebra; stops at the first failing `M`. */
   def elgotM[M[_]: Monad, F[_]: Traverse, A, B](
       coalg: A => M[Either[B, F[A]]],
       alg: Unfold[M[B], B, F],
   ): Getter[A, M[B]] =
-    Getter(refold[M, F, A, B](Step.EarlyM(coalg), Alg.InM((_, l) => alg.embed(l))))
+    Getter(
+      refoldM(Walk[M, F, A, B](Step.EarlyM(coalg), Alg.InM((_, l) => alg.embed(l))), throughId(alg))
+    )
 
   /** [[ana]] with an effectful coalgebra; stops at the first failing `M`. */
   def anaM[M[_]: Monad, F[_]: Traverse, A, S](coalg: A => M[F[A]])(using
       Basis[F, S]
   ): Review[M[S], A] =
-    Review(refold[M, F, A, S](Step.LayerM(coalg), embedAlg))
+    Review(refoldM(Walk[M, F, A, S](Step.LayerM(coalg), embedAlg), embedMap))
 
   /** [[futu]] with an effectful coalgebra; stops at the first failing `M`. */
   def futuM[M[_]: Monad, F[_]: Traverse, A, S](coalg: A => M[F[Coattr[F, A]]])(using
       Basis[F, S]
   ): Review[M[S], A] =
-    val run = refold[M, F, Coattr[F, A], S](Step.LayerM(rolled(coalg, Monad[M].pure)), embedAlg)
+    val run =
+      refoldM(
+        Walk[M, F, Coattr[F, A], S](Step.LayerM(rolled(coalg, Monad[M].pure)), embedAlg),
+        embedMap
+      )
     Review(a => run(Coattr.Pure(a)))
 
   /** [[apo]] with an effectful coalgebra; stops at the first failing `M`. */
@@ -147,9 +155,13 @@ object Schemes:
       M: Monad[M],
       B: Basis[F, S],
   ): Review[M[S], A] =
-    val step: Either[S, A] => M[Either[S, F[Either[S, A]]]] =
-      _.fold(s => M.pure(Left(s)), a => M.map(coalg(a))(Right(_)))
-    Review(refold[M, F, Either[S, A], S](Step.EarlyM(step), embedAlg).compose(Right(_)))
+    val step: Either[S, A] => M[Either[S, F[Either[S, A]]]] = {
+      case Right(a) => M.map(coalg(a))(Right(_))
+      case Left(s)  => M.pure(Left(s))
+    }
+    Review(
+      refoldM(Walk[M, F, Either[S, A], S](Step.EarlyM(step), embedAlg), embedMap).compose(Right(_))
+    )
 
   // ----- the schemes' shapes on the engines -------------------------------------------------
 
@@ -158,42 +170,65 @@ object Schemes:
       B: Basis[F, S]
   ): Getter[S, A] =
     val body: (S, S => R) => R = (s, rec) => combine(s, B.projectMap(s, rec))
-    Getter(layered[F, S, R](body, Step.Layer(B.project.read), combine).andThen(out))
+    Getter(
+      layered(body, Walk[Id, F, S, R](Step.Layer(B.project.read), Alg.Pure(combine))).andThen(out)
+    )
 
-  /** [[fold]] with an effectful `combine`, on the heap engine. */
-  private def foldM[M[_]: Monad, F[_]: Traverse, S, R, A](
+  /** [[fold]] with an effectful `combine`. In `Id` it is [[fold]] itself, which reads each node
+    * through `projectMap` — one layer per node, where the effectful engine must read a layer and
+    * then refill it with the results `M` hands back.
+    */
+  private def foldM[M[_], F[_]: Traverse, S, R, A](
       combine: (S, F[R]) => M[R],
       out: R => A,
-  )(using B: Basis[F, S]): Getter[S, M[A]] =
-    val run = refold[M, F, S, R](Step.Layer(B.project.read), Alg.InM(combine))
-    Getter(s => Monad[M].map(run(s))(out))
+  )(using M: Monad[M], B: Basis[F, S]): Getter[S, M[A]] =
+    if Engine.isId(M) then fold[F, S, R, A](combine.asInstanceOf[(S, F[R]) => R], out).asInstanceOf
+    else
+      val run = refold(Walk[M, F, S, R](Step.Layer(B.project.read), Alg.InM(combine)))
+      Getter(s => M.map(run(s))(out))
 
-  /** A pure refold: `step` reads a seed, `alg` folds a layer of results, and `mapAlg(l, rec)` is
-    * `alg` of `l` with each child folded through `rec` — fused, where it can be.
+  /** A pure refold: `walk` reads a seed and folds a layer of results, and `mapAlg(l, rec)` is the
+    * fold of `l` with each child folded through `rec` — fused, where it can be.
     */
-  private def refoldPure[F[_]: Traverse, N, R](
-      step: Step[Id, F, N, R],
-      alg: F[R] => R,
-      mapAlg: (F[N], N => R) => R,
-  ): N => R =
+  private def refoldPure[F[_], N, R](walk: Walk[Id, F, N, R], mapAlg: (F[N], N => R) => R): N => R =
     def early(f: N => Either[R, F[N]]): (N, N => R) => R = (n, rec) =>
       f(n) match
         case Left(r)  => r
         case Right(l) => mapAlg(l, rec)
-    val body: (N, N => R) => R = step match
+    val body: (N, N => R) => R = walk.step match
       case Step.Layer(f)  => (n, rec) => mapAlg(f(n), rec)
       case Step.LayerM(f) => (n, rec) => mapAlg(f(n), rec)
       case Step.Early(f)  => early(f)
       case Step.EarlyM(f) => early(f)
-    layered[F, N, R](body, step, (_, l) => alg(l))
+    layered(body, walk)
+
+  /** An effectful refold on the effectful engine — in `Id`, the pure scheme: [[refoldPure]] with
+    * `mapAlg`, which fuses what the effectful engine must do in two steps.
+    */
+  private def refoldM[M[_], F[_], N, R](
+      walk: Walk[M, F, N, R],
+      mapAlg: => (F[N], N => R) => R,
+  ): N => M[R] =
+    if !Engine.isId(walk.M) then refold(walk)
+    else refoldPure(walk.asInstanceOf[Walk[Id, F, N, R]], mapAlg).asInstanceOf[N => M[R]]
 
   /** A build: [[refoldPure]] into `S`, each node made by `embedMap`. */
   private def build[F[_]: Traverse, N, S](step: Step[Id, F, N, S])(using B: Basis[F, S]): N => S =
-    refoldPure[F, N, S](step, B.embed.embed, B.embedMap(_, _))
+    refoldPure(Walk[Id, F, N, S](step, embedAlg), embedMap)
+
+  private def embedding[F[_], N, B](alg: Unfold[B, B, F]): Alg[Id, F, N, B] =
+    Alg.Pure((_, l) => alg.embed(l))
 
   /** `alg` of a layer with each child folded through `rec`. */
   private def through[F[_], N, B](alg: Unfold[B, B, F])(using F: Traverse[F]): (F[N], N => B) => B =
     (l, rec) => alg.embed(F.map(l)(rec))
+
+  /** [[through]] for an algebra in `M`, used only where `M` is `Id`. */
+  private def throughId[M[_], F[_]: Traverse, N, B](alg: Unfold[M[B], B, F]): (F[N], N => B) => B =
+    through(alg.asInstanceOf[Unfold[B, B, F]])
+
+  private def embedMap[F[_]: Traverse, N, S](using B: Basis[F, S]): (F[N], N => S) => S =
+    B.embedMap(_, _)
 
   /** A [[Coattr]]'s layer: `Roll`'s as is (`wrap`ped), `Pure`'s from `coalg`. */
   private def rolled[F[_], A, X](coalg: A => X, wrap: F[Coattr[F, A]] => X): Coattr[F, A] => X = {

@@ -25,17 +25,18 @@ private[schemes] object Engine:
     case Pure(f: (N, F[R]) => R)
     case InM(f: (N, F[R]) => M[R])
 
+  /** A scheme as the engines walk it: how a node is read (`step`) and folded (`alg`), in `M`. */
+  final class Walk[M[_], F[_], N, R](val step: Step[M, F, N, R], val alg: Alg[M, F, N, R])(using
+      val M: Monad[M],
+      val F: Traverse[F],
+  )
+
   /** The pure engine. `body(n, rec)` is `n`'s result, calling `rec` on each child — a fused read
     * that builds no more than the layer the algebra needs. Recurses on the stack while shallow and
-    * hands a subtree past 512 levels to the heap engine, which reads the same node through `step`
-    * and `alg`.
+    * hands a subtree past 512 levels to the heap engine, which reads the same node through `walk`.
     */
-  def layered[F[_]: Traverse, N, R](
-      body: (N, N => R) => R,
-      step: Step[Id, F, N, R],
-      alg: (N, F[R]) => R,
-  ): N => R =
-    val deep = refold[Id, F, N, R](step, Alg.Pure(alg))
+  def layered[N, R](body: (N, N => R) => R, walk: Walk[Id, ?, N, R]): N => R =
+    val deep: N => R = n => new Run(walk).from(n)
     n => new Layered(body, deep).apply(n)
 
   /** One run of [[layered]]'s on-stack path; `depth` is per run, so a scheme is thread-safe. */
@@ -50,17 +51,143 @@ private[schemes] object Engine:
         depth -= 1
         r
 
-  /** The heap engine: a post-order walk on an `ArrayBuffer` stack, driven by `M.tailRecM`, so it is
-    * stack-safe at any depth when `M.tailRecM` is (every cats instance). Plain steps and folds run
-    * in place; each effectful one is sequenced before the walk moves on, so a short-circuiting `M`
-    * (`Option`, `Either`) stops it at the first failure. Single-shot: the run's state is mutable,
-    * so a monad that re-runs a continuation (`List`) is unsupported.
+  private val IdMonad: Monad[Id] = Monad[Id]
+
+  /** Whether `M` is cats' `Id`, whose effectful schemes are the pure ones. */
+  def isId(M: Monad[?]): Boolean = M eq IdMonad
+
+  /** The effectful engine, `Plated.transformM`'s hybrid: recurses on the stack while shallow,
+    * sequencing each node's children left to right through `M.flatMap`, and hands a subtree that
+    * would nest past [[OnStackMLimit]] — too deep or too wide — to the heap engine ([[Run]]). Each
+    * effectful step and fold is sequenced before the next one starts, so a short-circuiting `M`
+    * (`Option`, `Either`) stops at the first failure. Single-shot, like [[Run]].
     */
-  def refold[M[_]: Monad, F[_]: Traverse, N, R](
-      step: Step[M, F, N, R],
-      alg: Alg[M, F, N, R]
-  ): N => M[R] =
-    n => new Run(step, alg).from(n)
+  def refold[M[_], N, R](walk: Walk[M, ?, N, R]): N => M[R] = n => new OnStack(walk).run(n)
+
+  /** Nesting budget for [[refold]]'s on-stack path: one per level plus one per earlier sibling,
+    * since under a strict `M` each sibling runs inside the previous one's `flatMap`. A lazy `M`
+    * (`Eval`) nests less, so the count over-estimates there. `Plated.transformM`'s limit.
+    */
+  final private val OnStackMLimit = 256
+
+  /** One run of [[refold]]'s on-stack path. No heap frame per node: each open node keeps its node,
+    * its layer and its children (each overwritten by its result) in `vals`, and four ints (start,
+    * current child, end, budget) in `ints`. The continuations — `this` for a child's result,
+    * `onLayer` / `onEarly` for an effectful step — are shared by every node: whichever runs belongs
+    * to the innermost open node, because `M` sequences them in the walk's own order, even when it
+    * defers them (`Eval`). A plain result (a pure fold, an early `Left`) skips `M`: it is handed
+    * over as [[Plain]], the value in `plain`.
+    */
+  final private class OnStack[M[_], F[_], N, R](walk: Walk[M, F, N, R]) extends (R => M[R]):
+    import walk.{alg, step, F, M}
+    private var vals = new Array[Any](32)
+    private var top = 0
+    private var ints = new Array[Int](32)
+    private var fp = 0
+    private var plain: Any = null
+    private var cursor = 0
+
+    private val push: (Unit, N) => Unit = (_, c) => pushVal(c)
+
+    private val refill: Any => Any = _ =>
+      cursor += 1
+      vals(cursor - 1)
+
+    private val onLayer: F[N] => M[R] = l => lift(expand(l))
+    private val onEarly: Either[R, F[N]] => M[R] = e => lift(early(e))
+
+    def run(n: N): M[R] = lift(rec(n, 0))
+
+    def apply(r: R): M[R] = lift(child(r))
+
+    private def isPlain(m: M[R]): Boolean = m.asInstanceOf[AnyRef] eq Plain
+
+    private def lift(m: M[R]): M[R] = if isPlain(m) then M.pure(plain.asInstanceOf[R]) else m
+
+    private def plainly(r: Any): M[R] =
+      plain = r
+      Plain.asInstanceOf[M[R]]
+
+    private def pushVal(v: Any): Unit =
+      if top == vals.length then
+        vals = java
+          .util
+          .Arrays
+          .copyOf(vals.asInstanceOf[Array[AnyRef]], top * 2)
+          .asInstanceOf[Array[Any]]
+      vals(top) = v
+      top += 1
+
+    /** `n`'s result; past the budget, the heap engine's. */
+    private def rec(n: N, budget: Int): M[R] =
+      if budget >= OnStackMLimit then new Run(walk).from(n)
+      else
+        if fp == ints.length then ints = java.util.Arrays.copyOf(ints, fp * 2)
+        ints(fp) = top
+        ints(fp + 3) = budget
+        fp += 4
+        pushVal(n)
+        pushVal(null)
+        step match
+          case Step.Layer(f)  => expand(f(n))
+          case Step.Early(f)  => early(f(n))
+          case Step.LayerM(f) => M.flatMap(f(n))(onLayer)
+          case Step.EarlyM(f) => M.flatMap(f(n))(onEarly)
+
+    private def early(e: Either[R, F[N]]): M[R] =
+      e match
+        case Left(r) =>
+          pop()
+          plainly(r)
+        case Right(l) => expand(l)
+
+    /** The innermost open node's layer is `l`: list its children and start on the first. */
+    private def expand(l: F[N]): M[R] =
+      val f = fp - 4
+      val start = ints(f)
+      vals(start + 1) = l
+      F.foldLeft(l, ())(push)
+      val first = start + 2
+      if top == first then
+        fold(l.asInstanceOf[F[R]]) // no child: the layer already is a layer of results
+      else if ints(f + 3) + top - first >= OnStackMLimit then
+        val n = vals(start).asInstanceOf[N]
+        pop()
+        new Run(walk).resume(n, l)
+      else
+        ints(f + 1) = first
+        ints(f + 2) = top
+        next(rec(vals(first).asInstanceOf[N], ints(f + 3) + 1))
+
+    /** Continue with the child result `m`: plainly, or through `M`. */
+    private def next(m: M[R]): M[R] = if isPlain(m) then child(plain) else M.flatMap(m)(this)
+
+    /** `r` is the innermost open node's current child's result: start on the next, or fold. */
+    private def child(r: Any): M[R] =
+      val f = fp - 4
+      val i = ints(f + 1)
+      vals(i) = r
+      if i + 1 < ints(f + 2) then
+        ints(f + 1) = i + 1
+        next(rec(vals(i + 1).asInstanceOf[N], ints(f + 3) + i - ints(f)))
+      else
+        cursor = ints(f) + 2
+        fold(F.map(vals(ints(f) + 1).asInstanceOf[F[Any]])(refill).asInstanceOf[F[R]])
+
+    /** Close the innermost open node and fold its layer of results. */
+    private def fold(l: F[R]): M[R] =
+      val n = vals(ints(fp - 4)).asInstanceOf[N]
+      pop()
+      alg match
+        case Alg.Pure(g) => plainly(g(n, l))
+        case Alg.InM(g)  => g(n, l)
+
+    private def pop(): Unit =
+      fp -= 4
+      top = ints(fp)
+
+  /** [[OnStack]]'s marker for a result handed over plainly. */
+  private val Plain = new AnyRef
 
   private val Continue: Either[Unit, Nothing] = Left(())
 
@@ -70,13 +197,17 @@ private[schemes] object Engine:
   final private val Fold = 2
   final private val Done = 3
 
-  /** One run of [[refold]]. `value` is what `phase` says: the node to visit, the layer to expand or
-    * fold, or a finished result; `node` the node a layer belongs to.
+  /** The heap engine: one run of a post-order walk on an `ArrayBuffer` stack, driven by
+    * `M.tailRecM`, so it is stack-safe at any depth when `M.tailRecM` is (every cats instance).
+    * Plain steps and folds run in place; each effectful one is sequenced before the walk moves on,
+    * so a short-circuiting `M` (`Option`, `Either`) stops it at the first failure. Single-shot: the
+    * run's state is mutable, so a monad that re-runs a continuation (`List`) is unsupported.
+    *
+    * `value` is what `phase` says: the node to visit, the layer to expand or fold, or a finished
+    * result; `node` the node a layer belongs to.
     */
-  final private class Run[M[_], F[_], N, R](step: Step[M, F, N, R], alg: Alg[M, F, N, R])(using
-      M: Monad[M],
-      F: Traverse[F],
-  ):
+  final private class Run[M[_], F[_], N, R](walk: Walk[M, F, N, R]):
+    import walk.{alg, step, F, M}
     private val stack = new ArrayBuffer[Frame[N]]()
     private var phase = Visit
     private var node: Any = null
@@ -101,6 +232,12 @@ private[schemes] object Engine:
       val _ = set(Visit, root)
       M.tailRecM(())(_ => drive())
 
+    /** Continue from `n`, whose step already gave the layer `l`. */
+    def resume(n: N, l: F[N]): M[R] =
+      node = n
+      val _ = set(Expand, l)
+      M.tailRecM(())(_ => drive())
+
     @tailrec private def drive(): M[Either[Unit, R]] =
       phase match
         case Visit =>
@@ -116,7 +253,7 @@ private[schemes] object Engine:
             case Step.LayerM(f) => M.map(f(n))(onLayer)
             case Step.EarlyM(f) => M.map(f(n))(onEarly)
         case Expand =>
-          val kids = childArray(value.asInstanceOf[F[N]])
+          val kids = childArray(value.asInstanceOf[F[N]])(using F)
           if kids.length == 0 then phase = Fold // no child: the layer already is a layer of results
           else
             stack.append(new Frame(node.asInstanceOf[N], value, kids))

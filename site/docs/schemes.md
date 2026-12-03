@@ -43,8 +43,9 @@ that is `Plated.transform` / `Plated.rewrite` in core.
 Every scheme is stack-safe, so do **not** wrap your algebras in a trampoline or `cats.Eval`
 layer of your own — that only adds allocation on top of an engine that is already safe. The pure
 schemes recurse directly on the JVM stack while shallower than 512 frames (balanced trees never
-leave the fast path), then hand each deeper subtree to a heap machine; the effectful `…M` ones run
-on a heap machine driven by `M.tailRecM`. Depths a hand-written recursion would overflow are fine,
+leave the fast path), then hand each deeper subtree to a heap machine; the effectful `…M` ones do
+the same through `M.flatMap`, handing a subtree too deep or too wide for the stack to a heap machine
+driven by `M.tailRecM`. Depths a hand-written recursion would overflow are fine,
 and a *non-terminating* coalgebra fails by exhausting the heap (`OutOfMemoryError`), not by
 `StackOverflowError`.
 
@@ -155,8 +156,10 @@ Schemes.hylo(perfect, leafSum).get(20) // fused: no tree is built
 | `hylo(coalg, alg)` | `ForgetFold[A, F, A]`, `Unfold[B, B, F]` — no `S` built | `Getter[A, B]` |
 | `elgot(coalg, alg)` | `A => Either[B, F[A]]` — `Left` ends that branch early | `Getter[A, B]` |
 
-All are stack-safe at any depth. The `…M` schemes run on a heap walk driven by `M.tailRecM` (so
-they are stack-safe whenever that is — every cats instance), and sequence every step and every
+All are stack-safe at any depth. The `…M` schemes recurse on the stack through `M.flatMap` while
+shallow and hand deeper or wider subtrees to a heap walk driven by `M.tailRecM` (so they are
+stack-safe whenever that is — every cats instance, `Eval` included); in `Id` they are the pure
+schemes. They sequence every step and every
 algebra call before visiting the next node, so a short-circuiting `M` (`None`, `Left`) stops the
 walk at the first failure: no further node is projected, no further seed unfolded. They are
 single-shot — a monad that re-runs a continuation (`List`) is not supported. `Basis.plated` turns a `Basis` into
