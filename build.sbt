@@ -858,6 +858,21 @@ lazy val tests = eoCrossBase(
     libraryDependencies += kindlingsCirce.value % Test,
   )
 
+// eo-schemes keeps its 1.x binary API through 2.0 — the untyped schemes stay on `Schemes` as
+// `@deprecated` forwarders to `Schemes.untyped` — so MiMa checks it (and eo-schemes-laws) against
+// the 1.x releases, published as `cats-eo-schemes*` before the 2.0 rename. sbt-typelevel's default
+// baseline is empty here: it takes only same-major tags (none on 2.0), under the current name.
+// ponytail: versions listed by hand; drop this once a 2.x release is the baseline.
+lazy val catsEoBaseline = Seq(
+  mimaPreviousArtifacts := {
+    val versions =
+      if (crossProjectPlatform.value == JVMPlatform)
+        Seq("1.0.0", "1.1.0", "1.1.1", "1.2.0", "1.2.1", "1.3.0")
+      else Seq("1.3.0") // Scala.js / Native first shipped in 1.3.0
+    versions.map(v => organization.value %%% s"cats-${moduleName.value}" % v).toSet
+  }
+)
+
 // Recursion schemes as composable optics: `cata` (a Getter on Plated), `ana`
 // (a Review), and a FUSED `hylo` (Getter[Seed, A], no intermediate S), plus the
 // materializing `ana.cross(cata)` composition via core's `cross` combinator.
@@ -874,6 +889,7 @@ lazy val schemes = eoCross(
     libraryDependencies += cats.value,
     libraryDependencies += scalacheck.value % Test,
   )
+  .settings(catsEoBaseline *)
 
 // Discipline-style laws for the recursion-scheme module. Lives outside
 // `laws` because the statements quantify over `schemes` types (Coalg,
@@ -894,6 +910,7 @@ lazy val schemesLaws = eoCross(
     libraryDependencies += disciplineCore.value,
     libraryDependencies += scalacheck.value,
   )
+  .settings(catsEoBaseline *)
 
 // Auto-derivation of optics for product / sum types via quoted macros,
 // built on Mateusz Kubuszok's `hearth` macro-commons library. Kept out
