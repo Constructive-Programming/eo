@@ -18,7 +18,7 @@ import dev.constructive.eo.optics.{MendTearPrism, Prism}
   * val intP    = prism[Int | String, Int]
   * }}}
   */
-object PrismMacro:
+private[generics] object PrismMacro:
 
   /** Quoted-macro implementation behind the top-level `prism[S, A]` (spliced directly by the
     * package object) — see the object doc for accepted shapes.

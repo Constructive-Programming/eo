@@ -17,6 +17,10 @@ trait CanPutP[T, A, B]:
 /** Monomorphic [[CanPutP]] (`A = B`). */
 type CanPut[T, A] = CanPutP[T, A, A]
 
+/** Holds the given that derives a [[CanPutP]] from any `Optic` in scope whose carrier has a
+  * `ForgetfulApplicative`. The subject-first extensions `a.put[T]` / `a.putP[T, B]` are top-level
+  * in `dev.constructive.eo`.
+  */
 object CanPutP:
 
   /** Derive from any optic in scope whose carrier can inject. Optic before gate in the same using

@@ -6,8 +6,8 @@ aggregation carrier: a structural leftover `X` paired with an
 containers supply mapping, folding, and traversal operations.
 
 Fixed-index tabulations have a separate home:
-[Indexed](optics.md#indexed), the full-grid successor to the
-legacy Function1-based Grate. They are not a MultiFocus sub-shape.
+[Indexed](indexed.md), which replaces the Function1-based Grate of
+eo 1.x. They are not a MultiFocus sub-shape.
 
 ## Sub-shapes
 
@@ -193,14 +193,13 @@ continue through collections, use `Traversal.each` / `pEach`, including
 For full-grid rewrites and metadata-preserving reconstruction, see
 [Indexed: Grates and Glasses](indexed.md).
 
-## Historical landmarks
+## Relation to `Indexed`
 
-The original consolidation brought AlgLens, Kaleidoscope, PowerSeries,
-fixed traversals, and Function1-based Grate under MultiFocus. The
-Function1 branch was subsequently removed: a shared index represented
-only a diagonal of nested tabulations. `Indexed` now represents
-the full grid with a product index and retains an existential context.
-Historical research describes the earlier encoding, not the current API.
+MultiFocus covers AlgLens, Kaleidoscope, PowerSeries and fixed-arity
+traversals. Fixed-index tabulations (Grates) are not a MultiFocus
+shape: a single shared index can only address the diagonal of nested
+tabulations, so [`Indexed`](indexed.md) represents the full grid with a
+product index and keeps an existential context instead.
 
 ## Constructors at a glance
 

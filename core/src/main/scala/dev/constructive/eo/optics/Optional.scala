@@ -160,7 +160,7 @@ object Optional:
       case Some(c) => new Affine.Hit(keep, c)
       case None    => new Affine.Miss(miss)
 
-  /** Build a fused composition from its four single-tear operations (see [[Fused]]). */
+  /** Build a fused composition from its four single-tear operations (see `Fused`). */
   private[optics] def fused[S, T, A, B, M0](
       getOrModify: S => Either[T, A],
       modify: (S, A => B) => T,
@@ -247,11 +247,11 @@ sealed abstract class Optional[S, T, A, B]
       case m: Affine.Miss[X]   => miss(m.fst)
       case h: Affine.Hit[X, A] => hit(h.snd, h.b)
 
-  /** [[foldHit]] for the composite's read: a miss is its `Left`. */
+  /** `foldHit` for the composite's read: a miss is its `Left`. */
   private[optics] inline def readHit[C](s: S)(inline hit: (M, A) => Either[T, C]): Either[T, C] =
     foldHit[Either[T, C]](s)(Left(_))(hit)
 
-  /** [[foldHit]] for the composite's carrier read: a miss stays a miss. */
+  /** `foldHit` for the composite's carrier read: a miss stays a miss. */
   private[optics] inline def toHit[M2, C](s: S)(
       inline hit: (M, A) => Affine[(T, M2), C]
   ): Affine[(T, M2), C] =

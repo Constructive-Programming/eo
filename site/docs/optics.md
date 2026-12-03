@@ -29,8 +29,8 @@ is **three-axis**:
   *total* (no context — a bijection or a `mend`), *contextual*
   (carries the leftover `X`), or *fallible* (the rebuild itself can
   reject). The fallible row — and a `WriteCompose` join mirroring
-  `ReadCompose` — is not shipped yet: it is the territory of the
-  failure-typed-build (**BiAffine**) plan.
+  `ReadCompose` — is not shipped; its families (such as
+  **BiAffine**) are outside the current API.
 - **capability** — which sides exist at all: read-only (top layer),
   read-write (middle), write/build-only (bottom).
 
@@ -52,8 +52,9 @@ How to read it:
   AffineFold, `traversal ∘ getter` → Fold. That join is exactly what
   `ReadCompose` computes.
 - The **middle layer** is the full grid, and with these axes it is
-  *completely inhabited* — every cell is shipped or planned, no
-  accidental holes. Iso is total in both focus and source; Lens reads
+  *completely inhabited* — every cell is a shipped family or part of
+  the unshipped fallible-source row (below); there are no accidental
+  holes. Iso is total in both focus and source; Lens reads
   totally but rebuilds contextually; Prism reads fallibly but mends
   totally; Optional is fallible-focus, contextual-source (the
   `Affine` carrier). At multiple focus, context-free
@@ -71,18 +72,17 @@ How to read it:
   `embed: F[B] => T`, Fold's mirror on the same `Forget[F]`
   carrier); `Modify` is the whole contextual row — it *is* the
   contextual write half of Lens / Optional / `each`, never observing
-  the focus shape it lands on; fallible build is the planned fallible
+  the focus shape it lands on; fallible build is the unshipped fallible
   row. Build-side composition projects **down** onto this layer
   (`iso ∘ review` → Review, `review ∘ unfold` → Unfold,
   `lens ∘ modify` → Modify).
-- The **tan cells are planned, not missing by accident** — they are
-  the fallible-source row: *fallible write* (a smart-constructor
+- The **tan cells are not shipped families** — they are the
+  fallible-source row: *fallible write* (a smart-constructor
   replace that can reject), **BiAffine** (fallible in both focus and
   source), and *fallible each* (per-element write failures, the shape
-  the Avro integration already runs on read). Together with the
-  `WriteCompose` join they are scoped to the failure-typed-build
-  spike
-  ([`docs/brainstorms/2026-06-10-failure-typed-build-biaffine.md`](https://github.com/Constructive-Programming/eo/blob/main/docs/brainstorms/2026-06-10-failure-typed-build-biaffine.md)).
+  the Avro integration already runs on read). They mark where the
+  lattice extends; neither they nor a `WriteCompose` join are part of
+  the current API.
 
 `Affine` is the carrier shared by `Optional` (read and write) and
 `AffineFold` (read-only). `MultiFocus[F]` is the container multi-focus
@@ -270,7 +270,7 @@ and **AffineFold** (read-only).
 is silent pass-through: `.modify` / `.replace` return the source
 unchanged, `.getOption` returns `None` — no failure value is
 allocated or surfaced, because core has no failure channel (that is
-the planned fallible tier — **BiAffine** — in the
+the unshipped fallible tier — **BiAffine** — in the
 [taxonomy](#family-taxonomy) above). When a miss must be
 *observable*, that lives at the integration boundaries: the
 [circe optics](integrations/circe.md) surface misses and decode
@@ -366,7 +366,8 @@ keep composing past the traversal with `.andThen`. Supports `.modify`
 over a naive `copy`/`map` runs ~2-3× for dense chains and ~5× for the
 Prism miss-branch shape, amortising down as the collection grows (the
 [benchmarks](benchmarks.md#powerseries-traversal-with-downstream-composition)
-sweep sizes 4 / 32 / 256 / 1024).
+sweep sizes 4 / 16 / 64 / 256 / 1024 / 4096 for the dense chains and
+8 / 32 / 128 / 512 / 2048 for the Prism miss-branch shape).
 
 `Plated` — the recursive self-traversal behind `transform` / `universe`
 / `everywhere` — rides this same `MultiFocus[PSVec]` carrier via
@@ -436,7 +437,7 @@ a single-focus optic over an `F[A]` focus into this shape. See the
 
 ## Indexed
 
-The full-grid successor to the legacy Function1-based Grate is an
+`Indexed`, which replaces the Function1-based Grate of eo 1.x, is an
 ordinary `Optic` with a fixed-index carrier. The trait and companion live
 in `optics/Indexed.scala`; the carrier remains in `data/Glass.scala`:
 
@@ -487,8 +488,8 @@ requiring index equality.
 `Indexed.Grate[S, A, I]` is the monomorphic `X = Unit` alias;
 `Indexed.PGrate[S, T, A, B, I]` is its polymorphic counterpart. General Glass retains
 residual context and is not interchangeable with a context-free Grate.
-Unit-context composition normalization remains open: composing two
-Grates currently retains `(Unit, I => Unit)`.
+Composing two Grates retains `(Unit, I => Unit)` rather than `Unit`
+(see [Indexed limitations](indexed.md#limitations)).
 There is no `AssociativeFunctor[GlassF[I]]` or generic classical-family
 bridge installed; use dedicated product-index `andThen`, not the
 classical composition matrix as a promise of Glass seams.
@@ -896,14 +897,11 @@ so the standard `Optic.andThen` resolves transparently.
 these factories tabulate their (construction-time-known) arity straight
 into `MultiFocus[PSVec]`, so they compose exactly like `each`: past a
 Lens, a Prism, another traversal, in both directions
-(`FixedArityTraversalSpec` pins the sweep). These container traversals
-are unaffected by removal of the legacy Function1-based Grate.
+(`FixedArityTraversalSpec` pins the sweep).
 
 The authoritative cell-by-cell record is
 [`CompositionMatrixSpec`](https://github.com/Constructive-Programming/eo/blob/main/tests/src/test/scala/dev/constructive/eo/CompositionMatrixSpec.scala)
 — every inhabited and void cell of the
 [composition matrix](#composition-matrix) above is asserted there via
 `compiletime.testing.typeChecks`, so a regression in any cell turns the
-build red. (The historical derivation lives in
-[`docs/research/2026-04-23-composition-gap-analysis.md`](https://github.com/Constructive-Programming/eo/blob/main/docs/research/2026-04-23-composition-gap-analysis.md),
-which predates the `ReadCompose` collapse and the `Unfold` family.)
+build red.

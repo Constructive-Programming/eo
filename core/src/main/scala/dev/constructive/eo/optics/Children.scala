@@ -38,6 +38,10 @@ private[eo] object ChildrenRepr:
   */
 opaque type Children[S] = ChildrenRepr.Repr[S]
 
+/** Factories for [[Children]] (`empty`, `single`, `fromList`, `fromSeq`, `fromArray`, `fromOption`,
+  * `fromTraverse`, `concat`, the `flatten*` combinators, …) and its read surface as extension
+  * methods (`iterator`, `toList`, `toArray`, `size`, …).
+  */
 object Children:
 
   /** A shared zero-length array: there is nothing for a caller to mutate. */

@@ -21,7 +21,7 @@ better.** Absolute numbers vary by hardware — the *ratios* are the durable
 signal.
 
 Every table comes from the reproducible **`benchmarks.yml` CI workflow** (always
-the same environment — ubuntu-22.04 / temurin@21, `-f 3 -wi 3 -i 5`, error
+the same environment — ubuntu-22.04 / temurin@25, `-f 3 -wi 3 -i 5`, error
 half-widths ≤ ~5 %, mostly ≤ 2 %), and anyone with Actions access can re-run it.
 The figures are gathered across **several runs** of that workflow, though — each
 table is refreshed when its bench changes, so a table is internally consistent

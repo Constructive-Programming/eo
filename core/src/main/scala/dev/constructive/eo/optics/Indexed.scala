@@ -5,13 +5,16 @@ import cats.Representable
 
 import data.GlassF
 
-/** Standalone prototype of the full-grid successor to `MultiFocus[Function1[X0, *]]`
-  * (`docs/research/2026-10-05-multifocus-redesign.md`): an [[Optic]] whose focus is a tabulation
-  * over a fixed index, so composition takes the PRODUCT index and reads every nested coordinate,
-  * not a shared-index diagonal.
+/** An [[Optic]] whose focus is a total tabulation over a fixed index type `I`: a Glass. Reads
+  * address one coordinate ([[at]]); writes supply a value for every coordinate ([[modify]],
+  * [[replace]]). Composition with another `Indexed` ([[andThen]]) takes the PRODUCT index `(I, J)`
+  * and reaches every nested coordinate, rather than a shared-index diagonal.
   *
-  * It is an ordinary member of the `Optic` family — carrier `GlassF[I]`, leftover `X`. Constructors
-  * implement `to` / `from`; nothing else stores state.
+  * The carrier is [[dev.constructive.eo.data.GlassF]]`[I] = (context: X, values: I => A)`: `to`
+  * splits a source into a residual context `X` and a tabulation, and `from` rebuilds the target
+  * from a context and new values. Constructors implement only `to` / `from`; nothing else stores
+  * state. [[Indexed.Grate]] / [[Indexed.PGrate]] are the context-free (`X = Unit`) specialisations,
+  * and [[Indexed.representable]] builds one from a cats `Representable`.
   *
   * A lawful glass is an isomorphism `S <-> (X, I => A)`: `from(to(s))` recovers the source, and
   * `to(from(bundle))` recovers the context and supplied tabulation pointwise — including bundles
@@ -24,10 +27,10 @@ import data.GlassF
   * index is therefore valid. The laws are obligations on constructors, not enforced by this trait's
   * types.
   *
-  * Deliberately ABSENT while this is a prototype: no `AssociativeFunctor[GlassF[I]]` (same-index
-  * composition would force the diagonal this family exists to escape), no inbound/outbound bridges
-  * to other carriers, and no `zip`/`collect` — those are context-sensitive operations whose honest
-  * home is the `X = Unit` specialization or a later design.
+  * Current limits: there is no `AssociativeFunctor[GlassF[I]]` (same-index composition would read
+  * only the diagonal), no `Composer` bridge between `GlassF` and the other carriers, and no `zip` /
+  * `collect`. Composition does not normalise `Unit` contexts: composing two Grates gives a context
+  * of `(Unit, I => Unit)`, not `Unit`, so the result is not an [[Indexed.Grate]].
   *
   * @tparam I
   *   the fixed index type; `at`, `modify`, `replace` and the composed grid all address it.
@@ -105,13 +108,18 @@ trait Indexed[S, T, A, B, I] extends Optic[S, T, A, B, GlassF[I]]:
           )
         )
 
+/** Constructors and type aliases for [[Indexed]]: [[Indexed.apply]] (a user-written `to` / `from`
+  * algebra), [[Indexed.representable]] / [[Indexed.representableP]] (tabulation through a cats
+  * `Representable`), [[Indexed.iso]] and [[Indexed.unit]] (one `Unit` coordinate), and the
+  * [[Indexed.Aux]], [[Indexed.PGrate]] and [[Indexed.Grate]] aliases.
+  */
 object Indexed:
 
   type Aux[S, T, A, B, I, X0] = Indexed[S, T, A, B, I] { type X = X0 }
 
   /** The context-free specialization — the classical Grate shape (`X = Unit`), with the full-grid
-    * index. Generic `andThen` retains its product context even when both inputs have `Unit`
-    * context; no context-erasing coercion is installed in this prototype.
+    * index. [[Indexed!.andThen]] keeps its product context even when both inputs have `Unit`
+    * context; there is no coercion that erases it.
     */
   type PGrate[S, T, A, B, I] = Aux[S, T, A, B, I, Unit]
 

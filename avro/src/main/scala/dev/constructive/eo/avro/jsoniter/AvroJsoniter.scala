@@ -601,12 +601,12 @@ extension [A](t: AvroTraversal[A])
   *
   * Both directions are '''structural, schema-directed''' walks under the focus codec's schema (the
   * `AvroCodec[A]` is schema evidence only — no typed `A` is ever materialised, matching
-  * `codecPrism`'s doctrine): reads capture the focused slice raw ([[JsoniterPrism.raw]]) and run
-  * the strict streaming parse (see ''Parsing conventions'' on [[AvroJsoniter]]) before encoding to
-  * Avro binary — a slice the schema does not pin is a '''Miss''', exactly like a path miss; writes
-  * parse the Avro binary to a generic value, render it as a JSON slice, and splice. A write whose
-  * Avro bytes do not parse under the schema passes the document through unchanged (`from` has no
-  * failure channel).
+  * `codecPrism`'s doctrine): reads capture the focused slice raw
+  * ([[dev.constructive.eo.jsoniter.JsoniterPrism!.raw]]) and run the strict streaming parse (see
+  * ''Parsing conventions'' on [[AvroJsoniter]]) before encoding to Avro binary — a slice the schema
+  * does not pin is a '''Miss''', exactly like a path miss; writes parse the Avro binary to a
+  * generic value, render it as a JSON slice, and splice. A write whose Avro bytes do not parse
+  * under the schema passes the document through unchanged (`from` has no failure channel).
   */
 extension [A](p: JsoniterPrism[A])
 

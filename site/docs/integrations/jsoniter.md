@@ -12,6 +12,8 @@ the compile-time-checked [typed cursors](#typed-cursors)
 libraryDependencies += "dev.constructive" %%% "eo-jsoniter" % "@VERSION@"
 ```
 
+Platforms: JVM, Scala.js, Scala Native.
+
 ## Why this exists
 
 [`circe`](https://circe.github.io/circe/) parses to a `Json` AST
@@ -601,7 +603,7 @@ values per message instead of decoding it.
 
 For the full failure-mode matrix (decode failures silently dropping
 to Miss, malformed JSON, length-changing splice mechanics) see the
-[`JsoniterPrismSpec`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/test/scala/dev/constructive/eo/jsoniter/JsoniterPrismSpec.scala),
-[`JsoniterPrismWriteSpec`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/test/scala/dev/constructive/eo/jsoniter/JsoniterPrismWriteSpec.scala),
+[`JsoniterPrismSuite`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/munit/scala/dev/constructive/eo/jsoniter/JsoniterPrismSuite.scala),
+[`JsoniterPrismWriteSuite`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/munit/scala/dev/constructive/eo/jsoniter/JsoniterPrismWriteSuite.scala),
 and
 [`JsoniterTraversalSpec`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/test/scala/dev/constructive/eo/jsoniter/JsoniterTraversalSpec.scala).

@@ -14,6 +14,10 @@ import optics.Optic
 trait CanTransform[T, D, B]:
   def transform(f: D => B): T => T
 
+/** Holds [[CanTransform.from]], which lifts an optic with `T`-side evidence into a [[CanTransform]]
+  * (there is no derived given). The subject-first extensions `t.transform[B]` /
+  * `t.transformP[D, B]` are top-level in `dev.constructive.eo`.
+  */
 object CanTransform:
 
   /** Lift an optic whose `T`-side evidence is available. */

@@ -88,8 +88,7 @@ import dev.constructive.eo.optics.Optic
   *   - '''A write that fails to ENCODE the new value is a silent pass-through''' (`from` is total
   *     by type — there is nowhere in `Optic.from` to put the failure). On a drilled prism the
   *     original slice survives and the call reports success. Pinned by `JsoniterPrismWriteSpec`;
-  *     see `docs/research/2026-09-22-exception-audit.md` (class C) for the carrier-level fix,
-  *     tracked as issue #117.
+  *     the planned fix is a write carrier with a failure channel, tracked as issue #117.
   *   - Only the ROOT prism ([[JsoniterPrism.apply]], empty path) is additionally a lawful
   *     full-cover Prism: there [[reverseGet]] is a genuine build and `to` misses only on
   *     undecodable input.

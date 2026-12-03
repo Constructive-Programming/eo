@@ -9,7 +9,7 @@
 >   `futuM` / `elgotM`) over a **pattern functor** `F` with a `Basis[F, S]`: algebras match `F`'s
 >   constructors by name, so the compiler checks them.
 > - **`Schemes.untyped`** — `cata` / `ana` / `hylo` over any `Plated[S]`, with no pattern functor.
->   Children travel through `PSVec` (an `Array[AnyRef]`-backed vector): fast, but **type-unsafe** —
+>   Children travel through `PSVec` (an `Array[Any]`-backed vector): fast, but **type-unsafe** —
 >   the combiner indexes child results positionally, so an arity mismatch is a runtime error. See
 >   [Untyped schemes](#untyped-schemes) below. (Before 2.0 these were `Schemes.cata` /
 >   `ana` / `hylo` / `Coalg`; 2.0 gives those names to the typed schemes.)

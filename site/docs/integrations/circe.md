@@ -20,6 +20,8 @@ cursors or reach for `Plated[Json]` (below).
 libraryDependencies += "dev.constructive" %%% "eo-circe" % "@VERSION@"
 ```
 
+Platforms: JVM, Scala.js, Scala Native.
+
 ## Why this exists
 
 The classical Scala JSON-edit pattern is:
@@ -177,7 +179,7 @@ already in scope from the first fence) does the job, given the
 dependency:
 
 ```scala
-libraryDependencies += "com.kubuszok" %% "kindlings-circe-derivation" % "0.3.2"
+libraryDependencies += "com.kubuszok" %%% "kindlings-circe-derivation" % "0.4.0"
 ```
 
 A hand-written codec works just as well. Miss it and the `.fields`
@@ -550,4 +552,4 @@ valid evidence, which is also the natural way to unit-test it.
 For the full failure-mode matrix (missing paths, non-array
 focuses, empty collections, out-of-range indices), see the
 behaviour
-[spec](https://github.com/Constructive-Programming/eo/blob/main/circe/src/test/scala/dev/constructive/eo/circe/JsonPrismSpec.scala).
+[spec](https://github.com/Constructive-Programming/eo/blob/main/circe/src/munit/scala/dev/constructive/eo/circe/JsonPrismSuite.scala).
