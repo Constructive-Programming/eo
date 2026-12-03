@@ -9,15 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **eo-schemes `TypedSchemes` and `Basis`.** Recursion schemes over a pattern functor, alongside
-  the untyped `Schemes`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,
-  `futu` (`Coattr`), `elgot` and the effectful `cataM` / `paraM` / `histoM`. Algebras are
-  `Unfold.algebra`s and coalgebras `Fold.coalgebra`s; folds return a `Getter`, builds a `Review`.
-  A `Basis[F, S]` (`Basis(project = ..., embed = ...)`) holds both directions as optics and derives
-  a `Plated[S]` (`Basis.plated`). Stack-safe at any depth; a typed `cata` / `hylo` allocates only
-  the two layers per node (328,672 B/op on `SchemesBench`'s 8,191-node tree, droste's `hylo`
-  328,640). eo-schemes-laws adds `BasisLaws` and `TypedSchemesLaws` (the hylo law plus the
-  degeneration laws), with `discipline.BasisTests` / `TypedSchemesTests`.
+- **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
+  with a `Basis[F, S]`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,
+  `futu` (`Coattr`), `elgot`, and the effectful `cataM` / `paraM` / `histoM` / `hyloM` / `anaM` /
+  `apoM` / `futuM` / `elgotM`. Algebras are `Unfold.algebra`s and coalgebras `Fold.coalgebra`s;
+  folds return a `Getter`, builds a `Review`. A `Basis[F, S]` (given in `F`'s companion, or
+  `Basis(project = ..., embed = ...)`) holds both directions as optics, derives a `Plated[S]`
+  (`Basis.plated`), and may override the fused `projectMap` / `embedMap`. Every scheme is
+  stack-safe at any depth; the `…M` ones run on a heap walk driven by `M.tailRecM` and stop at the
+  first failure of a short-circuiting `M` (`Option`, `Either`): no further node is visited. On
+  `SchemesBench`'s 8,191-node tree a typed `cata` allocates 164,848 B/op (droste: 164,824 — one
+  layer per node, the floor for an `F[A] => A` algebra), `ana` 327,656 (droste: 327,632), `hylo`
+  328,665 (droste: 328,640). eo-schemes-laws adds `BasisLaws` and `SchemesLaws` (the hylo law,
+  the degeneration laws, every `…M` in `Id` equal to its pure twin), with `discipline.BasisTests`
+  / `SchemesTests`.
 - **`Fold.coalgebra`** — a recursion-scheme coalgebra `S => F[A]` as a `Fold`, the read-side dual
   of `Unfold.algebra`.
 - **`laws.TargetingLaws` / `laws.ReadTargetingLaws`** (with `discipline.TargetingTests` /
@@ -119,6 +124,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (an abstract class, since JMH reads annotations off superclasses but not interfaces) in a new
   unpublished `benchKit` module shared by all bench modules, and the avro specs import what they
   share through package preludes of `export`s.
+
+### Deprecated
+
+- **eo-schemes: `Schemes.cata` / `ana` / `hylo` / `Coalg` over `Plated` move to `Schemes.untyped`.**
+  The old names stay as `@deprecated` forwarders, overloaded with the typed schemes (two type
+  arguments, a `(S, PSVec[A]) => A` algebra or an `Unfold[A, A, PSVec]` select them), so eo-schemes
+  stays binary-compatible with cats-eo-schemes 1.x — MiMa now checks it, and eo-schemes-laws,
+  against those releases.
 
 ### Fixed
 

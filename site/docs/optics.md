@@ -756,8 +756,9 @@ Iso and Prism build halves also compose in (`iso.andThen(unfold)`,
 `unfold.andThen(prism)` — the prism *mends* each part); see the
 [composition matrix](#composition-matrix) for the full row and column.
 An algebra assembled this way drops straight into the recursion-scheme
-fold engine — `Schemes.cata` accepts a pure `Unfold[A, A, PSVec]`
-algebra; see [Recursion schemes](schemes.md).
+fold engine — `Schemes.cata` accepts a pure `Unfold[A, A, F]` over a
+pattern functor (`Schemes.untyped.cata` one over `PSVec`); see
+[Recursion schemes](schemes.md).
 
 ### AffineFold
 
