@@ -134,8 +134,3 @@ class PlatedBench extends JmhDefaults:
 
   @Benchmark def visitorTransformMDeep: Either[String, Bin] =
     PlatedTrees.visitTransformMBin(bumpLeafM)(deep)
-
-  // ===== transformM at a statically known cats.Id (compare eoTransformExpr / eoTransformDeep) =====
-
-  @Benchmark def eoTransformMIdExpr: Expr = EoPlated.transformM[cats.Id, Expr](shoutExpr)(expr)
-  @Benchmark def eoTransformMIdDeep: Bin = EoPlated.transformM[cats.Id, Bin](bumpLeaf)(deep)

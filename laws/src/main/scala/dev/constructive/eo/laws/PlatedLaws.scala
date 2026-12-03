@@ -61,11 +61,8 @@ object PlatedLaws:
       P.mapChildren(s, g) == P.plate.modify(g)(s)
 
     /** `transformM` instantiated at `cats.Id` agrees with pure `transform` (O'Connor 2011 §5.1:
-      * `mapFamily` is `mapFamilyM` at `Id`). The `null` evidence keeps the call on the effectful
-      * engine: the default would resolve the `Id` pass-through, which IS `transform`, and the law
-      * would compare `transform` with itself.
+      * `mapFamily` is `mapFamilyM` at `Id`).
       */
     def transformMIdConsistent(s: S, f: S => S): Boolean =
       import laws.P
-      Plated.transformM[cats.Id, S](f)(s)(using cats.Monad[cats.Id], P, null) ==
-        Plated.transform(f)(s)
+      Plated.transformM[cats.Id, S](f)(s) == Plated.transform(f)(s)

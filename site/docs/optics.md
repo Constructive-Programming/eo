@@ -630,35 +630,6 @@ lawful `Monad[M]` (`Option`, `Either`, `State`, `Eval`, …) use
 and for the macro that derives the `Plated` see
 [Generics → `plate[S]`](generics.md).
 
-#### Pass-through optimisation for generic callers
-
-`Plated.transformM` takes a defaulted `(M[S] =:= S) | Null` proof. When
-`M` is statically `cats.Id`, `Id[S]` is `S`, the proof resolves, and the
-call runs pure `transform` (no `flatMap` per node); for `Option`,
-`Either`, … it is `null` and the effectful engine runs. A helper that is
-itself generic in `M` sees only an abstract `M`, so to keep the pure path
-for its `Id` callers it declares the same proof and forwards it:
-
-```scala mdoc:silent
-import cats.{Id, Monad}
-
-def bumpLeaves[M[_]](f: Int => M[Int])(t: Tree)(using
-    M: Monad[M],
-    ev: (M[Tree] =:= Tree) | Null = null,
-): M[Tree] =
-  Plated.transformM[M, Tree] {
-    case Tree.Leaf(n) => M.map(f(n))(Tree.Leaf(_))
-    case other        => M.pure(other)
-  }(t)(using M, summon[Plated[Tree]], ev)
-
-val small = Tree.Branch(Tree.Leaf(1), Tree.Leaf(2))
-```
-
-```scala mdoc
-bumpLeaves[Id](_ + 1)(small)                // pure path
-bumpLeaves[Option](n => Some(n + 1))(small) // effectful engine
-```
-
 ### Review
 
 A `Review[S, A]` is the build-only optic — it wraps an `A => S`
