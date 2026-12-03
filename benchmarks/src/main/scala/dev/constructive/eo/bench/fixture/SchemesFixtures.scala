@@ -122,18 +122,8 @@ object SchemesFixtures:
   def elgotStep(d: Int): Either[Int, BinF[Int]] =
     if d <= 0 then Left(1) else Right(BinF.NodeF(d - 1, d - 1))
 
-  /** Every effectful scheme on the cata / hylo / ana workloads, in `M`. Forwards the schemes' `Id`
-    * proofs, one per `M`-wrapped type, so `SchemesM[Id]` runs the pure schemes.
-    */
-  final class SchemesM[M[_]](using
-      M: Monad[M],
-      ev: Schemes.IsId[M, Int] = null,
-      evBin: Schemes.IsId[M, Bin] = null,
-      evLayer: Schemes.IsId[M, BinF[Int]] = null,
-      evEarly: Schemes.IsId[M, Either[Int, BinF[Int]]] = null,
-      evApo: Schemes.IsId[M, BinF[Either[Bin, Int]]] = null,
-      evFutu: Schemes.IsId[M, BinF[Coattr[BinF, Int]]] = null,
-  ):
+  /** Every effectful scheme on the cata / hylo / ana workloads, in `M`. */
+  final class SchemesM[M[_]](using M: Monad[M]):
 
     private def sumM[X](f: X => Int) =
       val sum = sumOf(f)

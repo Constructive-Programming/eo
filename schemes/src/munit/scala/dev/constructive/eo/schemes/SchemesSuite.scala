@@ -169,20 +169,9 @@ class SchemesSuite extends munit.ScalaCheckSuite:
   }
 
   /** Every `…M` scheme in `M`, each made and run by its own thunk: three folds of `deep`, then five
-    * builds of a `seed`-deep spine. Declares the schemes' `Id` proofs, one per `M`-wrapped type,
-    * and forwards them (they are givens in scope here), so `M = Id` runs the pure schemes; `T` is
-    * the layers' `Traverse`, a probe's in [[layersListed]].
+    * builds of a `seed`-deep spine.
     */
-  private def everyM[M[_]](deep: Bin, seed: Int)(using
-      M: Monad[M],
-      T: Traverse[BinF],
-      ev: IsId[M, Int] = null,
-      evBin: IsId[M, Bin] = null,
-      evLayer: IsId[M, BinF[Int]] = null,
-      evEarly: IsId[M, Either[Int, BinF[Int]]] = null,
-      evApo: IsId[M, BinF[Either[Bin, Int]]] = null,
-      evFutu: IsId[M, BinF[Coattr[BinF, Int]]] = null,
-  ): List[() => M[Int]] =
+  private def everyM[M[_]](deep: Bin, seed: Int)(using M: Monad[M]): List[() => M[Int]] =
     val step = (n: Int) => M.pure(spineDepth.read(n))
     val depthM = Unfold.algebra[M[Int], Int, BinF](l => M.pure(depth.embed(l)))
     def built(b: M[Bin]) = M.map(b)(cata(depth).get)
@@ -210,73 +199,21 @@ class SchemesSuite extends munit.ScalaCheckSuite:
         ),
     )
 
-  /** `BinF`'s `Traverse`, counting the layers whose children it lists (`foldLeft`): the effectful
-    * engine lists every node's, the pure schemes none.
-    */
-  final private class Listing extends Traverse[BinF]:
-    var listed = 0
-
-    def traverse[G[_]: cats.Applicative, A, B](fa: BinF[A])(f: A => G[B]): G[BinF[B]] =
-      BinT.traverse(fa)(f)
-
-    override def map[A, B](fa: BinF[A])(f: A => B): BinF[B] = BinT.map(fa)(f)
-
-    def foldLeft[A, B](fa: BinF[A], b: B)(f: (B, A) => B): B =
-      listed += 1
-      BinT.foldLeft(fa, b)(f)
-
-    def foldRight[A, B](fa: BinF[A], lb: Eval[B])(f: (A, Eval[B]) => Eval[B]): Eval[B] =
-      BinT.foldRight(fa, lb)(f)
-
-  /** How many layers each of `runs` lists, through a [[Listing]]: 0 is the pure engine. */
-  private def layersListed(runs: Traverse[BinF] ?=> List[() => Any]): List[Int] =
-    val probe = Listing()
-    runs(using probe).map { run =>
-      probe.listed = 0
-      val _ = run()
-      probe.listed
-    }
-
-  test("…M schemes run the pure engine in Id, directly or through forwarded proofs, else not") {
-    // called directly in `Id`: the compiler finds the proofs
-    assertEquals(
-      layersListed(
-        List(
-          () => cataM[Id, BinF, Bin, Int](binSum).get(tree),
-          () => hyloM[Id, BinF, Int, Int](spineDepth.read, depth).get(3),
-        )
-      ),
-      List(0, 0),
-    )
-    // a caller generic in `M` that forwards them (`everyM`): pure in `Id`, not in `Option`
-    assertEquals(layersListed(everyM[Id](tree, 3)), List.fill(8)(0))
-    assert(layersListed(everyM[Option](tree, 3)).forall(_ > 0))
-    // a caller generic in `M` that does not forward them: the effectful engine, even in `Id`
-    assert(layersListed(forgets[Id](tree, 3)).forall(_ > 0))
-  }
-
-  /** [[everyM]] from a caller generic in `M` that does not forward the `Id` proofs. */
-  private def forgets[M[_]: Monad](deep: Bin, seed: Int)(using Traverse[BinF]) =
-    everyM[M](deep, seed)
-
   test(s"stack safety at depth $Deep: every …M scheme in Id, Option, Either, Eval and Writer") {
     val expected = List.fill(3)(deepSum) ++ List.fill(5)(Deep)
     assertEquals(everyM[Id](spine(Deep), Deep).map(_()), expected)
-    assertEquals(forgets[Id](spine(Deep), Deep).map(_()), expected) // the effectful engine in `Id`
     assertEquals(everyM[Option](spine(Deep), Deep).map(_()), expected.map(Some(_)))
     assertEquals(everyM[Or](spine(Deep), Deep).map(_()), expected.map(Right(_)))
     assertEquals(everyM[Eval](spine(Deep), Deep).map(_()).map(_.value), expected)
     assertEquals(everyM[Logged](spine(Deep), Deep).map(_()).map(_.value), expected)
   }
 
-  // `everyM` forwards the `Id` proofs, so `Id` runs the pure schemes: the effectful engine is checked
-  // against them in `Id` without the proofs (`forgets`), `Option`, `Either`, `Eval` and `Writer`
   property(
     "every …M scheme on the effectful engine is its pure twin, past the limit too"
   ) {
     org.scalacheck.Prop.forAll(arbBin.arbitrary, seeds) { (tree, seed) =>
       val expected = List.fill(3)(cata(binSum).get(tree)) ++ List.fill(5)(seed)
-      forgets[Id](tree, seed).map(_()) == expected &&
+      everyM[Id](tree, seed).map(_()) == expected &&
       everyM[Option](tree, seed).map(_()) == expected.map(Some(_)) &&
       everyM[Or](tree, seed).map(_()) == expected.map(Right(_)) &&
       everyM[Eval](tree, seed).map(_()).map(_.value) == expected &&
@@ -345,8 +282,6 @@ class SchemesSuite extends munit.ScalaCheckSuite:
       n
     // the root, its leaf, its right child, and the failing leaf: 4 of the 2 * Deep + 1 nodes
     assertEquals(visits(cataM(failAt[Int]).get(spine(Deep))), 4)
-    // a Basis passed explicitly lands in its own clause, not the proofs' (last)
-    assertEquals(visits(cataM(failAt[Int])(using summon[Basis[BinF, Bin]]).get(spine(Deep))), 4)
     assertEquals(visits(paraM(failAt[(Bin, Int)]).get(spine(Deep))), 4)
     assertEquals(visits(histoM(failAt[Attr[BinF, Int]]).get(spine(Deep))), 4)
   }
