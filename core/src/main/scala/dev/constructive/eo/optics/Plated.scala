@@ -310,8 +310,30 @@ object Plated:
     * a continuation (`List`) is unsupported. Short-circuiting monads (`Option`, `Either`) abort
     * immediately on the first failing node without visiting the rest of the tree. Leaves apply `f`
     * directly without calling `rebuild`.
+    *
+    * '''`Id` pass-through.''' When `M` is statically `cats.Id`, `M[S]` dealiases to `S`, so the
+    * defaulted `ev` resolves to the stdlib's `=:=` refl and the call runs pure [[transform]] (one
+    * match per node through [[Plated.mapChildren]], no `flatMap` continuations, no children array).
+    * Everywhere else — `Option`, `Either`, or a caller generic in `M` that does not take and
+    * forward the proof — `ev` is `null` and the effectful engine below runs. A caller generic in
+    * `M` keeps the pass-through by declaring `(using ev: (M[S] =:= S) | Null = null)` itself and
+    * passing it on, as [[transformAllM]] does.
     */
-  def transformM[M[_], S](f: S => M[S])(root: S)(using M: Monad[M], P: Plated[S]): M[S] =
+  def transformM[M[_], S](f: S => M[S])(root: S)(using
+      M: Monad[M],
+      P: Plated[S],
+      ev: (M[S] =:= S) | Null = null,
+  ): M[S] =
+    ev match
+      // `null` first: the type test below is then exhaustive, with no unchecked warning.
+      case null            => transformMEngine(root, f)
+      case e: (M[S] =:= S) => e.flip(transform[S](s => e(f(s)))(root))
+
+  /** [[transformM]]'s effectful engine — the generic path, whatever `M` is. */
+  private def transformMEngine[S, M[_]](root: S, f: S => M[S])(using
+      P: Plated[S],
+      M: Monad[M]
+  ): M[S] =
     // Fast path: plain recursion through `M.flatMap`, no Frame / tailRecM wrappers. `budget`
     // counts the call-stack nesting a strict monad (`Either`, `Option`, `Id`) builds: one per tree
     // level plus one per already-visited sibling (each sibling's continuation runs inside the
@@ -424,9 +446,14 @@ object Plated:
     /** [[Plated.transform]] over this optic — bottom-up rewrite of every sub-term. */
     def transformAll(f: S => S)(s: S): S = Plated.transform(f)(s)(using asPlated)
 
-    /** [[Plated.transformM]] over this optic — effectful bottom-up rewrite of every sub-term. */
-    def transformAllM[M[_]: Monad](f: S => M[S])(s: S): M[S] =
-      Plated.transformM(f)(s)(using summon[Monad[M]], asPlated)
+    /** [[Plated.transformM]] over this optic — effectful bottom-up rewrite of every sub-term
+      * (forwards the `Id` pass-through evidence).
+      */
+    def transformAllM[M[_]](f: S => M[S])(s: S)(using
+        M: Monad[M],
+        ev: (M[S] =:= S) | Null = null,
+    ): M[S] =
+      Plated.transformM(f)(s)(using M, asPlated, ev)
 
     /** [[Plated.rewrite]] over this optic — bottom-up rewrite to a fixpoint. */
     def rewriteAll(f: S => Option[S])(s: S): S = Plated.rewrite(f)(s)(using asPlated)

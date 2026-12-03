@@ -41,6 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **core: `Plated.transformM` / `transformAllM` run pure `transform` at `cats.Id`.** Both take a
+  defaulted `ev: (M[S] =:= S) | Null = null`; a statically-`Id` call resolves the stdlib's `=:=`
+  refl and skips the `flatMap` continuations, children-array round trip and per-child cast. Every
+  other `M` (and a caller generic in `M` that does not forward the proof) gets `null` and the
+  unchanged effectful engine. `PlatedLaws.transformMIdConsistent` passes `null` explicitly so it
+  still tests the engine at `Id`. Binary-incompatible signature change (2.0).
+
 - **`PSVec`'s representation is internal.** `PSVec.Empty` / `Single` / `Slice` and
   `unsafeShareableArray` are now `private[eo]`; the stable surface is the aggregate `PSVec` type
   plus `empty` / `singleton` / `of` / `unsafeWrap` / `from` and `length` / `apply` / `head` /
