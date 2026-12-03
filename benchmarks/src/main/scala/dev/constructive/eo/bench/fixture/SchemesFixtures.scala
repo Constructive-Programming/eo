@@ -126,7 +126,8 @@ object SchemesFixtures:
   final class SchemesM[M[_]](using M: Monad[M]):
 
     private def sumM[X](f: X => Int) =
-      Unfold.algebra[M[Int], X, BinF](l => M.pure(sumOf(f).embed(l)))
+      val sum = sumOf(f)
+      Unfold.algebra[M[Int], X, BinF](l => M.pure(sum.embed(l)))
 
     val cata = Schemes.cataM(sumM[Int](identity))
     val para = Schemes.paraM(sumM[(Bin, Int)](_._2))

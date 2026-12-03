@@ -7,7 +7,7 @@ import higherkindness.droste.scheme
 import fixture.*
 import optics.Fold
 import fixture.PlatedTrees.eoBin // given Plated[Bin]
-import cats.Id
+import cats.{Eval, Id}
 
 import schemes.{Attr, Coattr, Schemes}
 
@@ -19,7 +19,7 @@ import schemes.{Attr, Coattr, Schemes}
   *     `Basis[BinF, Bin]`): algebras match `BinF`'s constructors instead of indexing a `PSVec`.
   *     Also every other typed scheme on the same workloads — `para` / `zygo` / `mutu` / `histo` on
   *     the cata tree, `elgot` on the hylo seed, `apo` / `futu` on the ana seed — and every `…M`
-  *     scheme in `Id` and `Option`.
+  *     scheme in `Id`, `Option` and `Eval` (forced).
   *   - **droste** — the pattern-functor + `Fix[BinF]` encoding (`scheme.cata/ana/hylo`).
   *   - **hand** — plain recursion on `Bin`, the baseline you'd write without either library.
   *
@@ -57,6 +57,7 @@ class SchemesBench extends JmhDefaults:
   val eoFutuR = Schemes.futu[BinF, Int, Bin](Fold.coalgebra(buildOf(Coattr.Pure(_))))
   val eoId = SchemesM[Id]
   val eoOption = SchemesM[Option]
+  val eoEval = SchemesM[Eval]
 
   val drosteCataF: Fix[BinF] => Int = scheme.cata(drosteSum)
   val drosteHyloF: Int => Int = scheme.hylo(drosteSum, drosteBuild)
@@ -73,10 +74,13 @@ class SchemesBench extends JmhDefaults:
   @Benchmark def eoTypedHisto: Int = eoHistoG.get(eoTree)
   @Benchmark def eoTypedCataMId: Int = eoId.cata.get(eoTree)
   @Benchmark def eoTypedCataMOption: Option[Int] = eoOption.cata.get(eoTree)
+  @Benchmark def eoTypedCataMEval: Int = eoEval.cata.get(eoTree).value
   @Benchmark def eoTypedParaMId: Int = eoId.para.get(eoTree)
   @Benchmark def eoTypedParaMOption: Option[Int] = eoOption.para.get(eoTree)
+  @Benchmark def eoTypedParaMEval: Int = eoEval.para.get(eoTree).value
   @Benchmark def eoTypedHistoMId: Int = eoId.histo.get(eoTree)
   @Benchmark def eoTypedHistoMOption: Option[Int] = eoOption.histo.get(eoTree)
+  @Benchmark def eoTypedHistoMEval: Int = eoEval.histo.get(eoTree).value
 
   // ----- hylo: build + fold from a seed, fused (no intermediate tree) --------
   @Benchmark def eoHylo: Int = eoHyloG.get(Depth)
@@ -86,8 +90,10 @@ class SchemesBench extends JmhDefaults:
   @Benchmark def eoTypedElgot: Int = eoElgotG.get(Depth)
   @Benchmark def eoTypedHyloMId: Int = eoId.hylo.get(Depth)
   @Benchmark def eoTypedHyloMOption: Option[Int] = eoOption.hylo.get(Depth)
+  @Benchmark def eoTypedHyloMEval: Int = eoEval.hylo.get(Depth).value
   @Benchmark def eoTypedElgotMId: Int = eoId.elgot.get(Depth)
   @Benchmark def eoTypedElgotMOption: Option[Int] = eoOption.elgot.get(Depth)
+  @Benchmark def eoTypedElgotMEval: Int = eoEval.elgot.get(Depth).value
 
   // ----- ana: build the tree from a seed (materializing) ---------------------
   @Benchmark def eoAna: Bin = eoAnaR.reverseGet(Depth)
@@ -98,7 +104,10 @@ class SchemesBench extends JmhDefaults:
   @Benchmark def eoTypedFutu: Bin = eoFutuR.reverseGet(Depth)
   @Benchmark def eoTypedAnaMId: Bin = eoId.ana.reverseGet(Depth)
   @Benchmark def eoTypedAnaMOption: Option[Bin] = eoOption.ana.reverseGet(Depth)
+  @Benchmark def eoTypedAnaMEval: Bin = eoEval.ana.reverseGet(Depth).value
   @Benchmark def eoTypedApoMId: Bin = eoId.apo.reverseGet(Depth)
   @Benchmark def eoTypedApoMOption: Option[Bin] = eoOption.apo.reverseGet(Depth)
+  @Benchmark def eoTypedApoMEval: Bin = eoEval.apo.reverseGet(Depth).value
   @Benchmark def eoTypedFutuMId: Bin = eoId.futu.reverseGet(Depth)
   @Benchmark def eoTypedFutuMOption: Option[Bin] = eoOption.futu.reverseGet(Depth)
+  @Benchmark def eoTypedFutuMEval: Bin = eoEval.futu.reverseGet(Depth).value
