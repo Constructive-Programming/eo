@@ -9,7 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-
+- **eo-schemes `TypedSchemes` and `Basis`.** Recursion schemes over a pattern functor, alongside
+  the untyped `Schemes`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,
+  `futu` (`Coattr`), `elgot` and the effectful `cataM` / `paraM` / `histoM`. Algebras are
+  `Unfold.algebra`s and coalgebras `Fold.coalgebra`s; folds return a `Getter`, builds a `Review`.
+  A `Basis[F, S]` (`Basis(project = ..., embed = ...)`) holds both directions as optics and derives
+  a `Plated[S]` (`Basis.plated`). Stack-safe at any depth; a typed `cata` / `hylo` allocates only
+  the two layers per node (328,672 B/op on `SchemesBench`'s 8,191-node tree, droste's `hylo`
+  328,640). eo-schemes-laws adds `BasisLaws` and `TypedSchemesLaws` (the hylo law plus the
+  degeneration laws), with `discipline.BasisTests` / `TypedSchemesTests`.
+- **`Fold.coalgebra`** — a recursion-scheme coalgebra `S => F[A]` as a `Fold`, the read-side dual
+  of `Unfold.algebra`.
 - **`laws.TargetingLaws` / `laws.ReadTargetingLaws`** (with `discipline.TargetingTests` /
   `ReadTargetingTests`) — the first EXTRINSIC law family: the optic is checked against a reference
   accessor supplied per carrier, so a resolution mechanism that lands on the wrong slot fails.

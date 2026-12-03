@@ -1,19 +1,16 @@
 # Recursion schemes
 
 > **Status: exploratory.** This module is an early exploration of *what* recursion schemes as
-> optics should look like and *how* they should be shaped — the API is not yet stable. In
-> particular the engine threads children through `PSVec` (a `Array[AnyRef]`-backed vector): this is
-> very performant but **type-unsafe** — the per-node child results are erased to `AnyRef` and the
-> combiner indexes them positionally, so a coalgebra/algebra arity mismatch is a runtime error, not
-> a compile error. Ideas for recovering type safety without losing the stack-safe machine (a typed
-> pattern-functor layer? indexed vectors?) are very welcome.
+> optics should look like and *how* they should be shaped — the API is not yet stable. Two layers
+> ship side by side:
 >
-> The surface is deliberately small: `cata` / `ana` / `hylo` plus the `Coalg` alias, and nothing
-> else — do not search this artifact for `para`, `apo`, `histo`, `futu`, or a monadic `cataM`
-> family. You rarely miss `para`: the `cata` algebra `(S, PSVec[A]) => A` is already
-> paramorphism-flavored (it sees the original node alongside its folded children). The wider zoo
-> is *planned*, not shipped; until it lands, express recursive computations through these three
-> rather than hand-rolling your own recursion.
+> - **`Schemes`** — `cata` / `ana` / `hylo` over any `Plated[S]`, with no pattern functor. Children
+>   travel through `PSVec` (an `Array[AnyRef]`-backed vector): very fast, but **type-unsafe** — the
+>   combiner indexes child results positionally, so an arity mismatch is a runtime error.
+> - **`TypedSchemes`** — the wider zoo (`cata`, `para`, `zygo`, `mutu`, `histo`, `ana`, `hylo`,
+>   `apo`, `futu`, `elgot`, `cataM` / `paraM` / `histoM`) over a **pattern functor** `F` with a
+>   `Basis[F, S]`: algebras match `F`'s constructors by name, so the compiler checks them. See
+>   [Typed schemes](#typed-schemes) below.
 
 `eo-schemes` expresses the recursion schemes **as optics**, so they compose with the rest
 of the optic algebra rather than living in a separate world:
@@ -28,16 +25,16 @@ Task routing: fold an existing tree → `cata`; build one from a seed → `ana`;
 without keeping the tree → `hylo`; rewrite a tree *in place* (`S => S`) → **not this module** —
 that is `Plated.transform` / `Plated.rewrite` in core.
 
-> **Coming from droste / Matryoshka?** There is no fixpoint wrapper and no pattern functor
-> here — do not look for `Fix` / `Mu` / `Nu`, a `Functor` instance for a base functor, or a
-> `Basis`. The recursive type `S` is used directly, and `Plated[S]` is the one instance the
-> fold side needs:
+> **Coming from droste / Matryoshka?** There is no fixpoint wrapper — do not look for `Fix` /
+> `Mu` / `Nu`. The recursive type `S` is used directly. The untyped `Schemes` need only
+> `Plated[S]`; the pattern-functor style (`Basis`, `F[A] => A` algebras) is
+> [`TypedSchemes`](#typed-schemes):
 
 | droste / Matryoshka | `eo-schemes` |
 |---------------------|-------------------|
 | `Fix[F]` / `Mu[F]` / `Nu[F]` | the recursive type `S` itself — no wrapper |
 | pattern functor `F[A]` | `PSVec[A]` — the (untyped) children vector |
-| `Basis[F, S]` / `Recursive` + `Corecursive` | `Plated[S]` |
+| `Basis[F, S]` / `Recursive` + `Corecursive` | `Plated[S]` (or `Basis[F, S]` for `TypedSchemes`) |
 | `Algebra[F, A]` — `F[A] => A` | `(S, PSVec[A]) => A` — node plus its folded children |
 | `Coalgebra[F, A]` | `Coalg[Seed, S]` — `Seed => (PSVec[Seed], PSVec[S] => S)` |
 | `scheme.cata(alg)` | `Schemes.cata(alg)` — **is** a `Getter[S, A]` |
@@ -47,7 +44,7 @@ that is `Plated.transform` / `Plated.rewrite` in core.
 All three run on one stack-safe engine, so do **not** wrap your algebras in a trampoline or
 `cats.Eval` layer of your own — that only adds allocation on top of a machine that is already
 safe. The engine recurses directly on the JVM stack while shallower than 512 frames (balanced
-trees never leave the fast path), then hands each deeper subtree to a heap `ArrayDeque`
+trees never leave the fast path), then hands each deeper subtree to a heap
 machine; depths a hand-written recursion would overflow are fine, and a *non-terminating*
 coalgebra fails by exhausting the heap (`OutOfMemoryError`), not by `StackOverflowError`.
 
@@ -58,7 +55,8 @@ fold side, and any recursive type gets one: derive it with
 mutually recursive family via a union `S` (a *Multiplate*,
 [`plate[Stm | Expr | Var]`](generics.md#multiplate-families)) — hand-write it via
 `Plated.fromChildren`, or call `.asPlated` on an already-built self-traversal optic. There
-is no `Basis`-style auto-derivation to look for — that one instance is all the machinery.
+is no `Basis`-style auto-derivation to look for — that one instance is all the machinery
+(a hand-written `Basis` also gives one: `Basis.plated`).
 
 ```scala mdoc:silent
 import dev.constructive.eo.schemes.Schemes
@@ -239,3 +237,133 @@ type `A` with structural equality (any case class, enum, or primitive).
 The artifact is separate from `eo-laws` because its laws quantify over `schemes` types.
 Hylo fusion is its only rule-set today; more scheme laws are expected to land there as the zoo
 grows.
+
+## Typed schemes
+
+`TypedSchemes` runs the schemes over a **pattern functor**: the recursive type with each recursive
+position replaced by a type parameter. You write the functor, its `Traverse`, and a `Basis` — how
+one node splits into one layer and back. Put the `Basis` in the functor's companion, so a scheme
+finds it from the algebra's type alone.
+
+```scala mdoc:silent
+import cats.{Applicative, Eval, Traverse}
+import dev.constructive.eo.optics.Fold
+import dev.constructive.eo.schemes.{Attr, Basis, TypedSchemes}
+
+enum Tree:
+  case Leaf(n: Int)
+  case Node(l: Tree, r: Tree)
+
+enum TreeF[+A]:
+  case LeafF(n: Int) extends TreeF[Nothing]
+  case NodeF(l: A, r: A)
+
+object TreeF:
+  given Traverse[TreeF] with
+    def traverse[G[_], A, B](fa: TreeF[A])(f: A => G[B])(using G: Applicative[G]): G[TreeF[B]] =
+      fa match
+        case l @ LeafF(_) => G.pure(l)
+        case NodeF(l, r)  => G.map2(f(l), f(r))(NodeF(_, _))
+    def foldLeft[A, B](fa: TreeF[A], b: B)(f: (B, A) => B): B =
+      fa match
+        case LeafF(_)    => b
+        case NodeF(l, r) => f(f(b, l), r)
+    def foldRight[A, B](fa: TreeF[A], lb: Eval[B])(f: (A, Eval[B]) => Eval[B]): Eval[B] =
+      fa match
+        case LeafF(_)    => lb
+        case NodeF(l, r) => f(l, f(r, lb))
+
+  given Basis[TreeF, Tree] = Basis(
+    project = {
+      case Tree.Leaf(n)    => LeafF(n)
+      case Tree.Node(l, r) => NodeF(l, r)
+    },
+    embed = {
+      case LeafF(n)    => Tree.Leaf(n)
+      case NodeF(l, r) => Tree.Node(l, r)
+    },
+  )
+
+import TreeF.{LeafF, NodeF}
+```
+
+An algebra is an `Unfold.algebra` (`F[A] => A`), a coalgebra a `Fold.coalgebra` (`A => F[A]`) — the
+same optics `Basis`'s own `embed` and `project` are. Folds return a `Getter`, builds a `Review`:
+
+```scala mdoc:silent
+val leafSum = Unfold.algebra[Int, Int, TreeF] {
+  case LeafF(n)    => n
+  case NodeF(l, r) => l + r
+}
+
+// seed d grows a perfect tree of 2^d leaves, each Leaf(1)
+val perfect = Fold.coalgebra[Int, TreeF, Int](d => if d <= 0 then LeafF(1) else NodeF(d - 1, d - 1))
+
+val treeSum: Getter[Tree, Int] = TypedSchemes.cata(leafSum)
+val grow: Review[Tree, Int] = TypedSchemes.ana(perfect)
+```
+
+```scala mdoc
+treeSum.get(grow.reverseGet(3))
+TypedSchemes.hylo(perfect, leafSum).get(20) // fused: no tree is built
+```
+
+| Scheme | Takes | Returns |
+|--------|-------|---------|
+| `cata(alg)` | `Unfold[A, A, F]` | `Getter[S, A]` |
+| `para(alg)` | `Unfold[A, (S, A), F]` — each child's subtree beside its result | `Getter[S, A]` |
+| `zygo(aux, alg)` | `Unfold[B, B, F]`, `Unfold[A, (B, A), F]` — a helper fold alongside | `Getter[S, A]` |
+| `mutu(f, g)` | `Unfold[A, (A, B), F]`, `Unfold[B, (A, B), F]` — two folds that see each other | `Getter[S, A]` |
+| `histo(alg)` | `Unfold[A, Attr[F, A], F]` — each child's whole history of results | `Getter[S, A]` |
+| `cataM` / `paraM` / `histoM` | the same, returning `M[A]` (`Monad[M]`) | `Getter[S, M[A]]` |
+| `ana(coalg)` | `ForgetFold[A, F, A]` | `Review[S, A]` |
+| `apo(coalg)` | `ForgetFold[A, F, Either[S, A]]` — `Left` grafts a finished `S` as is | `Review[S, A]` |
+| `futu(coalg)` | `ForgetFold[A, F, Coattr[F, A]]` — `Roll` emits a whole layer at once | `Review[S, A]` |
+| `hylo(coalg, alg)` | `ForgetFold[A, F, A]`, `Unfold[B, B, F]` — no `S` built | `Getter[A, B]` |
+| `elgot(coalg, alg)` | `A => Either[B, F[A]]` — `Left` ends that branch early | `Getter[A, B]` |
+
+All are stack-safe at any depth. A failing `M` in `cataM` (`None`, `Left`) skips every ancestor's
+algebra; the fold still visits the rest of the tree. `Basis.plated` turns a `Basis` into a
+`Plated[S]`, so the same type also gets the untyped `Schemes` and core's `Plated.transform` /
+`rewrite` / `universe`.
+
+Keep algebras as plain values, not `given`s: a given `Unfold` is found by the capability
+extensions as a fold over `Unit`, and its read side throws.
+
+### Recipes
+
+The rest of the classical zoo is one line on top of these:
+
+| Scheme | Recipe |
+|--------|--------|
+| `dyna` (fused `histo ∘ ana`) | `hylo(coalg, Unfold.algebra[Attr[F, A], Attr[F, A], F](l => Attr(alg.embed(l), l))).get(seed).head` |
+| `chrono` (`histo ∘ futu`) | `histo(alg).get(futu(coalg).reverseGet(seed))` |
+| `meta` (fold, then unfold the result) | `ana(coalg).reverseGet(cata(alg).get(s))` |
+| `coelgot` | the untyped `Schemes.hylo`: its algebra already sees the seed |
+
+For example, `dyna` counts the paths through a staircase without recounting shared steps —
+`histo`'s `Attr` keeps every result below a node, so the algebra reads the result two steps down
+directly:
+
+```scala mdoc:silent
+// seed n: n steps left; the second child is a placeholder the algebra ignores
+val stairs = Fold.coalgebra[Int, TreeF, Int](n => if n <= 1 then LeafF(1) else NodeF(n - 1, 0))
+
+val paths = Unfold.algebra[Attr[TreeF, Int], Attr[TreeF, Int], TreeF] {
+  case l @ LeafF(n) => Attr(n, l)
+  case l @ NodeF(Attr(one, NodeF(Attr(two, _), _)), _) => Attr(one + two, l)
+  case l @ NodeF(Attr(one, _), _)                      => Attr(one + 1, l)
+}
+```
+
+```scala mdoc
+TypedSchemes.hylo(stairs, paths).get(30).head
+```
+
+### Checking the laws
+
+`eo-schemes-laws` ships `BasisLaws` (`embed(project(s)) == s`, `project(embed(fs)) == fs`) and
+`TypedSchemesLaws`: the hylo law (`hylo(coalg, alg)` equals `cata(alg)` of `ana(coalg)`) and the
+degeneration laws — a richer scheme fed an algebra that ignores its extra is the plain scheme
+(`para`, `zygo`, `histo`, `cataM[Id]` → `cata`; `apo`, `futu` → `ana`; `elgot` → `hylo`). Wire
+them with `discipline.BasisTests` / `TypedSchemesTests` as for `HyloTests` above.
