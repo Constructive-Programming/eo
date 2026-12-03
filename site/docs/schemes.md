@@ -173,7 +173,7 @@ extensions as a fold over `Unit`, and its read side throws.
 
 Each `…M` scheme takes, besides its arguments, defaulted proofs that `M` is cats' `Id`:
 `Schemes.IsId[M, X]`, which is `(M[X] =:= X) | Null`, one per `M`-wrapped type the scheme handles,
-in a `using` clause of their own right after the scheme's arguments, each `= null` by default.
+in the scheme's last `using` clause (after its `Basis`), each `= null` by default.
 When `M` is statically `Id` — `Schemes.cataM[Id, …]`, or any call where `M` is inferred as `Id` —
 the compiler finds every proof (the standard library's `=:=` reflexivity, since `Id[X]` is `X`),
 and the scheme runs its pure twin: the proofs rewrite the types, so there is no cast and no

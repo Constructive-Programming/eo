@@ -76,24 +76,24 @@ object Schemes:
     * node is visited.
     */
   def cataM[M[_]: Monad, F[_]: Traverse, S, A](alg: Unfold[M[A], A, F])(using
-      ev: IsId[M, A] = null
-  )(using Basis[F, S]): Getter[S, M[A]] =
+      Basis[F, S]
+  )(using ev: IsId[M, A] = null): Getter[S, M[A]] =
     foldIn(cata[F, S, A])(alg, ev)(foldM[M, F, S, A, A]((_, l) => alg.embed(l), identity))
 
   /** [[para]] with an effectful algebra; stops like [[cataM]]. */
-  def paraM[M[_], F[_]: Traverse, S, A](alg: Unfold[M[A], (S, A), F])(using
-      ev: IsId[M, A] = null
-  )(using M: Monad[M], B: Basis[F, S]): Getter[S, M[A]] =
+  def paraM[M[_]: Monad, F[_]: Traverse, S, A](
+      alg: Unfold[M[A], (S, A), F]
+  )(using Basis[F, S])(using ev: IsId[M, A] = null): Getter[S, M[A]] =
     foldIn(para[F, S, A])(alg, ev)(
-      foldM[M, F, S, (S, A), A]((s, l) => M.map(alg.embed(l))((s, _)), _._2)
+      foldM[M, F, S, (S, A), A]((s, l) => Monad[M].map(alg.embed(l))((s, _)), _._2)
     )
 
   /** [[histo]] with an effectful algebra; stops like [[cataM]]. */
-  def histoM[M[_], F[_]: Traverse, S, A](alg: Unfold[M[A], Attr[F, A], F])(using
-      ev: IsId[M, A] = null
-  )(using B: Basis[F, S], M: Monad[M]): Getter[S, M[A]] =
+  def histoM[M[_]: Monad, F[_]: Traverse, S, A](
+      alg: Unfold[M[A], Attr[F, A], F]
+  )(using Basis[F, S])(using ev: IsId[M, A] = null): Getter[S, M[A]] =
     foldIn(histo[F, S, A])(alg, ev)(
-      foldM[M, F, S, Attr[F, A], A]((_, l) => M.map(alg.embed(l))(Attr(_, l)), _.head)
+      foldM[M, F, S, Attr[F, A], A]((_, l) => Monad[M].map(alg.embed(l))(Attr(_, l)), _.head)
     )
 
   // ----- builds and refolds -----------------------------------------------------------------
@@ -153,10 +153,9 @@ object Schemes:
     )
 
   /** [[ana]] with an effectful coalgebra; stops at the first failing `M`. */
-  def anaM[M[_]: Monad, F[_]: Traverse, A, S](coalg: A => M[F[A]])(using
-      ev: IsId[M, S] = null,
-      evStep: IsId[M, F[A]] = null
-  )(using Basis[F, S]): Review[M[S], A] =
+  def anaM[M[_]: Monad, F[_]: Traverse, A, S](
+      coalg: A => M[F[A]]
+  )(using Basis[F, S])(using ev: IsId[M, S] = null, evStep: IsId[M, F[A]] = null): Review[M[S], A] =
     Review(
       refoldIn(refold(Walk[M, F, A, S](Step.LayerM(coalg), embedAlg)))(coalg, ev, evStep)((c, _) =>
         build[F, A, S](Step.Layer(c))
@@ -165,18 +164,16 @@ object Schemes:
 
   /** [[futu]] with an effectful coalgebra; stops at the first failing `M`. */
   def futuM[M[_]: Monad, F[_]: Traverse, A, S](coalg: A => M[F[Coattr[F, A]]])(using
-      ev: IsId[M, S] = null,
-      evStep: IsId[M, F[Coattr[F, A]]] = null
-  )(using B: Basis[F, S]): Review[M[S], A] =
+      Basis[F, S]
+  )(using ev: IsId[M, S] = null, evStep: IsId[M, F[Coattr[F, A]]] = null): Review[M[S], A] =
     Review(refoldIn(futuEffectful(coalg))(coalg, ev, evStep)((c, _) => futuWith(c)))
 
   /** [[apo]] with an effectful coalgebra; stops at the first failing `M`. */
-  def apoM[M[_], F[_]: Traverse, A, S](
+  def apoM[M[_]: Monad, F[_]: Traverse, A, S](
       coalg: A => M[F[Either[S, A]]],
   )(using
-      ev: IsId[M, S] = null,
-      evStep: IsId[M, F[Either[S, A]]] = null
-  )(using M: Monad[M], B: Basis[F, S]): Review[M[S], A] =
+      Basis[F, S]
+  )(using ev: IsId[M, S] = null, evStep: IsId[M, F[Either[S, A]]] = null): Review[M[S], A] =
     Review(refoldIn(apoEffectful(coalg))(coalg, ev, evStep)((c, _) => apoWith(c)))
 
   // ----- the schemes' shapes on the engines -------------------------------------------------

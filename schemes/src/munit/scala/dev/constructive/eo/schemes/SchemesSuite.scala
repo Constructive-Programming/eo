@@ -345,6 +345,8 @@ class SchemesSuite extends munit.ScalaCheckSuite:
       n
     // the root, its leaf, its right child, and the failing leaf: 4 of the 2 * Deep + 1 nodes
     assertEquals(visits(cataM(failAt[Int]).get(spine(Deep))), 4)
+    // a Basis passed explicitly lands in its own clause, not the proofs' (last)
+    assertEquals(visits(cataM(failAt[Int])(using summon[Basis[BinF, Bin]]).get(spine(Deep))), 4)
     assertEquals(visits(paraM(failAt[(Bin, Int)]).get(spine(Deep))), 4)
     assertEquals(visits(histoM(failAt[Attr[BinF, Int]]).get(spine(Deep))), 4)
   }

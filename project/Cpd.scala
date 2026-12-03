@@ -40,9 +40,18 @@ object Cpd {
 
   private val Suppression = "CPD-(OFF|ON)".r
 
-  private val CallHead = """(new\s+)?[\w.]+(\[[^\]]*\])?\(""".r
+  private val CallHead = """(new\s+)?[\w.]+(\[[^\]]*\])?(\([^()]*\))*\(""".r
   private val NamedArgument = """[a-z]\w*\s*=(?!=)\s*\S.*""".r
   private val Closer = """[)\]]+,?""".r
+
+  /** A continuation line of a multi-line signature: one parameter (`name: Type,`, maybe with a
+    * default, or an anonymous `using` one, `Basis[F, S]`), or a clause boundary opening a `using`
+    * clause (`)(using …): Result =`).
+    */
+  private val Parameter =
+    """(using\s+)?([a-z]\w*\s*:\s*(?:[^=]|=>)+(=\s*\S+)?|[A-Z][\w.]*\[.*\]),?""".r
+
+  private val UsingClause = """\)\(using\b.*""".r
 
   /** A line that opens a method or given: modifiers, then `def` / `given`. */
   private val Signature =
@@ -134,15 +143,17 @@ object Cpd {
         val code = codeLines(o)
         code.size <= 1 || (code.size == 2 && code.exists(l => Signature.findFirstIn(l).isDefined))
       }
-      // An occurrence made only of skeleton lines — signatures, constructor / factory call
-      // openings, one-line named arguments, closing brackets — is the shape of an overload family
+      // An occurrence made only of skeleton lines — signatures (with their parameter and `using`
+      // clause lines), constructor / factory call openings, one-line named arguments, closing
+      // brackets — is the shape of an overload family
       // (one `andThen` per inner optic, each `Optional.fused(getOrModify = …, to = …)`), whose
       // one-line kernels differ per carrier. A `match` / `case` block or a statement is not
       // skeleton, so multi-line logic stays gated.
       def skeleton(o: Occurrence): Boolean = codeLines(o).forall { l =>
         val t = l.trim
         Signature.findFirstIn(l).isDefined || CallHead.pattern.matcher(t).matches ||
-        NamedArgument.pattern.matcher(t).matches || Closer.pattern.matcher(t).matches
+        NamedArgument.pattern.matcher(t).matches || Closer.pattern.matcher(t).matches ||
+        Parameter.pattern.matcher(t).matches || UsingClause.pattern.matcher(t).matches
       }
       val offending = dups.filter(d =>
         !d.occurrences.exists(o => signatureSized(o) || skeleton(o)) && d.occurrences.exists { o =>
