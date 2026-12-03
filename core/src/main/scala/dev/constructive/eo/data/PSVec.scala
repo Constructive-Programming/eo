@@ -188,6 +188,10 @@ object PSVec:
         val first = G.map(f(fa.head))(b0 => new TraverseBuf(n, b0))
         G.map(loop(1, first))(buf => PSVec.unsafeWrap[B](buf.arr))
 
+    // cats derives `map` as `traverse[Id]` (one `map2` closure per element); `map` is the
+    // `each[PSVec]` `.modify` write path (`TraverseTraversal.from` rebuilds through it).
+    override def map[A, B](fa: PSVec[A])(f: A => B): PSVec[B] = pSVecFunctor.map(fa)(f)
+
     def foldLeft[A, B](fa: PSVec[A], b: B)(f: (B, A) => B): B =
       pSVecFoldable.foldLeft(fa, b)(f)
 

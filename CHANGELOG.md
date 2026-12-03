@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other `M` (and a caller generic in `M` that does not forward the proof) gets `null` and the
   unchanged effectful engine. `PlatedLaws.transformMIdConsistent` passes `null` explicitly so it
   still tests the engine at `Id`. Binary-incompatible signature change (2.0).
+- **core: `.modify` through `Traversal.each[PSVec]` no longer runs `traverse` at `Id`.**
+  `PSVec.pSVecTraverse` overrides `map` with `pSVecFunctor`'s array map — the write path
+  `TraverseTraversal.from` rebuilds through (the fix eo-zio's `Chunk` adapter already carries).
 
 - **`PSVec`'s representation is internal.** `PSVec.Empty` / `Single` / `Slice` and
   `unsafeShareableArray` are now `private[eo]`; the stable surface is the aggregate `PSVec` type
