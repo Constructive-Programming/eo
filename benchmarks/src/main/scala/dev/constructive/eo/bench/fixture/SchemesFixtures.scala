@@ -2,13 +2,13 @@ package dev.constructive.eo
 package bench
 package fixture
 
-import cats.{Applicative, Eval, Foldable, Traverse}
+import cats.{Applicative, Eval, Foldable, Functor, Monad, Traverse}
 import higherkindness.droste.data.Fix
 import higherkindness.droste.{Algebra, Coalgebra}
 
 import data.PSVec
 import optics.{Fold, Unfold}
-import schemes.{Basis, Schemes}
+import schemes.{Attr, Basis, Coattr, Schemes}
 
 /** Pattern functor for the native [[Bin]] tree (`Leaf(Int)` / `Node(Bin, Bin)`).
   *
@@ -16,13 +16,13 @@ import schemes.{Basis, Schemes}
   * the native `Bin` directly through its `Plated` instance, and the hand-wired baseline recurses on
   * `Bin` straight. The three encodings are what `SchemesBench` contrasts on the *same* fold
   * (leaf-sum) and the *same* build (a perfect binary tree of `2^depth` leaves). eo's typed schemes
-  * (`TypedSchemes`) use it too, through a `Basis[BinF, Bin]`.
+  * (`Schemes`) use it too, through a `Basis[BinF, Bin]`.
   */
 enum BinF[+A]:
   case LeafF(value: Int)
   case NodeF(left: A, right: A)
 
-object SchemesFixtures:
+object BinF:
 
   /** One instance for droste (which needs its `Functor` half) and eo's typed schemes (which need
     * `Traverse`). `map` rebuilds every layer, leaves included, for both.
@@ -39,27 +39,36 @@ object SchemesFixtures:
         case BinF.LeafF(v)    => G.pure(BinF.LeafF(v))
         case BinF.NodeF(l, r) => G.map2(f(l), f(r))(BinF.NodeF(_, _))
 
-    // Folds go through the children as a List: no benchmarked path folds a layer.
-    private def kids[A](fa: BinF[A]): List[A] =
-      fa match
-        case BinF.LeafF(_)    => Nil
-        case BinF.NodeF(l, r) => List(l, r)
-
-    def foldLeft[A, B](fa: BinF[A], b: B)(f: (B, A) => B): B = kids(fa).foldLeft(b)(f)
+    // The effectful schemes' heap engine folds each layer to list its children: no `List` there.
+    def foldLeft[A, B](fa: BinF[A], b: B)(f: (B, A) => B): B = foldKids(fa, b, f)
 
     def foldRight[A, B](fa: BinF[A], lb: Eval[B])(f: (A, Eval[B]) => Eval[B]): Eval[B] =
-      Foldable[List].foldRight(kids(fa), lb)(f)
+      Foldable[List].foldRight(foldKids[A, List[A]](fa, Nil, (t, a) => a :: t).reverse, lb)(f)
 
-  given Basis[BinF, Bin] = Basis(
-    project = {
-      case Bin.Leaf(v)    => BinF.LeafF(v)
-      case Bin.Node(l, r) => BinF.NodeF(l, r)
-    },
-    embed = {
-      case BinF.LeafF(v)    => Bin.Leaf(v)
-      case BinF.NodeF(l, r) => Bin.Node(l, r)
-    },
-  )
+    private def foldKids[A, B](fa: BinF[A], b: B, f: (B, A) => B): B =
+      fa match
+        case BinF.NodeF(l, r) => f(f(b, l), r)
+        case BinF.LeafF(_)    => b
+
+  /** Overrides `projectMap` / `embedMap` with the fused forms, so a fold builds one `BinF` per node
+    * and a build one `Bin`.
+    */
+  given Basis[BinF, Bin] with
+
+    val project = Fold.coalgebra[Bin, BinF, Bin](projectMap(_, identity))
+    val embed = Unfold.algebra[Bin, Bin, BinF](embedMap(_, identity))
+
+    override def projectMap[A](s: Bin, f: Bin => A)(using Functor[BinF]): BinF[A] =
+      s match
+        case Bin.Leaf(v)    => BinF.LeafF(v)
+        case Bin.Node(l, r) => BinF.NodeF(f(l), f(r))
+
+    override def embedMap[A](fa: BinF[A], f: A => Bin)(using Functor[BinF]): Bin =
+      fa match
+        case BinF.LeafF(v)    => Bin.Leaf(v)
+        case BinF.NodeF(l, r) => Bin.Node(f(l), f(r))
+
+object SchemesFixtures:
 
   // ----- droste algebra / coalgebra (over BinF, on Fix[BinF]) ----------------
 
@@ -89,7 +98,7 @@ object SchemesFixtures:
   val eoHyloAlg: (Int, PSVec[Int]) => Int = (d, rs) => if d <= 0 then 1 else rs(0) + rs(1)
 
   /** ana coalgebra (bundled) — each seed's child seeds + how to assemble a native `Bin`. */
-  val eoAnaCoalg: Schemes.Coalg[Int, Bin] = d =>
+  val eoAnaCoalg: Schemes.untyped.Coalg[Int, Bin] = d =>
     if d <= 0 then (PSVec.empty[Int], (_: PSVec[Bin]) => Bin.Leaf(1))
     else (PSVec.of(d - 1, d - 1), (ks: PSVec[Bin]) => Bin.Node(ks(0), ks(1)))
 
@@ -98,6 +107,35 @@ object SchemesFixtures:
   // the droste algebra / coalgebra above, as eo optics
   val typedSum: Unfold[Int, Int, BinF] = Unfold.algebra(drosteSum.run)
   val typedBuild: optics.ForgetFold[Int, BinF, Int] = Fold.coalgebra(drosteBuild.run)
+
+  /** The leaf sum over a layer of `X`s, reading each child's result with `f`. */
+  def sumOf[X](f: X => Int): Unfold[Int, X, BinF] = Unfold.algebra {
+    case BinF.LeafF(v)    => v
+    case BinF.NodeF(l, r) => f(l) + f(r)
+  }
+
+  /** [[drosteBuild]] with each child seed wrapped by `f`. */
+  def buildOf[X](f: Int => X)(d: Int): BinF[X] =
+    if d <= 0 then BinF.LeafF(1) else BinF.NodeF(f(d - 1), f(d - 1))
+
+  /** [[drosteBuild]] stopping at the leaves with their sum, for `elgot`. */
+  def elgotStep(d: Int): Either[Int, BinF[Int]] =
+    if d <= 0 then Left(1) else Right(BinF.NodeF(d - 1, d - 1))
+
+  /** Every effectful scheme on the cata / hylo / ana workloads, in `M`. */
+  final class SchemesM[M[_]](using M: Monad[M]):
+
+    private def sumM[X](f: X => Int) =
+      Unfold.algebra[M[Int], X, BinF](l => M.pure(sumOf(f).embed(l)))
+
+    val cata = Schemes.cataM(sumM[Int](identity))
+    val para = Schemes.paraM(sumM[(Bin, Int)](_._2))
+    val histo = Schemes.histoM(sumM[Attr[BinF, Int]](_.head))
+    val hylo = Schemes.hyloM((d: Int) => M.pure(drosteBuild.run(d)), sumM[Int](identity))
+    val elgot = Schemes.elgotM((d: Int) => M.pure(elgotStep(d)), sumM[Int](identity))
+    val ana = Schemes.anaM[M, BinF, Int, Bin](d => M.pure(drosteBuild.run(d)))
+    val apo = Schemes.apoM[M, BinF, Int, Bin](d => M.pure(buildOf(Right(_))(d)))
+    val futu = Schemes.futuM[M, BinF, Int, Bin](d => M.pure(buildOf(Coattr.Pure(_))(d)))
 
   // ----- hand-wired recursion (the baseline you'd write without either lib) --
 
