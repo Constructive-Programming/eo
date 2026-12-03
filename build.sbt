@@ -884,7 +884,8 @@ lazy val schemesLaws = eoCross(
   crossProject(JVMPlatform, JSPlatform, NativePlatform)
     .crossType(CrossType.Pure)
     .in(file("schemes-laws"))
-    .dependsOn(schemes)
+    // test->test: the law suites run on the schemes testkit's fixtures.
+    .dependsOn(schemes % "compile->compile;test->test")
 )
   .settings(
     name := "eo-schemes-laws",

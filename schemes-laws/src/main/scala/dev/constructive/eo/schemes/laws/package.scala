@@ -8,10 +8,8 @@ package schemes
   * `RuleSet` bundle under [[laws.discipline]], wired by overriding `laws` and `checkAll`-ed from
   * your suite with your own generators.
   *
-  * Coverage so far is the '''hylo fusion law ONLY''' ([[HyloLaws]] / `discipline.HyloTests`):
-  * `hylo(expand, fused)` computes exactly what `ana(coalg).cross(cata(alg))` computes, with no
-  * intermediate structure. More scheme laws are expected to land here as the zoo grows — para / apo
-  * / histo / futu fusion, cata-compose and ana-compose deforestation, and `Plated`-coalgebra
-  * coherence; see the [[HyloLaws]] scaladoc for the roadmap.
+  * Coverage: the untyped '''hylo fusion law''' ([[HyloLaws]] / `discipline.HyloTests`), and for
+  * [[TypedSchemes]] the [[BasisLaws]] round trips plus [[TypedSchemesLaws]] — typed hylo fusion and
+  * the degeneration laws (`discipline.BasisTests` / `TypedSchemesTests`).
   */
 package object laws
