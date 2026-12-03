@@ -34,10 +34,10 @@ class HyloLawsSuite extends munit.DisciplineSuite:
   )
 
   checkAll(
-    "Schemes.hylo (right-nested Add eval, depth straddling OnStackLimit)",
+    "Schemes.untyped.hylo (right-nested Add eval, depth straddling OnStackLimit)",
     new HyloTests[Int, HyloExpr, Double]:
       val laws = new HyloLaws[Int, HyloExpr, Double]:
-        val coalg: Schemes.Coalg[Int, HyloExpr] = n =>
+        val coalg: Schemes.untyped.Coalg[Int, HyloExpr] = n =>
           if n <= 0 then (PSVec.empty[Int], (_: PSVec[HyloExpr]) => HyloExpr.Lit(1.0))
           else (PSVec.of(0, n - 1), (ks: PSVec[HyloExpr]) => HyloExpr.Add(ks(0), ks(1)))
         val alg: (HyloExpr, PSVec[Double]) => Double = (node, kids) =>

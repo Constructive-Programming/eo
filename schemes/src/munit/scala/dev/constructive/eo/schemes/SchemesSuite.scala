@@ -1,23 +1,24 @@
 package dev.constructive.eo
 package schemes
 
-import cats.Eval
+import cats.{Eval, Id, Monad, Traverse}
 
 import optics.{Fold, Plated, Unfold}
 import samples.{Bin, BinF, Rose, RoseF}
 import samples.BinF.{LeafF, NodeF}
 import samples.TypedFixtures.*
-import TypedSchemes.*
+import Schemes.*
 
-/** Each typed scheme on small trees against the answer worked by hand, then every scheme at depth
-  * 10^5 (stack safety), `apo`'s graft by reference, and `cataM`'s short-circuit. munit, so it runs
-  * on every platform.
+/** Each scheme on small trees against the answer worked by hand, then every scheme at depth 10^5
+  * (stack safety, the `…M` ones in `Id`, `Option` and `Eval`), `apo`'s graft by reference, and the
+  * `…M` schemes' early exit. munit, so it runs on every platform.
   */
-class TypedSchemesSuite extends munit.FunSuite:
+class SchemesSuite extends munit.FunSuite:
 
   private val tree = Bin.Node(Bin.Node(Bin.Leaf(1), Bin.Leaf(2)), Bin.Leaf(3))
   private val Deep = 100000
   private val deepSum = (0 to Deep).sum
+  private val BinT = Traverse[BinF]
 
   private val depth = Unfold.algebra[Int, Int, BinF] {
     case LeafF(_)    => 0
@@ -93,11 +94,13 @@ class TypedSchemesSuite extends munit.FunSuite:
 
   test("Basis.plated: the derived Plated drives the untyped schemes and core's combinators") {
     given Plated[Bin] = Basis.plated[BinF, Bin]
-    val untyped = Schemes.cata[Bin, Int]((b, kids) =>
-      b match
-        case Bin.Leaf(n) => n
-        case _           => kids(0) + kids(1)
-    )
+    val untyped = Schemes
+      .untyped
+      .cata[Bin, Int]((b, kids) =>
+        b match
+          case Bin.Leaf(n) => n
+          case _           => kids(0) + kids(1)
+      )
     assertEquals(untyped.get(tree), 6)
     assertEquals(Plated.universe(tree).size, 5)
     assertEquals(
@@ -124,12 +127,6 @@ class TypedSchemesSuite extends munit.FunSuite:
     assertEquals(para(pairSum).get(deep), deepSum)
     assertEquals(zygo(depth, sumBesideDepth).get(deep), deepSum)
     assertEquals(histo(heads).get(deep), deepSum)
-    assertEquals(
-      cataM[Eval, BinF, Bin, Int](optics.Review[Eval[Int], Int](Eval.now).andThen(binSum))
-        .get(deep)
-        .value,
-      deepSum
-    )
   }
 
   test(s"stack safety at depth $Deep: every build") {
@@ -165,15 +162,87 @@ class TypedSchemesSuite extends munit.FunSuite:
     assert(leftmostNode(out, 4) eq big)
   }
 
-  test("cataM[Option] stops at the first None: no ancestor's algebra runs") {
-    var calls = 0
-    val failAt7 = Unfold.algebra[Option[Int], Int, BinF] { l =>
-      calls += 1
-      l match
-        case LeafF(7) => None
-        case l        => Some(binSum.embed(l))
-    }
-    assertEquals(cataM(failAt7).get(spine(Deep)), None)
-    // the spine's leaves (Deep + 1) and the nodes below Leaf(7)'s parent (6) run; nothing above
-    assertEquals(calls, Deep + 1 + 6)
+  /** Every `…M` scheme at depth [[Deep]] in `M`: three folds of `spine(Deep)`, then five builds. */
+  private def everyM[M[_]](using M: Monad[M]): List[M[Int]] =
+    val deep = spine(Deep)
+    val step = (n: Int) => M.pure(spineDepth.read(n))
+    val depthM = Unfold.algebra[M[Int], Int, BinF](l => M.pure(depth.embed(l)))
+    def built(b: M[Bin]) = M.map(b)(cata(depth).get)
+    List(
+      cataM(Unfold.algebra[M[Int], Int, BinF](l => M.pure(binSum.embed(l)))).get(deep),
+      paraM(Unfold.algebra[M[Int], (Bin, Int), BinF](l => M.pure(binSum.embed(BinT.map(l)(_._2)))))
+        .get(deep),
+      histoM(
+        Unfold.algebra[M[Int], Attr[BinF, Int], BinF](l =>
+          M.pure(binSum.embed(BinT.map(l)(_.head)))
+        )
+      )
+        .get(deep),
+      hyloM(step, depthM).get(Deep),
+      elgotM[M, BinF, Int, Int](n => M.map(step(n))(Right(_)), depthM).get(Deep),
+      built(anaM[M, BinF, Int, Bin](step).reverseGet(Deep)),
+      built(apoM[M, BinF, Int, Bin](n => M.map(step(n))(BinT.map(_)(Right(_)))).reverseGet(Deep)),
+      built(
+        futuM[M, BinF, Int, Bin](n => M.map(step(n))(BinT.map(_)(Coattr.Pure(_)))).reverseGet(Deep)
+      ),
+    )
+
+  test(s"stack safety at depth $Deep: every …M scheme in Id, Option and Eval") {
+    val expected = List.fill(3)(deepSum) ++ List.fill(5)(Deep)
+    assertEquals(everyM[Id], expected)
+    assertEquals(everyM[Option], expected.map(Some(_)))
+    assertEquals(everyM[Eval].map(_.value), expected)
+  }
+
+  /** Fails on `spine(Deep)`'s second leaf, `Leaf(Deep - 1)`. */
+  private def failAt[X] = Unfold.algebra[Option[Int], X, BinF] {
+    case LeafF(n) => Option.when(n != Deep - 1)(n)
+    case _        => Some(0)
+  }
+
+  test("cataM / paraM / histoM [Option] visit no node after the first failure") {
+    def visits(run: Basis[BinF, Bin] ?=> Option[Int]): Int =
+      val b = BinF.given_Basis_BinF_Bin
+      var n = 0
+      given Basis[BinF, Bin] = Basis(
+        s =>
+          n += 1
+          b.project.read(s)
+        ,
+        b.embed.embed,
+      )
+      assertEquals(run, None)
+      n
+    // the root, its leaf, its right child, and the failing leaf: 4 of the 2 * Deep + 1 nodes
+    assertEquals(visits(cataM(failAt[Int]).get(spine(Deep))), 4)
+    assertEquals(visits(paraM(failAt[(Bin, Int)]).get(spine(Deep))), 4)
+    assertEquals(visits(histoM(failAt[Attr[BinF, Int]]).get(spine(Deep))), 4)
+  }
+
+  test("hyloM / elgotM / anaM / apoM / futuM [Option] take no step after the first failure") {
+    def steps[X](f: Int => X)(run: (Int => Option[X]) => Option[Any]): Int =
+      var n = 0
+      val step = (seed: Int) =>
+        n += 1
+        Option.when(seed != Deep - 1)(f(seed))
+      assertEquals(run(step), None)
+      n
+    val sumM = optics.Review[Option[Int], Int](Some(_)).andThen(binSum)
+    val layer = binSpine.read
+    // the root seed, its leaf seed 0, and the failing seed Deep - 1
+    assertEquals(steps(layer)(hyloM(_, sumM).get(Deep)), 3)
+    assertEquals(steps[Either[Int, BinF[Int]]](n => Right(layer(n)))(elgotM(_, sumM).get(Deep)), 3)
+    assertEquals(steps(layer)(anaM[Option, BinF, Int, Bin](_).reverseGet(Deep)), 3)
+    assertEquals(
+      steps(n => BinT.map(layer(n))(Right[Bin, Int](_)))(
+        apoM[Option, BinF, Int, Bin](_).reverseGet(Deep)
+      ),
+      3,
+    )
+    assertEquals(
+      steps(n => BinT.map(layer(n))(Coattr.Pure[BinF, Int](_)))(
+        futuM[Option, BinF, Int, Bin](_).reverseGet(Deep)
+      ),
+      3,
+    )
   }

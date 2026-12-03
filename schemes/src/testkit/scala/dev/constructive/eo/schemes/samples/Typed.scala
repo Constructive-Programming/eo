@@ -2,11 +2,11 @@ package dev.constructive.eo
 package schemes
 package samples
 
-import cats.{Applicative, Eval, Traverse}
 import cats.syntax.all.*
+import cats.{Applicative, Eval, Functor, Traverse}
 import org.scalacheck.{Arbitrary, Gen}
 
-import optics.Fold
+import optics.{Fold, Unfold}
 
 /** A binary tree and its pattern functor — the typed-scheme fixtures. */
 enum Bin:
@@ -41,16 +41,30 @@ object BinF:
         case LeafF(_)    => lb
         case NodeF(l, r) => f(l, f(r, lb))
 
-  given Basis[BinF, Bin] = Basis(
-    project = {
+  /** Overrides `projectMap` / `embedMap` with the fused one-layer forms; [[RoseF]] keeps the
+    * defaults.
+    */
+  given Basis[BinF, Bin] with
+
+    val project = Fold.coalgebra[Bin, BinF, Bin] {
       case Bin.Leaf(n)    => LeafF(n)
       case Bin.Node(l, r) => NodeF(l, r)
-    },
-    embed = {
+    }
+
+    val embed = Unfold.algebra[Bin, Bin, BinF] {
       case LeafF(n)    => Bin.Leaf(n)
       case NodeF(l, r) => Bin.Node(l, r)
-    },
-  )
+    }
+
+    override def projectMap[A](s: Bin, f: Bin => A)(using Functor[BinF]): BinF[A] =
+      s match
+        case Bin.Leaf(n)    => LeafF(n)
+        case Bin.Node(l, r) => NodeF(f(l), f(r))
+
+    override def embedMap[A](fa: BinF[A], f: A => Bin)(using Functor[BinF]): Bin =
+      fa match
+        case LeafF(n)    => Bin.Leaf(n)
+        case NodeF(l, r) => Bin.Node(f(l), f(r))
 
 /** A rose tree (any number of children) and its pattern functor. */
 final case class Rose(label: Int, kids: List[Rose])
@@ -77,7 +91,7 @@ object TypedFixtures:
   import BinF.*
 
   /** Leaf sum. */
-  val binSum = optics.Unfold.algebra[Int, Int, BinF] {
+  val binSum = Unfold.algebra[Int, Int, BinF] {
     case LeafF(n)    => n
     case NodeF(l, r) => l + r
   }
@@ -86,7 +100,7 @@ object TypedFixtures:
   val binSpine = Fold.coalgebra[Int, BinF, Int](n => if n <= 0 then LeafF(1) else NodeF(0, n - 1))
 
   /** Label sum. */
-  val roseSum = optics.Unfold.algebra[Int, Int, RoseF](f => f.label + f.kids.sum)
+  val roseSum = Unfold.algebra[Int, Int, RoseF](f => f.label + f.kids.sum)
 
   /** Seed `n` grows a node labelled `n` with up to three smaller children. */
   val roseGrow =

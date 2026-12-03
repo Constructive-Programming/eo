@@ -17,7 +17,7 @@ object SchemeFixtures:
   val spineDepth: (Int, PSVec[Int]) => Int = (n, rs) => if n <= 0 then 0 else rs(0) + 1
 
   /** Builds `Neg(Neg(… Lit(0.0)))`, `n` negations deep. */
-  val negCoalg: Schemes.Coalg[Int, Expr] = n =>
+  val negCoalg: Schemes.untyped.Coalg[Int, Expr] = n =>
     if n <= 0 then (PSVec.empty[Int], (_: PSVec[Expr]) => Expr.Lit(0.0))
     else (PSVec.singleton(n - 1), (ks: PSVec[Expr]) => Expr.Neg(ks(0)))
 

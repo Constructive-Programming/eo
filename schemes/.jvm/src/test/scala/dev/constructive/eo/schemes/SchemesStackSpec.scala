@@ -56,14 +56,14 @@ class SchemesStackSpec extends Specification:
   "hylo's on-stack fast path recurses on the JVM call stack below OnStackLimit" >> {
     // covers: Schemes.scala:66 `depth >= OnStackLimit` -> `<` / ConditionalExpression -> `true`
     val probe = Probe()
-    ((Schemes.hylo(probe.wrap(spineExpand), spineDepth).get(50) == 50) &&
+    ((Schemes.untyped.hylo(probe.wrap(spineExpand), spineDepth).get(50) == 50) &&
       (probe.spread >= 30)) must beTrue
   }
 
   "ana's on-stack fast path recurses on the JVM call stack below OnStackLimit" >> {
     // covers: Schemes.scala:124 `depth >= OnStackLimit` -> `<` / ConditionalExpression -> `true`
     val probe = Probe()
-    val built: Expr = Schemes.ana(probe.wrap(negCoalg)).reverseGet(50)
+    val built: Expr = Schemes.untyped.ana(probe.wrap(negCoalg)).reverseGet(50)
     ((built != null) && (probe.spread >= 30)) must beTrue
   }
 
@@ -73,5 +73,5 @@ class SchemesStackSpec extends Specification:
     @tailrec def negSpine50(e: Expr, i: Int): Expr =
       if i < 50 then negSpine50(Expr.Neg(e), i + 1) else e
     val e = negSpine50(Expr.Lit(0.0), 0)
-    ((Schemes.cata(probe.wrap2(negDepth)).get(e) == 50) && (probe.spread >= 30)) must beTrue
+    ((Schemes.untyped.cata(probe.wrap2(negDepth)).get(e) == 50) && (probe.spread >= 30)) must beTrue
   }

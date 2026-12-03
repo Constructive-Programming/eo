@@ -14,13 +14,27 @@ import optics.{Fold, ForgetFold, Plated, Unfold}
   * }}}
   * Both members are optics: [[project]] is a `Fold` reading a node's layer (`S => F[S]`), [[embed]]
   * an `Unfold` building a node from a layer (`F[S] => S`) — the same shapes as the coalgebras and
-  * algebras [[TypedSchemes]] takes. Build one with `Basis(project = …, embed = …)`.
+  * algebras [[Schemes]] takes. Build one with `Basis(project = …, embed = …)`, and put the given in
+  * `F`'s companion: a scheme then finds it from the algebra's type alone.
   *
-  * Laws (`eo-schemes-laws`' `BasisLaws`): `embed(project(s)) == s` and `project(embed(fs)) == fs`.
+  * Laws (`eo-schemes-laws`' `BasisLaws`): `embed(project(s)) == s`, `project(embed(fs)) == fs`,
+  * `projectMap(s, f) == F.map(project(s))(f)` and `embedMap(fa, f) == embed(F.map(fa)(f))`.
   */
 trait Basis[F[_], S]:
   def project: ForgetFold[S, F, S]
   def embed: Unfold[S, S, F]
+
+  /** `s`'s layer with `f` applied to each child — what every fold builds per node. The default
+    * projects, then maps: two layers. Override it to build the one mapped layer straight from `s`
+    * (`case Node(l, r) => NodeF(f(l), f(r))`), which halves a fold's allocation.
+    */
+  def projectMap[A](s: S, f: S => A)(using F: Functor[F]): F[A] = F.map(project.read(s))(f)
+
+  /** The node built from `fa` with `f` applied to each child — what every build makes per node. The
+    * default maps, then embeds: a layer and a node. Override it to build the node straight from
+    * `fa` (`case NodeF(l, r) => Node(f(l), f(r))`), which saves a build its mapped layer.
+    */
+  def embedMap[A](fa: F[A], f: A => S)(using F: Functor[F]): S = embed.embed(F.map(fa)(f))
 
 object Basis:
 
@@ -33,8 +47,8 @@ object Basis:
       val embed: Unfold[S, S, F] = e
 
   /** The `Plated[S]` a basis implies: the children are the recursive slots of `project(s)`, in
-    * `Traverse` order. Unlocks core's `Plated.transform` / `rewrite` / `universe` and main's
-    * untyped `Schemes.cata` for any type with a basis.
+    * `Traverse` order. Unlocks core's `Plated.transform` / `rewrite` / `universe` and
+    * `Schemes.untyped` for any type with a basis.
     */
   def plated[F[_], S](using B: Basis[F, S], F: Traverse[F]): Plated[S] =
     Plated.fromChildrenVec(
