@@ -1,6 +1,7 @@
 package dev.constructive.eo
 package schemes
 
+import cats.data.Writer
 import cats.{Eval, Id, Monad, Traverse}
 
 import optics.{Fold, Plated, Unfold}
@@ -10,8 +11,8 @@ import samples.TypedFixtures.{*, given}
 import Schemes.*
 
 /** Each scheme on small trees against the answer worked by hand, then every scheme at depth 10^5
-  * (stack safety, the `…M` ones in `Id`, `Option` and `Eval`), `apo`'s graft by reference, and the
-  * `…M` schemes' early exit. munit, so it runs on every platform.
+  * (stack safety, the `…M` ones in `Id`, `Option`, `Either`, `Eval` and `Writer`), `apo`'s graft by
+  * reference, and the `…M` schemes' early exit. munit, so it runs on every platform.
   */
 class SchemesSuite extends munit.ScalaCheckSuite:
 
@@ -19,6 +20,11 @@ class SchemesSuite extends munit.ScalaCheckSuite:
   private val Deep = 100000
   private val deepSum = (0 to Deep).sum
   private val BinT = Traverse[BinF]
+
+  private type Or[A] = Either[String, A]
+
+  /** A strict `M` whose `flatMap` wraps each result in a new value. */
+  private type Logged[A] = Writer[Int, A]
 
   private val depth = Unfold.algebra[Int, Int, BinF] {
     case LeafF(_)    => 0
@@ -186,20 +192,33 @@ class SchemesSuite extends munit.ScalaCheckSuite:
       ),
     )
 
-  test(s"stack safety at depth $Deep: every …M scheme in Id, Option and Eval") {
+  test(s"stack safety at depth $Deep: every …M scheme in Id, Option, Either, Eval and Writer") {
     val expected = List.fill(3)(deepSum) ++ List.fill(5)(Deep)
     assertEquals(everyM[Id](spine(Deep), Deep), expected)
     assertEquals(everyM[Option](spine(Deep), Deep), expected.map(Some(_)))
+    assertEquals(everyM[Or](spine(Deep), Deep), expected.map(Right(_)))
     assertEquals(everyM[Eval](spine(Deep), Deep).map(_.value), expected)
+    assertEquals(everyM[Logged](spine(Deep), Deep).map(_.value), expected)
   }
 
   // `Id` runs the pure schemes, so the effectful engine is checked against them in `Option` / `Eval`
-  property("every …M scheme in Option and Eval is its pure twin, past the on-stack limit too") {
+  property(
+    "every …M scheme in Option, Either, Eval and Writer is its pure twin, past the limit too"
+  ) {
     org.scalacheck.Prop.forAll(arbBin.arbitrary, seeds) { (tree, seed) =>
       val expected = List.fill(3)(cata(binSum).get(tree)) ++ List.fill(5)(seed)
       everyM[Option](tree, seed) == expected.map(Some(_)) &&
-      everyM[Eval](tree, seed).map(_.value) == expected
+      everyM[Or](tree, seed) == expected.map(Right(_)) &&
+      everyM[Eval](tree, seed).map(_.value) == expected &&
+      everyM[Logged](tree, seed).map(_.value) == expected
     }
+  }
+
+  test("Writer: each step and fold of a …M scheme is logged once, past the on-stack limit too") {
+    val step = (n: Int) => Writer(1, spineDepth.read(n))
+    val alg = Unfold.algebra[Logged[Int], Int, BinF](l => Writer(1, depth.embed(l)))
+    assertEquals(hyloM(step, alg).get(Deep).run, (2 * (2 * Deep + 1), Deep))
+    assertEquals(anaM[Logged, BinF, Int, Bin](step).reverseGet(Deep).written, 2 * Deep + 1)
   }
 
   /** A left spine `d` nodes deep: every node's first child is the deep one. */
@@ -223,12 +242,16 @@ class SchemesSuite extends munit.ScalaCheckSuite:
       M.map(anaM[M, RoseF, Int, Rose](wideStep).reverseGet(-1))(cata(roseSum).get),
     )
 
-  test(s"stack safety in Id, Option and forced Eval: a left spine and a $Deep-wide node") {
+  test(
+    s"stack safety in Id, Option, Either, forced Eval and Writer: a left spine, a $Deep-wide node"
+  ) {
     val wideSum = (0 until Deep).sum
     val expected = List(deepSum, wideSum, Deep, wideSum, wideSum)
     assertEquals(otherShapes[Id], expected)
     assertEquals(otherShapes[Option], expected.map(Some(_)))
+    assertEquals(otherShapes[Or], expected.map(Right(_)))
     assertEquals(otherShapes[Eval].map(_.value), expected)
+    assertEquals(otherShapes[Logged].map(_.value), expected)
   }
 
   /** Fails on `spine(Deep)`'s second leaf, `Leaf(Deep - 1)`. */
