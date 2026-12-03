@@ -33,7 +33,7 @@ class SchemesSpec extends Specification:
 
   // bundled coalgebra for ana: each seed's child seeds + how to assemble the Expr node.
   // Builds a right-nested Add of (n+1) ones → evaluates to n+1.
-  private val buildExprCoalg: Schemes.Coalg[Int, Expr] = n =>
+  private val buildExprCoalg: Schemes.untyped.Coalg[Int, Expr] = n =>
     if n <= 0 then (PSVec.empty[Int], (_: PSVec[Expr]) => Expr.Lit(1.0))
     else (PSVec.of(0, n - 1), (ks: PSVec[Expr]) => Expr.Add(ks(0), ks(1)))
 
@@ -44,54 +44,57 @@ class SchemesSpec extends Specification:
   private val expr: Expr = Expr.Add(Expr.Lit(1.0), Expr.Mul(Expr.Lit(2.0), Expr.Lit(3.0)))
 
   "cata is a Getter that folds an Expr to a value" >> {
-    val evalG: Getter[Expr, Double] = Schemes.cata(eval)
+    val evalG: Getter[Expr, Double] = Schemes.untyped.cata(eval)
     (evalG.get(expr) == 7.0) must beTrue
   }
 
   "cata folds to a result type other than S (A != S)" >> {
     val size: (Expr, PSVec[Int]) => Int = (_, kids) => 1 + kids.toList.sum
-    (Schemes.cata(size).get(expr) == 5) must beTrue // Add, Lit, Mul, Lit, Lit
+    (Schemes.untyped.cata(size).get(expr) == 5) must beTrue // Add, Lit, Mul, Lit, Lit
   }
 
   "cata consumes a pure algebra carried as an Unfold citizen (incl. one built by composition)" >> {
     val sizeAlg: Unfold[Int, Int, PSVec] =
       Unfold.algebra[Int, Int, PSVec](kids => 1 + kids.toList.sum)
-    (Schemes.cata[Expr, Int](sizeAlg).get(expr) == 5) must beTrue
+    (Schemes.untyped.cata[Expr, Int](sizeAlg).get(expr) == 5) must beTrue
 
     // an algebra assembled by optic composition: Review post-processes each layer's result,
     // so the engine consumes `2 * max(sum(kids), 1)` without that lambda being written anywhere
     val doubled: Unfold[Int, Int, PSVec] =
       Review[Int, Int](_ * 2).andThen(Unfold.algebra[Int, Int, PSVec](_.toList.sum.max(1)))
     // Lit leaf: 2*max(0,1) = 2; Neg node: 2*max(2,1) = 4
-    (Schemes.cata[Expr, Int](doubled).get(Expr.Neg(Expr.Lit(1.0))) == 4) must beTrue
+    (Schemes.untyped.cata[Expr, Int](doubled).get(Expr.Neg(Expr.Lit(1.0))) == 4) must beTrue
   }
 
   "cata-as-Getter composes onto an outer Getter via andThen" >> {
     val composed: Getter[Wrapped, Double] =
-      Getter[Wrapped, Expr](_.expr).andThen(Schemes.cata(eval))
+      Getter[Wrapped, Expr](_.expr).andThen(Schemes.untyped.cata(eval))
     (composed.get(Wrapped("x", expr)) == 7.0) must beTrue
   }
 
   "ana is a Review that builds an Expr from a seed" >> {
-    val built: Expr = Schemes.ana(buildExprCoalg).reverseGet(3)
-    (Schemes.cata(eval).get(built) == 4.0) must beTrue
+    val built: Expr = Schemes.untyped.ana(buildExprCoalg).reverseGet(3)
+    (Schemes.untyped.cata(eval).get(built) == 4.0) must beTrue
   }
 
   "ana.cross(cata) composes build->read (the materializing hylo) via core `cross`" >> {
     val refold =
-      Schemes.ana(buildExprCoalg).cross(Schemes.cata(eval)) // Optic[Int,Unit,Double,Unit,Direct]
+      Schemes
+        .untyped
+        .ana(buildExprCoalg)
+        .cross(Schemes.untyped.cata(eval)) // Optic[Int,Unit,Double,Unit,Direct]
     (refold.get(3) == 4.0) must beTrue
   }
 
   "fused hylo folds a seed to a value (no intermediate Expr) and agrees with cata∘ana" >> {
-    val h: Getter[Int, Double] = Schemes.hylo(expandFib, fusedFib)
-    val viaCross = Schemes.ana(buildExprCoalg).cross(Schemes.cata(eval)).get(3)
+    val h: Getter[Int, Double] = Schemes.untyped.hylo(expandFib, fusedFib)
+    val viaCross = Schemes.untyped.ana(buildExprCoalg).cross(Schemes.untyped.cata(eval)).get(3)
     (h.get(3) == 4.0) && (viaCross == 4.0) must beTrue
   }
 
   "the fused hylo Getter composes further into the pipeline" >> {
     val toStr: Getter[Int, String] =
-      Schemes.hylo(expandFib, fusedFib).andThen(Getter[Double, String](_.toString))
+      Schemes.untyped.hylo(expandFib, fusedFib).andThen(Getter[Double, String](_.toString))
     // `4.0.toString` is "4.0" on the JVM / Native but "4" on Scala.js (JS number formatting).
     (toStr.get(3) == 4.0.toString) must beTrue
   }
@@ -109,7 +112,10 @@ class SchemesSpec extends Specification:
         case Expr.Mul(_, _) => kids(0) / kids(1)
     val minus = Expr.Add(Expr.Lit(10.0), Expr.Lit(3.0)) // 10 - 3 = 7, NOT 3 - 10 = -7
     val div = Expr.Mul(Expr.Lit(12.0), Expr.Lit(4.0)) // 12 / 4 = 3, NOT 4 / 12
-    ((Schemes.cata(sub).get(minus) == 7.0) && (Schemes.cata(sub).get(div) == 3.0)) must beTrue
+    ((Schemes.untyped.cata(sub).get(minus) == 7.0) && (Schemes
+      .untyped
+      .cata(sub)
+      .get(div) == 3.0)) must beTrue
   }
 
   // All sample ADT nodes are arity <= 2; this exercises the n-ary (width 3) expand path through the
@@ -120,7 +126,7 @@ class SchemesSpec extends Specification:
     val combineWide: (Int, PSVec[Int]) => Int =
       (n, rs) => if n <= 0 then 1 else rs(0) + 10 * rs(1) + 100 * rs(2)
     // n=1 → three leaves (each 1) → 1 + 10 + 100 = 111
-    (Schemes.hylo(expandWide, combineWide).get(1) == 111) must beTrue
+    (Schemes.untyped.hylo(expandWide, combineWide).get(1) == 111) must beTrue
   }
 
   // ----- circe Plated[Json] (real downstream target) -----
@@ -133,14 +139,14 @@ class SchemesSpec extends Specification:
       "b" -> Json.arr(Json.fromInt(2), Json.fromInt(3)),
       "c" -> Json.fromString("ignored"),
     )
-    (Schemes.cata(sumNumbers).get(doc) == 6) must beTrue
+    (Schemes.untyped.cata(sumNumbers).get(doc) == 6) must beTrue
   }
 
   "ana builds a nested circe Json from a seed" >> {
-    val buildJsonCoalg: Schemes.Coalg[Int, Json] = n =>
+    val buildJsonCoalg: Schemes.untyped.Coalg[Int, Json] = n =>
       if n <= 0 then (PSVec.empty[Int], (_: PSVec[Json]) => Json.fromInt(0))
       else (PSVec.singleton(n - 1), (ks: PSVec[Json]) => Json.arr(ks(0)))
-    val built = Schemes.ana(buildJsonCoalg).reverseGet(2)
+    val built = Schemes.untyped.ana(buildJsonCoalg).reverseGet(2)
     (built == Json.arr(Json.arr(Json.fromInt(0)))) must beTrue
   }
 
@@ -154,14 +160,14 @@ class SchemesSpec extends Specification:
       node match
         case Expr.Lit(_) => 0
         case _           => kids(0) + 1
-    (Schemes.cata(depth).get(e) == 1_000_000) must beTrue
+    (Schemes.untyped.cata(depth).get(e) == 1_000_000) must beTrue
   }
 
   "fused hylo is stack-safe at depth 10^6 (no intermediate S built)" >> {
-    (Schemes.hylo(spineExpand, spineDepth).get(1_000_000) == 1_000_000) must beTrue
+    (Schemes.untyped.hylo(spineExpand, spineDepth).get(1_000_000) == 1_000_000) must beTrue
   }
 
   "ana's unfold loop is stack-safe (built S is O(depth) heap, not JVM stack)" >> {
-    val deep: Expr = Schemes.ana(negCoalg).reverseGet(100_000)
-    (Schemes.cata(negDepth).get(deep) == 100_000) must beTrue
+    val deep: Expr = Schemes.untyped.ana(negCoalg).reverseGet(100_000)
+    (Schemes.untyped.cata(negDepth).get(deep) == 100_000) must beTrue
   }

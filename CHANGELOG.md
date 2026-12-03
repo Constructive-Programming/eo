@@ -9,7 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-
+- **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
+  with a `Basis[F, S]`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,
+  `futu` (`Coattr`), `elgot`, and the effectful `cataM` / `paraM` / `histoM` / `hyloM` / `anaM` /
+  `apoM` / `futuM` / `elgotM`. Algebras are `Unfold.algebra`s and coalgebras `Fold.coalgebra`s;
+  folds return a `Getter`, builds a `Review`. A `Basis[F, S]` (given in `F`'s companion, or
+  `Basis(project = ..., embed = ...)`) holds both directions as optics, derives a `Plated[S]`
+  (`Basis.plated`), and may override the fused `projectMap` / `embedMap`. Every scheme is
+  stack-safe at any depth; the `…M` ones recurse through `M.flatMap` while shallow, hand deeper or wider subtrees to a heap walk driven by `M.tailRecM`, and
+  stop at the first failure of a short-circuiting `M` (`Option`, `Either`): no further node is visited. On
+  `SchemesBench`'s 8,191-node tree a typed `cata` allocates 164,848 B/op (droste: 164,824 — one
+  layer per node, the floor for an `F[A] => A` algebra), `ana` 327,656 (droste: 327,632), `hylo`
+  328,665 (droste: 328,640). eo-schemes-laws adds `BasisLaws` and `SchemesLaws` (the hylo law,
+  the degeneration laws, every `…M` in `Id` equal to its pure twin), with `discipline.BasisTests`
+  / `SchemesTests`.
+- **`Fold.coalgebra`** — a recursion-scheme coalgebra `S => F[A]` as a `Fold`, the read-side dual
+  of `Unfold.algebra`.
 - **`laws.TargetingLaws` / `laws.ReadTargetingLaws`** (with `discipline.TargetingTests` /
   `ReadTargetingTests`) — the first EXTRINSIC law family: the optic is checked against a reference
   accessor supplied per carrier, so a resolution mechanism that lands on the wrong slot fails.
@@ -62,6 +77,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CanModifyF[S, A, Applicative]`, `CanModifyF[S, A]` → `CanModifyF[S, A, Functor]`, `modifyA` →
   `modifyF`. `ForgetfulTraverse[F, -C]` is contravariant too (its duplicate `Tuple2` instance is
   gone), so Iso / Getter now get `modifyF`.
+- **BREAKING — eo-schemes: the `Plated` schemes move to `Schemes.untyped`.** `Schemes.cata` /
+  `ana` / `hylo` are now the typed schemes over a pattern functor; the 1.x `Plated` / `PSVec`
+  ones are `Schemes.untyped.cata` / `ana` / `hylo` / `Coalg`, with no forwarders left at the old
+  names. Migration: `Schemes.cata(alg)` with a `(S, PSVec[A]) => A` or `Unfold[A, A, PSVec]`
+  algebra → `Schemes.untyped.cata(alg)`, likewise `ana`, `hylo` and `Schemes.Coalg` →
+  `Schemes.untyped.Coalg`.
 - **BREAKING — `CanGet` and `CanGetOption` extend `CanFold`** with a default `foldMap`; an
   implementation that defines its own must mark it `override`.
 - **BREAKING (types only):** eo-generics' `prism[S, A]` returns `MendTearPrism[S, S, A, A]` and

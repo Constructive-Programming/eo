@@ -37,6 +37,12 @@ object Fold:
   def select[A](p: A => Boolean): ForgetFold[A, Option, A] =
     new ForgetFold[A, Option, A](a => Option(a).filter(p))
 
+  /** A recursion-scheme coalgebra `S => F[A]` as a Fold — the read-side dual of [[Unfold.algebra]].
+    * A pattern functor `F` needs only `Foldable`. @group Constructors
+    */
+  def coalgebra[S, F[_]: Foldable, A](coalg: S => F[A]): ForgetFold[S, F, A] =
+    new ForgetFold[S, F, A](coalg)
+
 /** Concrete `Optic` subclass for [[Fold]], storing the source projection `to` and the underlying
   * `Foldable[F]` directly. This lets the terminal [[foldMap]] fold the focus eagerly through the
   * captured `Foldable[F]`, skipping both the per-call `ForgetfulFold[Forget[F]]` summon and the
