@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **core: `.modify` through `Traversal.each[PSVec]` no longer runs `traverse` at `Id`.**
+  `PSVec.pSVecTraverse` overrides `map` with `pSVecFunctor`'s array map — the write path
+  `TraverseTraversal.from` rebuilds through (the fix eo-zio's `Chunk` adapter already carries).
+
 - **`PSVec`'s representation is internal.** `PSVec.Empty` / `Single` / `Slice` and
   `unsafeShareableArray` are now `private[eo]`; the stable surface is the aggregate `PSVec` type
   plus `empty` / `singleton` / `of` / `unsafeWrap` / `from` and `length` / `apply` / `head` /

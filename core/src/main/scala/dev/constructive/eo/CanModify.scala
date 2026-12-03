@@ -13,6 +13,7 @@ import optics.Optic
   * nothing ties two separately-summoned capabilities to the same optic. See [[CanGet]] for the
   * doctrine and the coherence rule.
   */
+@FunctionalInterface
 trait CanModifyP[S, T, A, B]:
   def modify(f: A => B): S => T
   def replace(b: B): S => T = modify(_ => b)
@@ -30,8 +31,7 @@ object CanModifyP:
   given [S, T, A, B, F[_, _]](using
       o: Optic[S, T, A, B, F],
       ff: ForgetfulFunctor[F],
-  ): CanModifyP[S, T, A, B] =
-    f => o.modify(f)
+  ): CanModifyP[S, T, A, B] = o.modify
 
 export optics.Optic.{modify, replace}
 

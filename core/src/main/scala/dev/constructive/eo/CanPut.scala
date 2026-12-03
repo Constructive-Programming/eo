@@ -10,6 +10,7 @@ import optics.Optic
   * Prefer this trait in consuming signatures; the monomorphic [[CanPut]] alias covers `A = B`. See
   * [[CanGet]] for the doctrine and the coherence rule.
   */
+@FunctionalInterface
 trait CanPutP[T, A, B]:
   def put(f: A => B): A => T
 
@@ -24,8 +25,7 @@ object CanPutP:
   given [S, T, A, B, F[_, _]](using
       o: Optic[S, T, A, B, F],
       fa: ForgetfulApplicative[F],
-  ): CanPutP[T, A, B] =
-    f => o.put(f)
+  ): CanPutP[T, A, B] = o.put
 
 export optics.Optic.put
 

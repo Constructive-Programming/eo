@@ -14,6 +14,7 @@ import optics.Optic
   * Every `CanGetOption` is a [[CanFold]] over its at-most-one focus (a miss folds to
   * `Monoid.empty`).
   */
+@FunctionalInterface
 trait CanGetOption[S, A] extends CanFold[S, A]:
   def getOption(s: S): Option[A]
 
@@ -30,8 +31,7 @@ object CanGetOption:
   given [S, T, A, B, F[_, _]](using
       o: Optic[S, T, A, B, F],
       acc: PartialAccessor[F],
-  ): CanGetOption[S, A] =
-    s => o.getOption(s)
+  ): CanGetOption[S, A] = o.getOption
 
 export optics.Optic.getOption
 
