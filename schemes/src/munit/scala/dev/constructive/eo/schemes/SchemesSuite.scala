@@ -6,14 +6,14 @@ import cats.{Eval, Id, Monad, Traverse}
 import optics.{Fold, Plated, Unfold}
 import samples.{Bin, BinF, Rose, RoseF}
 import samples.BinF.{LeafF, NodeF}
-import samples.TypedFixtures.*
+import samples.TypedFixtures.{*, given}
 import Schemes.*
 
 /** Each scheme on small trees against the answer worked by hand, then every scheme at depth 10^5
   * (stack safety, the `…M` ones in `Id`, `Option` and `Eval`), `apo`'s graft by reference, and the
   * `…M` schemes' early exit. munit, so it runs on every platform.
   */
-class SchemesSuite extends munit.FunSuite:
+class SchemesSuite extends munit.ScalaCheckSuite:
 
   private val tree = Bin.Node(Bin.Node(Bin.Leaf(1), Bin.Leaf(2)), Bin.Leaf(3))
   private val Deep = 100000
@@ -162,9 +162,8 @@ class SchemesSuite extends munit.FunSuite:
     assert(leftmostNode(out, 4) eq big)
   }
 
-  /** Every `…M` scheme at depth [[Deep]] in `M`: three folds of `spine(Deep)`, then five builds. */
-  private def everyM[M[_]](using M: Monad[M]): List[M[Int]] =
-    val deep = spine(Deep)
+  /** Every `…M` scheme in `M`: three folds of `deep`, then five builds of a `seed`-deep spine. */
+  private def everyM[M[_]](deep: Bin, seed: Int)(using M: Monad[M]): List[M[Int]] =
     val step = (n: Int) => M.pure(spineDepth.read(n))
     val depthM = Unfold.algebra[M[Int], Int, BinF](l => M.pure(depth.embed(l)))
     def built(b: M[Bin]) = M.map(b)(cata(depth).get)
@@ -178,20 +177,58 @@ class SchemesSuite extends munit.FunSuite:
         )
       )
         .get(deep),
-      hyloM(step, depthM).get(Deep),
-      elgotM[M, BinF, Int, Int](n => M.map(step(n))(Right(_)), depthM).get(Deep),
-      built(anaM[M, BinF, Int, Bin](step).reverseGet(Deep)),
-      built(apoM[M, BinF, Int, Bin](n => M.map(step(n))(BinT.map(_)(Right(_)))).reverseGet(Deep)),
+      hyloM(step, depthM).get(seed),
+      elgotM[M, BinF, Int, Int](n => M.map(step(n))(Right(_)), depthM).get(seed),
+      built(anaM[M, BinF, Int, Bin](step).reverseGet(seed)),
+      built(apoM[M, BinF, Int, Bin](n => M.map(step(n))(BinT.map(_)(Right(_)))).reverseGet(seed)),
       built(
-        futuM[M, BinF, Int, Bin](n => M.map(step(n))(BinT.map(_)(Coattr.Pure(_)))).reverseGet(Deep)
+        futuM[M, BinF, Int, Bin](n => M.map(step(n))(BinT.map(_)(Coattr.Pure(_)))).reverseGet(seed)
       ),
     )
 
   test(s"stack safety at depth $Deep: every …M scheme in Id, Option and Eval") {
     val expected = List.fill(3)(deepSum) ++ List.fill(5)(Deep)
-    assertEquals(everyM[Id], expected)
-    assertEquals(everyM[Option], expected.map(Some(_)))
-    assertEquals(everyM[Eval].map(_.value), expected)
+    assertEquals(everyM[Id](spine(Deep), Deep), expected)
+    assertEquals(everyM[Option](spine(Deep), Deep), expected.map(Some(_)))
+    assertEquals(everyM[Eval](spine(Deep), Deep).map(_.value), expected)
+  }
+
+  // `Id` runs the pure schemes, so the effectful engine is checked against them in `Option` / `Eval`
+  property("every …M scheme in Option and Eval is its pure twin, past the on-stack limit too") {
+    org.scalacheck.Prop.forAll(arbBin.arbitrary, seeds) { (tree, seed) =>
+      val expected = List.fill(3)(cata(binSum).get(tree)) ++ List.fill(5)(seed)
+      everyM[Option](tree, seed) == expected.map(Some(_)) &&
+      everyM[Eval](tree, seed).map(_.value) == expected
+    }
+  }
+
+  /** A left spine `d` nodes deep: every node's first child is the deep one. */
+  private def leftSpine(d: Int): Bin =
+    (1 to d).foldLeft(Bin.Leaf(0): Bin)((t, i) => Bin.Node(t, Bin.Leaf(i)))
+
+  /** The on-stack path's other shapes — a left spine and a [[Deep]]-wide node — folded and built,
+    * every value made by `M.map(M.unit)`, which `Eval` defers until it is forced.
+    */
+  private def otherShapes[M[_]](using M: Monad[M]): List[M[Int]] =
+    def later[X](x: => X): M[X] = M.map(M.unit)(_ => x)
+    val wide = Rose(0, List.tabulate(Deep)(Rose(_, Nil)))
+    val roseM = Unfold.algebra[M[Int], Int, RoseF](l => later(roseSum.embed(l)))
+    val leftStep = (n: Int) => later(if n <= 0 then LeafF(0) else NodeF(n - 1, -1))
+    val wideStep = (n: Int) => later(RoseF(n.max(0), if n < 0 then List.range(0, Deep) else Nil))
+    List(
+      cataM(Unfold.algebra[M[Int], Int, BinF](l => later(binSum.embed(l)))).get(leftSpine(Deep)),
+      cataM(roseM).get(wide),
+      hyloM(leftStep, Unfold.algebra[M[Int], Int, BinF](l => later(depth.embed(l)))).get(Deep),
+      hyloM(wideStep, roseM).get(-1),
+      M.map(anaM[M, RoseF, Int, Rose](wideStep).reverseGet(-1))(cata(roseSum).get),
+    )
+
+  test(s"stack safety in Id, Option and forced Eval: a left spine and a $Deep-wide node") {
+    val wideSum = (0 until Deep).sum
+    val expected = List(deepSum, wideSum, Deep, wideSum, wideSum)
+    assertEquals(otherShapes[Id], expected)
+    assertEquals(otherShapes[Option], expected.map(Some(_)))
+    assertEquals(otherShapes[Eval].map(_.value), expected)
   }
 
   /** Fails on `spine(Deep)`'s second leaf, `Leaf(Deep - 1)`. */
