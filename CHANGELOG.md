@@ -74,6 +74,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CanModifyF[S, A, Applicative]`, `CanModifyF[S, A]` → `CanModifyF[S, A, Functor]`, `modifyA` →
   `modifyF`. `ForgetfulTraverse[F, -C]` is contravariant too (its duplicate `Tuple2` instance is
   gone), so Iso / Getter now get `modifyF`.
+- **BREAKING — eo-schemes: the `Plated` schemes move to `Schemes.untyped`.** `Schemes.cata` /
+  `ana` / `hylo` are now the typed schemes over a pattern functor; the 1.x `Plated` / `PSVec`
+  ones are `Schemes.untyped.cata` / `ana` / `hylo` / `Coalg`, with no forwarders left at the old
+  names. Migration: `Schemes.cata(alg)` with a `(S, PSVec[A]) => A` or `Unfold[A, A, PSVec]`
+  algebra → `Schemes.untyped.cata(alg)`, likewise `ana`, `hylo` and `Schemes.Coalg` →
+  `Schemes.untyped.Coalg`.
 - **BREAKING — `CanGet` and `CanGetOption` extend `CanFold`** with a default `foldMap`; an
   implementation that defines its own must mark it `override`.
 - **BREAKING (types only):** eo-generics' `prism[S, A]` returns `MendTearPrism[S, S, A, A]` and
@@ -125,14 +131,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (an abstract class, since JMH reads annotations off superclasses but not interfaces) in a new
   unpublished `benchKit` module shared by all bench modules, and the avro specs import what they
   share through package preludes of `export`s.
-
-### Deprecated
-
-- **eo-schemes: `Schemes.cata` / `ana` / `hylo` / `Coalg` over `Plated` move to `Schemes.untyped`.**
-  The old names stay as `@deprecated` forwarders, overloaded with the typed schemes (two type
-  arguments, a `(S, PSVec[A]) => A` algebra or an `Unfold[A, A, PSVec]` select them), so eo-schemes
-  stays binary-compatible with cats-eo-schemes 1.x — MiMa now checks it, and eo-schemes-laws,
-  against those releases.
 
 ### Fixed
 

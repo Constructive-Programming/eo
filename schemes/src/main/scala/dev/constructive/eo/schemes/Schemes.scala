@@ -316,24 +316,6 @@ object Schemes:
       // unfoldFold engine it replaced (SchemesBench.eoHylo, -prof gc).
       Getter[Seed, A](unfoldCoalg[Seed, A](seed => (expand(seed), rs => alg(seed, rs))))
 
-  // ----- deprecated: the untyped schemes' former home ---------------------------------------
-
-  @deprecated("moved to Schemes.untyped.Coalg", "2.0.0")
-  type Coalg[N, R] = untyped.Coalg[N, R]
-
-  @deprecated("moved to Schemes.untyped.cata", "2.0.0")
-  def cata[S, A](alg: (S, PSVec[A]) => A)(using Plated[S]): Getter[S, A] = untyped.cata(alg)
-
-  @deprecated("moved to Schemes.untyped.cata", "2.0.0")
-  def cata[S, A](alg: Unfold[A, A, PSVec])(using Plated[S]): Getter[S, A] = untyped.cata(alg)
-
-  @deprecated("moved to Schemes.untyped.ana", "2.0.0")
-  def ana[Seed, S](coalg: untyped.Coalg[Seed, S]): Review[S, Seed] = untyped.ana(coalg)
-
-  @deprecated("moved to Schemes.untyped.hylo", "2.0.0")
-  def hylo[Seed, A](expand: Seed => PSVec[Seed], alg: (Seed, PSVec[A]) => A): Getter[Seed, A] =
-    untyped.hylo(expand, alg)
-
   /** Depth at which the on-stack recursion hands a subtree to the heap machine — mirrors
     * `Plated.transformRecursionLimit`. Balanced trees (depth ~log n) never reach it.
     */

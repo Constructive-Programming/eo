@@ -11,8 +11,8 @@
 > - **`Schemes.untyped`** — `cata` / `ana` / `hylo` over any `Plated[S]`, with no pattern functor.
 >   Children travel through `PSVec` (an `Array[AnyRef]`-backed vector): fast, but **type-unsafe** —
 >   the combiner indexes child results positionally, so an arity mismatch is a runtime error. See
->   [Untyped schemes](#untyped-schemes) below. (Before 2.0 these lived at `Schemes.cata` /
->   `ana` / `hylo` / `Coalg`; those names still resolve to them, deprecated.)
+>   [Untyped schemes](#untyped-schemes) below. (Before 2.0 these were `Schemes.cata` /
+>   `ana` / `hylo` / `Coalg`; 2.0 gives those names to the typed schemes.)
 
 `eo-schemes` expresses the recursion schemes **as optics**, so they compose with the rest
 of the optic algebra rather than living in a separate world:
