@@ -1369,9 +1369,10 @@ lazy val docs: Project = project
       "-Xmacro-settings:circeDerivation.timeout=120s,catsDerivation.timeout=120s,avroDerivation.timeout=120s",
     ),
     // mdoc variable substitutions — site pages can reference
-    // `@VERSION@` to always display the current version.
+    // `@VERSION@` to display the latest released version (the newest
+    // `v*` tag; `tlBaseVersion` would render "2.0", which never resolves).
     mdocVariables ++= Map(
-      "VERSION" -> tlBaseVersion.value
+      "VERSION" -> tlLatestVersion.value.getOrElse(version.value)
     ),
     // Helium theme config — aligns eo.constructive.dev with the
     // constructive.dev brand identity:
@@ -1426,11 +1427,11 @@ lazy val docs: Project = project
           // Helium's default home link (`DynamicHomeLink.default`)
           // expects a configured landing page; we don't have one.
           homeLink = TextLink.internal(Path.Root / "index.md", "eo"),
-          // Right-side nav: constructive.dev favicon (back to brand
-          // site) first, GitHub source link second. Order matters —
-          // the auto-derived IconLink from scmInfo was suppressed
-          // above (scmInfo := None) so this list is the full set in
-          // the rendered order.
+          // Right-side nav, in rendered order: API docs, benchmark
+          // history, constructive.dev favicon (back to the brand site),
+          // GitHub source link. The auto-derived IconLink from scmInfo
+          // was suppressed above (scmInfo := None), so this list is the
+          // full set.
           navLinks = Seq(
             // Merged scaladoc (the `unidocs` project) — mounted at
             // /api/ by deploy-site.yml AFTER the Laika render, so
@@ -1474,16 +1475,31 @@ lazy val unidocs: Project = project
     // Same `-groups` the per-module docs get (commonSettings), so
     // @group buckets render as sections in the merged tree too.
     ScalaUnidoc / unidoc / scalacOptions ++= Seq("-groups"),
+    // The merged tree documents every eo module itself, so links between eo
+    // classes must stay inside it. Without this, the modules' own jars on the
+    // unidoc classpath map to their `apiURL` (javadoc.io, or sbt-typelevel's
+    // `javadoc.invalid` placeholder on snapshots) and every cross-link leaves the site.
+    ScalaUnidoc / unidoc / apiMappings ~= (_.filterNot {
+      case (_, url) =>
+        url.toString.contains("/dev.constructive/")
+    }),
+    // Every published module. kyo needs a JDK 25 build JVM (deploy-site.yml
+    // runs 25), so it joins only when `kyoBuildActive`.
     ScalaUnidoc / unidoc / unidocProjectFilter := inProjects(
-      core.jvm,
-      laws.jvm,
-      generics.jvm,
-      schemes.jvm,
-      circeIntegration.jvm,
-      avroIntegration,
-      jsoniterIntegration.jvm,
-      ironIntegration.jvm,
-      chimneyIntegration.jvm,
+      (Seq[ProjectReference](
+        core.jvm,
+        laws.jvm,
+        generics.jvm,
+        schemes.jvm,
+        schemesLaws.jvm,
+        circeIntegration.jvm,
+        avroIntegration,
+        jsoniterIntegration.jvm,
+        ironIntegration.jvm,
+        zioIntegration.jvm,
+        chimneyIntegration.jvm,
+        sparkIntegration,
+      ) ++ (if (kyoBuildActive) Seq[ProjectReference](kyoIntegration.jvm) else Seq.empty)) *
     ),
   )
 
