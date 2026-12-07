@@ -14,7 +14,7 @@ canonical reference and stays current with what CI runs.
 
 In short, you need:
 
-- JDK 17 or JDK 21 (Temurin is fine) — JDK 25 for the `kyo` module and the docs site.
+- JDK 17, 21 or 25 (Temurin is fine) — 25 is required for the `kyo` module and the docs site.
 - `sbt` 1.13.x (the launcher boots the version pinned in `project/build.properties`).
 - Scala 3.9.x (pinned as `scala3Version` in `build.sbt`).
 - `scalafmt` 3.11.x (honours the pin in `.scalafmt.conf`).
@@ -36,7 +36,7 @@ Before pushing, run the four commands CI gates on:
 ```sh
 sbt scalafmtCheckAll               # formatting
 sbt compile                        # full project compile
-sbt test                           # core + tests + generics + circe
+sbt test                           # whole root aggregate, JVM + Scala.js + Scala Native
 sbt 'docs/mdoc; docs/laikaSite'    # mdoc-verify every doc fence + render the site
 ```
 
