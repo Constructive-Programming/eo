@@ -13,7 +13,7 @@ import optics.{MendTearPrism, Optional, PickMendPrism, Plated, Prism, Traversal}
 
 /** zio-json integration (optional dependency — add `zio-json` yourself to use this sub-package).
   * The circe playbook on `zio.json.ast.Json`, plus the seam circe doesn't have: [[optional]] turns
-  * any existing [[JsonCursor]] — zio-json's own typed path — into an eo Optional, so cursor-based
+  * any existing `JsonCursor` — zio-json's own typed path — into an eo Optional, so cursor-based
   * codebases get eo composition without rewriting a path.
   *
   *   - '''Constructor prisms''' ([[JsonValues.str]], [[JsonValues.obj]], …): one per `Json` case.

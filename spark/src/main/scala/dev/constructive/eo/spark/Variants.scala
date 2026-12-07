@@ -9,9 +9,9 @@ import org.apache.spark.unsafe.types.VariantVal
 import data.PSVec
 import optics.{Optional, PickMendPrism, Plated, Prism, Traversal}
 
-/** Optics over Spark 4's semi-structured `VARIANT` values — [[VariantVal]], what a `Row` holds for
-  * a `VARIANT` column (`parse_json`, `try_variant_get`'s input). The eo playbook for JSON-like
-  * trees (circe / zio-json / kyo kits) on Spark's binary encoding:
+/** Optics over Spark 4's semi-structured `VARIANT` values — `VariantVal`, what a `Row` holds for a
+  * `VARIANT` column (`parse_json`, `try_variant_get`'s input). The eo playbook for JSON-like trees
+  * (circe / zio-json / kyo kits) on Spark's binary encoding:
   *
   *   - '''Scalar prisms''' ([[string]], [[long]], [[double]], [[boolean]]).
   *   - '''Navigation''' ([[field]], [[at]], [[each]]) — sibling-preserving; misses (wrong node

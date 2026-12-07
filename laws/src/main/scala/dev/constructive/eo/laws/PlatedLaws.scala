@@ -38,6 +38,10 @@ trait PlatedLaws[S](using val P: Plated[S]):
   def childrenLengthMatchesPlateLength(s: S): Boolean =
     Plated.children(s).length == P.plate.length(s)
 
+/** Further [[PlatedLaws]] equations, as extension methods on a laws instance: the second coalgebra
+  * law (`plateComposeModify`) and the agreement of `mapChildren` with `plate`
+  * (`mapChildrenConsistent`).
+  */
 object PlatedLaws:
 
   extension [S](laws: PlatedLaws[S])
@@ -52,9 +56,9 @@ object PlatedLaws:
       import laws.P
       P.plate.modify(g)(P.plate.modify(f)(s)) == P.plate.modify(f.andThen(g))(s)
 
-    /** [[Plated.mapChildren]] (the one-level rewrite `transform` recurses through — generated as a
-      * direct match by `generics.plate`) agrees with modifying the immediate children through
-      * [[Plated.plate]].
+    /** [[dev.constructive.eo.optics.Plated!.mapChildren]] (the one-level rewrite `transform`
+      * recurses through — generated as a direct match by `generics.plate`) agrees with modifying
+      * the immediate children through [[dev.constructive.eo.optics.Plated!.plate]].
       */
     def mapChildrenConsistent(s: S, g: S => S): Boolean =
       import laws.P

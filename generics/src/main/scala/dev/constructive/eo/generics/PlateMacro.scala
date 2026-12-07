@@ -38,6 +38,10 @@ object PlateMacro:
 
   /** Quoted-macro implementation behind the top-level `plate[S]` (spliced directly by the package
     * object) — see the object doc for supported field, container, record, and union shapes.
+    *
+    * Public, like the object: a macro splice cannot call a qualified-private member of a public
+    * object, and the members below are called at run time by the code `plate` generates in user
+    * modules, so they are part of the binary interface.
     */
   def deriveImpl[S: Type](using q: Quotes): Expr[Plated[S]] =
     new HearthPlateMacro(q).derivePlate[S]

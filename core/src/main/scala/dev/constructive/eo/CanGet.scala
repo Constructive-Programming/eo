@@ -23,6 +23,9 @@ trait CanGet[S, A] extends CanFold[S, A]:
 
   def foldMap[M: Monoid](f: A => M)(s: S): M = f(get(s))
 
+/** Holds the given that derives a [[CanGet]] from any `Optic` in scope whose carrier has an
+  * `Accessor`. The subject-first extension `s.get[A]` is top-level in `dev.constructive.eo`.
+  */
 object CanGet:
 
   /** Derive from any optic in scope whose carrier can always read. The optic parameter precedes the

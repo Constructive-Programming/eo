@@ -16,8 +16,8 @@ import optics.{GetReplaceLens, MendTearPrism, PickMendPrism, Prism}
   *     per enum case, and an eo Traversal per collection, for any `Schema[A]`. No macros on our
   *     side — the schema already knows its structure.
   *   - '''Typed ↔ untyped''' — [[dynamicPrism(Schema)]], a Prism between the untyped
-  *     [[_root_.zio.schema.DynamicValue]] tree and `A` (`toDynamic` / `toTypedValue`). Compose it
-  *     with the [[DynamicValues]] navigation kit to decode only the leaves you touch.
+  *     `zio.schema.DynamicValue` tree and `A` (`toDynamic` / `toTypedValue`). Compose it with the
+  *     [[DynamicValues]] navigation kit to decode only the leaves you touch.
   *   - '''Codec byte face''' — [[prism(BinaryCodec)]] on any `BinaryCodec[A]` (zio-schema-json,
   *     -protobuf, -avro, -msgpack, -thrift all produce one): encode/decode are exactly a Prism's
   *     two halves over the encoded `Chunk[Byte]`. Same laws and caveats as the avro/circe/kyo byte

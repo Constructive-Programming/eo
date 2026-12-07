@@ -23,6 +23,10 @@ trait CanModifyP[S, T, A, B]:
   */
 type CanModify[S, A] = CanModifyP[S, S, A, A]
 
+/** Holds the given that derives a [[CanModifyP]] from any `Optic` in scope whose carrier has a
+  * `ForgetfulFunctor`. The subject-first extensions (`s.modify[A]`, `s.replace[A]` and their `*P`
+  * variants) are top-level in `dev.constructive.eo`.
+  */
 object CanModifyP:
 
   /** Derive from any optic in scope whose carrier can map its focus. Optic before gate in the same

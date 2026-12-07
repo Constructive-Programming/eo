@@ -15,6 +15,10 @@ trait CanPlace[T, B]:
   def place(b: B): T => T
   def transfer[C](f: C => B): T => C => T = t => c => place(f(c))(t)
 
+/** Holds [[CanPlace.from]], which lifts an optic with `T`-side evidence into a [[CanPlace]] (there
+  * is no derived given), and the `TransferOps` helper behind `t.transfer[B](f)`. The subject-first
+  * extensions `t.place[B]` / `t.transfer[B]` are top-level in `dev.constructive.eo`.
+  */
 object CanPlace:
 
   final class TransferOps[T, B](private val t: T) extends AnyVal:

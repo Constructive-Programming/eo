@@ -110,8 +110,8 @@ import org.apache.avro.Schema
   *     deliberate-but-unsatisfying and is pinned by `AvroWriteCorrectnessSpec`; the record face's
   *     [[AvroRecordPrism]] `*Ior` members are where such a failure is visible (as
   *     [[AvroFailure.DecodeFailed]] — the encode is funnelled through the same `decodeOrFail`
-  *     seam). See `docs/research/2026-09-22-exception-audit.md` (class C) for why the fix is a
-  *     failure-typed write carrier rather than a local `throw` — tracked as issue #117.
+  *     seam). The planned fix is a write carrier with a failure channel rather than a local
+  *     `throw` — tracked as issue #117.
   *   - '''The payload must be encoded under exactly this prism's reader schema.''' This is about
   *     PAYLOAD drift — a name absent from the READER schema is a construction-time refusal on both
   *     `.field` and `.fieldNamed`, not a runtime miss. The byte walk performs no writer/reader

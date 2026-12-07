@@ -25,6 +25,10 @@ trait CanModifyFP[S, T, A, B, -C[_[_]]]:
 /** Monomorphic [[CanModifyFP]] (`S = T`, `A = B`). */
 type CanModifyF[S, A, -C[_[_]]] = CanModifyFP[S, S, A, A, C]
 
+/** Holds the given that derives a [[CanModifyFP]] from any `Optic` in scope whose carrier has a
+  * `ForgetfulTraverse`, and the `ModifyFPOps` helper behind `s.modifyF[A](f)`. The subject-first
+  * extensions `s.modifyF[A]` / `s.modifyFP[T, A, B]` are top-level in `dev.constructive.eo`.
+  */
 object CanModifyFP:
 
   final class ModifyFPOps[S, T, A, B](private val s: S) extends AnyVal:
