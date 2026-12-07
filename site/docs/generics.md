@@ -43,7 +43,7 @@ Point at a field and you get a `Lens` to it. It's a two-step call — `lens[Cust
 pins the source type, the second call picks the field — which keeps the field
 selector fully type-checked against `Customer`.
 
-Coming from Monocle, this is EO's `GenLens[S](_.field)` / `Focus[S](_.field)`,
+Coming from Monocle, this is EO's counterpart to `GenLens[S](_.field)` / `Focus[S](_.field)`,
 with three differences: nested paths (`_.a.b`) are not supported in a single
 call (chain `.andThen` instead), a selector set covering every field promotes
 the result to a `BijectionIso` (the `GenIso` role — see below), and enum cases
@@ -133,8 +133,8 @@ complement.sku
 
 The focus NamedTuple preserves selector order, so
 `lens[OrderItem](_.price, _.quantity)` would produce a focus whose
-`.price` field comes before `.quantity`. That choice is deliberate
-(D1 in the implementation plan) — downstream code usually cares
+`.price` field comes before `.quantity`. That choice is deliberate:
+downstream code usually cares
 about the order the fields appear in the call, not the original
 declaration order.
 
@@ -439,7 +439,7 @@ for a Multiplate over an existing carrier (`DataType | StructField`).
 
 ## Macro errors
 
-Both macros fail at compile time with explicit errors when
+All three macros fail at compile time with explicit errors when
 their input doesn't fit. Examples:
 
 - `lens[Person](_.address.street)` — nested paths not yet
@@ -448,9 +448,11 @@ their input doesn't fit. Examples:
 - `prism[Shape, OtherEnum.Foo]` — `A` must be a direct child of
   `S`; otherwise the macro aborts with "not a direct child of".
 - `lens[NonCaseClass](_.field)` — only works on case classes.
+- `plate[NonAdt]` — `S` must be a case class, enum, sealed
+  hierarchy, or a union with at least one such branch; otherwise
+  the macro aborts with "expected a case class, enum, sealed
+  hierarchy, or union type".
 
-See the [Scaladoc for
-`LensMacro`](https://javadoc.io/doc/dev.constructive/eo-generics_3/latest/api/eo/generics/LensMacro$.html)
-and
-[`PrismMacro`](https://javadoc.io/doc/dev.constructive/eo-generics_3/latest/api/eo/generics/PrismMacro$.html)
-for the implementation details.
+See the [Scaladoc for the `dev.constructive.eo.generics`
+package](https://eo.constructive.dev/api/dev/constructive/eo/generics.html) for the full
+signatures of `lens`, `prism` and `plate`.

@@ -11,6 +11,8 @@ exactly a Prism.
 libraryDependencies += "dev.constructive" %%% "eo-iron" % "@VERSION@"
 ```
 
+Platforms: JVM, Scala.js, Scala Native.
+
 No carrier and no givens ship in this module: `IronPrism` builds the
 stock core `MendTearPrism`, so every fused composition (Lens → Optional,
 Traversal → filtering Traversal) and every capability applies unchanged.

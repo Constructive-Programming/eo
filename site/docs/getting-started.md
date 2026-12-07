@@ -27,7 +27,7 @@ libraryDependencies ++= Seq(
 
 Requires Scala 3.9.x on JDK 17, 21, or 25 (`eo-kyo` needs JDK 25).
 
-The core, laws, generics, schemes, circe, jsoniter, iron, zio, chimney and kyo modules also ship for Scala.js and
+The core, laws, generics, schemes, schemes-laws, circe, jsoniter, iron, zio, chimney and kyo modules also ship for Scala.js and
 Scala Native; `%%%` selects the platform artifact (on the JVM it equals `%%`). The avro and spark
 modules are JVM-only — keep `%%` for them.
 
@@ -146,12 +146,12 @@ For contributors working on the library itself:
 
 ```sh
 sbt compile                                          # full build
-sbt test                                             # core + tests + generics + circe
+sbt test                                             # whole root aggregate, all 3 platforms
 sbt "~compile"                                       # watch compile
 sbt docs/mdoc                                        # compile site's code fences
 sbt docs/tlSitePreview                               # preview the site locally
 scalafmt && scalafmt --check                         # format + verify
-sbt "clean; coverage; tests/test; coverageReport"    # coverage report
+SBT_OPTS="-Xmx6g" sbt coverageAll                    # coverage report, every module
 ```
 
 Benchmarks live outside the root aggregator — see

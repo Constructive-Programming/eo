@@ -1,15 +1,16 @@
 # Recursion schemes
 
-> **Status: exploratory.** This module is an early exploration of *what* recursion schemes as
-> optics should look like and *how* they should be shaped — the API is not yet stable. Two layers
-> ship side by side:
+> **Status: stable from 2.0.** The API below is covered by the 2.x binary-compatibility check.
+> Every scheme runs on one stack-safe engine. Variants that skip the stack-safety machinery
+> for inputs known to be shallow may be added in a later 2.x release; they would be new names
+> next to these, not changes to them. Two layers ship side by side:
 >
 > - **`Schemes`** — the zoo (`cata`, `para`, `zygo`, `mutu`, `histo`, `ana`, `hylo`, `apo`,
 >   `futu`, `elgot`, and the effectful `cataM` / `paraM` / `histoM` / `hyloM` / `anaM` / `apoM` /
 >   `futuM` / `elgotM`) over a **pattern functor** `F` with a `Basis[F, S]`: algebras match `F`'s
 >   constructors by name, so the compiler checks them.
 > - **`Schemes.untyped`** — `cata` / `ana` / `hylo` over any `Plated[S]`, with no pattern functor.
->   Children travel through `PSVec` (an `Array[AnyRef]`-backed vector): fast, but **type-unsafe** —
+>   Children travel through `PSVec` (an `Array[Any]`-backed vector): fast, but **type-unsafe** —
 >   the combiner indexes child results positionally, so an arity mismatch is a runtime error. See
 >   [Untyped schemes](#untyped-schemes) below. (Before 2.0 these were `Schemes.cata` /
 >   `ana` / `hylo` / `Coalg`; 2.0 gives those names to the typed schemes.)

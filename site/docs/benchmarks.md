@@ -1,18 +1,26 @@
 # Benchmarks
 
 JMH numbers from [`benchmarks/`](https://github.com/Constructive-Programming/eo/tree/main/benchmarks),
-in three groups:
+in six groups:
 
 1. **[Optic micro-benchmarks](#optic-micro-benchmarks)** — per-call overhead over
    hand-written field access, with [Monocle](https://www.optics.dev/Monocle/)
    alongside as the other optics library on the operations both implement.
-2. **[Integration: edit without decoding](#integration-edit-without-decoding)** —
+2. **[Capability dispatch](#capability-dispatch)** — what consuming an optic
+   through a capability (`CanGet`, …) costs over calling the optic directly.
+3. **[Integration: edit without decoding](#integration-edit-without-decoding)** —
    one realistic `Order` document edited through circe / avro / jsoniter,
    measured against the decode-modify-encode you'd write by hand (and Monocle,
    which pays the same round-trip).
-3. **[PowerSeries composition](#powerseries-traversal-with-downstream-composition)** —
+4. **[PowerSeries composition](#powerseries-traversal-with-downstream-composition)** —
    composed multi-focus traversal chains, measured against the hand-written
    `copy` + `map` and the equivalent Monocle composition.
+5. **[Plated recursion](#plated-recursion-read-universe-write-transform-vs-a-hand-visitor-and-monocle)** —
+   `universe` / `transform` / `transformM` against a hand-written visitor and
+   Monocle's `Plated`.
+6. **[Recursion schemes](#recursion-schemes)** —
+   `cata` / `ana` / `hylo` (and the other schemes) against droste and plain
+   recursion.
 
 ## How these were measured
 
@@ -21,13 +29,16 @@ better.** Absolute numbers vary by hardware — the *ratios* are the durable
 signal.
 
 Every table comes from the reproducible **`benchmarks.yml` CI workflow** (always
-the same environment — ubuntu-22.04 / temurin@21, `-f 3 -wi 3 -i 5`, error
+the same environment — ubuntu-22.04 / temurin@25, `-f 3 -wi 3 -i 5`, error
 half-widths ≤ ~5 %, mostly ≤ 2 %), and anyone with Actions access can re-run it.
 The figures are gathered across **several runs** of that workflow, though — each
 table is refreshed when its bench changes, so a table is internally consistent
 (one run) but two tables may come from different run instances. Since each run is
 a fresh shared VM, treat *cross-table* absolute comparisons loosely; within a
-table, and for the ratios everywhere, the signal holds.
+table, and for the ratios everywhere, the signal holds. The integration,
+PowerSeries, Plated and recursion-schemes tables come from the **2026-12-04** runs
+(with `-prof gc`, so those sections also quote allocation in B/op — the steadier
+of the two signals on a shared runner).
 
 > **JMH caveat.** A shared CI runner still isn't a tuned, quiet desktop, so read
 > these as reproducible *directional* data — the shape and the ratios — not
@@ -242,34 +253,33 @@ Scalar deep edit, `customer.address.street`:
 
 | size | eo (Unsafe) | eo (Ior) | hcursor | direct | naive | monocle | eo vs naive |
 |--:|--:|--:|--:|--:|--:|--:|--:|
-| 8   | 1 156 | 1 146 | 1 180 | 1 078 |   4 121 |   4 132 |   3.6× |
-| 64  | 1 173 | 1 166 | 1 168 | 1 090 |  26 141 |  26 104 |    22× |
-| 512 | 1 154 | 1 153 | 1 207 | 1 075 | 205 532 | 205 971 |   178× |
+| 8   | 789 | 762 | 818 | 767 |   2 568 |   2 580 |   3.3× |
+| 64  | 783 | 776 | 819 | 772 |  17 028 |  17 115 |    22× |
+| 512 | 768 | 758 | 808 | 770 | 146 554 | 139 478 |   191× |
 
-The edit is **flat** (~1.15 µs at any size); `naive` / `monocle` scale with the
-whole payload. `direct` `JsonObject` surgery is the fastest hand form (what
-`JsonPrism` mirrors); `hcursor` is competitive. On this scalar path the `Ior`
-surface is within noise of `*Unsafe` (≤~10 ns); the per-element `Ior` cost shows
+The edit is **flat** (~0.78 µs and 2 720 B/op at any size); `naive` / `monocle`
+scale with the whole payload (908 040 B/op for `naive` at 512). `direct`
+`JsonObject` surgery is the hand form `JsonPrism` mirrors, and the two are within
+noise of each other; `hcursor` is ~5 % slower. On this scalar path the `Ior`
+surface is within noise of `*Unsafe` (≤~30 ns); the per-element `Ior` cost shows
 up only on the array traversal below.
 
 Array write-traversal, `lines[*].name`:
 
 | size | eo (Unsafe) | eo (Ior) | hcursor | direct | naive | monocle |
 |--:|--:|--:|--:|--:|--:|--:|
-| 8   |   4 561 |   4 791 |   4 258 |   4 298 |   4 405 |   4 861 |
-| 64  |  32 340 |  35 890 |  31 749 |  31 467 |  27 823 |  29 390 |
-| 512 | 259 776 | 282 207 | 244 897 | 241 236 | 222 137 | 259 769 |
+| 8   |   3 024 |   3 201 |   3 024 |   3 037 |   2 726 |   2 980 |
+| 64  |  22 509 |  24 182 |  22 534 |  21 997 |  18 528 |  19 849 |
+| 512 | 184 007 | 195 919 | 185 295 | 182 919 | 155 784 | 186 156 |
 
 Honest result: a whole-array rewrite is O(elements) for everyone, so the cursor
-walk has no *structural* edge — but EO's `JsonTraversal` now lands right on the
-hand-written cursor / AST forms (`eo` ≈ `hcursor` ≈ `direct`) and is on par with
-decode-modify-encode through Monocle, after the per-element path stopped
-re-allocating its walk state (`JsonWalk` uses flat index loops, not per-element
-`Array→Vector`/`zip`/`foldRight`). It still trails `naive` by ~1.2× at 512 —
-a bulk decode-map-encode is the most cache-friendly way to rewrite *every*
-element — so reach for JSON traversals for composition, diagnostics, and
-pinpoint edits, not raw whole-array throughput. (Avro below is the opposite,
-because its per-element decode is so costly.)
+walk has no *structural* edge. EO's `JsonTraversal` lands on the hand-written
+cursor / AST forms (`eo` ≈ `hcursor` ≈ `direct`, within ~2 %) and within ~±13 % of
+decode-modify-encode through Monocle, but it trails `naive` by ~1.1–1.2× — a bulk
+decode-map-encode is the most cache-friendly way to rewrite *every* element. It
+does allocate less: 622 195 B/op at 512 against `naive`'s 965 273 and Monocle's
+1 121 776. The `Ior` surface adds ~6–7 % on this path. Reach for JSON traversals
+for composition, diagnostics, and pinpoint edits, not raw whole-array throughput.
 
 ### avro — `AvroPrism` / `AvroTraversal` over `IndexedRecord`
 
@@ -278,23 +288,26 @@ Scalar `customer.address.street` (`loyaltyId` is omitted — kindlings encodes
 
 | size | eo read | naive read | eo modify | naive modify | read speedup | modify speedup |
 |--:|--:|--:|--:|--:|--:|--:|
-| 8   | 39.0 |   5 016 | 133 |   6 339 |   129× |    48× |
-| 64  | 39.7 |  32 405 | 135 |  40 284 |   816× |   298× |
-| 512 | 40.1 | 246 338 | 134 | 310 277 | 6 143× | 2 309× |
+| 8   | 31.8 |    418 | 105 |    753 |  13× | 7.2× |
+| 64  | 31.5 |  2 869 | 105 |  5 129 |  91× |  49× |
+| 512 | 31.7 | 22 060 | 107 | 39 645 | 696× | 369× |
 
-The flat-vs-linear story at its extreme: a field read is **~40 ns regardless of
-record size**, a ~6 100× gap by 512 line items. Array write `lines[*].name`:
+The flat-vs-linear story at its extreme: a field read is **~32 ns (88 B/op)
+regardless of record size**, against 69 781 B/op for the decode at 512 — a ~700×
+time gap by 512 line items. The modify is flat too (~105 ns, 344 B/op). Array
+write `lines[*].name`:
 
 | size | eo | naive | monocle | eo speedup |
 |--:|--:|--:|--:|--:|
-| 8   |    662 |   6 790 |   6 875 | 10.3× |
-| 64  |  4 602 |  41 776 |  43 707 | 9.1× |
-| 512 | 36 370 | 330 871 | 369 396 | 9.1× |
+| 8   |    571 |    860 |  1 087 | 1.5× |
+| 64  |  4 813 |  6 485 |  7 894 | 1.3× |
+| 512 | 36 035 | 51 940 | 77 610 | 1.4× |
 
-EO is ~9–10× faster than the hand-written decode-modify-encode *even on a full-array
-write* — Avro's per-element decode is costly enough that walking to the focused
-leaf and rebuilding one parent beats decoding every line item. (`monocle` here is
-that same round-trip, since Monocle has no `IndexedRecord` carrier.)
+EO is ~1.3–1.5× faster than the hand-written decode-modify-encode *even on a
+full-array write*, and allocates ~25 % less (169 659 vs 226 292 B/op at 512) —
+walking to the array and rebuilding only the touched parents beats decoding every
+line item, though by a modest margin. (`monocle` here is that same round-trip,
+since Monocle has no `IndexedRecord` carrier.)
 
 ### jsoniter — `JsoniterPrism` / `JsoniterTraversal` over `Array[Byte]`
 
@@ -303,28 +316,30 @@ every sibling — the optimum a jsoniter expert writes, which eo automates.
 
 | metric | size | eo | native | naive | monocle | eo vs naive |
 |---|--:|--:|--:|--:|--:|--:|
-| `street` read   |   8 |   174 |    722 |   1 987 |   2 001 |  11.4× |
-| `street` read   |  64 |   175 |  3 648 |  12 069 |  12 000 |   69× |
-| `street` read   | 512 |   173 | 27 849 | 98 683 | 97 786 |  569× |
-| `street` modify | 512 | 5 743 |     — | 179 257 | 180 254 |   31× |
-| `lines[*].price` fold | 512 | 83 149 | 62 743 | 104 683 | 415 919 | 1.3× |
+| `street` read   |   8 |   164 |    781 |   1 462 |   1 452 |  8.9× |
+| `street` read   |  64 |   164 |  4 202 |   9 472 |   9 374 |   58× |
+| `street` read   | 512 |   165 | 33 241 |  75 083 |  75 487 |  454× |
+| `street` modify | 512 | 2 856 |     — | 130 018 | 130 097 |   46× |
+| `lines[*].price` fold | 512 | 73 603 | 61 533 | 79 673 | 357 541 | 1.1× |
 
-The byte-walk read is **flat at ~174 ns**; even the hand-rolled `native` scan
-scales (it tokenises everything it passes), so eo beats it ~4× at size 8 and
-pulls further ahead with size. The `modify` splice is O(bytes) so it grows mildly
-but stays ~31× under a re-encode. The **fold** must touch every element, so eo
-lands near `native` and only ~1.3× under `naive`.
+The byte-walk read is **flat at ~164 ns and 128 B/op** (the full decode allocates
+193 216 B/op at 512); even the hand-rolled `native` scan scales (it tokenises
+everything it passes), so eo beats it ~4.8× at size 8 and ~200× at 512. The
+`modify` splice is O(bytes), so it grows (236 ns at size 8, 2 856 ns at 512) but
+stays ~10× (size 8) to ~46× (512) under a re-encode. The **fold** must touch every
+element, so eo lands ~1.2× behind `native` and only ~1.1× under `naive`.
 
 **eo-jsoniter vs eo-circe** (the `JsoniterBench` cross-EO comparison, on the
 canonical `Order` swept over size 8/64/512, CI): eo-circe parses the whole
 document each call (`circeParse` then drill), so it is O(size); the eo-jsoniter
-byte-walk is flat. One-shot scalar read (`$.id`): jsoniter ~36 ns at *every* size
-vs circe 4 154 → 212 204 ns, a gap that grows from **~110× (size 8) to ~6 000×
-(512)** as the parse cost climbs. `.replace`/`.modify $.id`: jsoniter 133 → 5 696
-ns (O(bytes) splice) vs circe ~8 400 → ~396 000 ns, **~59–78×**. The array
-`lines[*].price` fold narrows to **~4.5×** — both must visit every element. (A
-deliberately-absent `$.customer.absent` miss costs eo-jsoniter a flat ~158 ns;
-there is no honest circe peer, since a typed codec can't drill an absent field.)
+byte-walk is flat. One-shot scalar read (`$.id`): jsoniter ~31 ns at *every* size
+vs circe 3 265 → 167 446 ns, a gap that grows from **~105× (size 8) to ~5 400×
+(512)** as the parse cost climbs. `.replace`/`.modify $.id`: jsoniter 79 → 2 662
+ns (O(bytes) splice) vs circe ~7 200 → ~339 000 ns, **~90–165×**. The array
+`lines[*].price` fold narrows to **~4×** — both must visit every element. (A
+deliberately-absent `$.customer.absent` miss costs eo-jsoniter a flat ~148 ns and
+0 B/op; there is no honest circe peer, since a typed codec can't drill an absent
+field.)
 The
 [design spike](https://github.com/Constructive-Programming/eo/blob/main/docs/research/2026-04-29-eo-jsoniter-spike.md)
 covers the carrier choice and splice mechanics.
@@ -340,22 +355,22 @@ EO's vehicle for all three; a `@Setup` guard asserts the three paths agree.
 
 | Chain (bench) | N | eo | naive | monocle | eo ÷ naive |
 |---|--:|--:|--:|--:|--:|
-| `Lens → each → Lens` (`PowerSeriesBench`) | 4 | 136 | 28 | 218 | 4.8× |
-| | 16 | 295 | 94 | 694 | 3.1× |
-| | 64 | 934 | 340 | 2 620 | 2.8× |
-| | 256 | 3 637 | 1 338 | 22 745 | 2.7× |
-| | 1024 | 15 622 | 5 327 | 63 100 | 2.9× |
-| | 4096 | 61 250 | 21 918 | 215 527 | 2.8× |
-| 5-hop tree (`PowerSeriesNestedBench`) | 4 | 809 | 145 | 1 357 | 5.6× |
-| | 16 | 1 528 | 400 | 2 981 | 3.8× |
-| | 64 | 4 449 | 1 418 | 10 657 | 3.1× |
-| | 256 | 17 370 | 5 560 | 97 615 | 3.1× |
-| | 1024 | 68 147 | 22 809 | 260 893 | 3.0× |
-| `each → Prism`, 50/50 hit (`PowerSeriesPrismBench`) | 8 | 150 | 27 | 333 | 5.5× |
-| | 32 | 428 | 94 | 1 164 | 4.5× |
-| | 128 | 1 722 | 385 | 4 472 | 4.5× |
-| | 512 | 7 918 | 1 629 | 33 642 | 4.9× |
-| | 2048 | 32 097 | 6 560 | 110 498 | 4.9× |
+| `Lens → each → Lens` (`PowerSeriesBench`) | 4 | 119 | 28 | 200 | 4.3× |
+| | 16 | 275 | 109 | 565 | 2.5× |
+| | 64 | 867 | 424 | 2 118 | 2.0× |
+| | 256 | 3 597 | 1 735 | 21 910 | 2.1× |
+| | 1024 | 14 427 | 7 066 | 57 458 | 2.0× |
+| | 4096 | 56 727 | 27 877 | 195 152 | 2.0× |
+| 5-hop tree (`PowerSeriesNestedBench`) | 4 | 664 | 141 | 1 134 | 4.7× |
+| | 16 | 1 469 | 394 | 2 373 | 3.7× |
+| | 64 | 5 081 | 1 429 | 9 236 | 3.6× |
+| | 256 | 19 962 | 6 007 | 92 723 | 3.3× |
+| | 1024 | 77 118 | 23 877 | 237 993 | 3.2× |
+| `each → Prism`, 50/50 hit (`PowerSeriesPrismBench`) | 8 | 125 | 26 | 298 | 4.8× |
+| | 32 | 375 | 87 | 1 015 | 4.3× |
+| | 128 | 1 432 | 338 | 4 142 | 4.2× |
+| | 512 | 6 228 | 1 378 | 32 992 | 4.5× |
+| | 2048 | 24 866 | 5 601 | 99 889 | 4.4× |
 
 Both `eo` and the hand-written `naive` track **O(N)**. The test is per-element
 cost (`ns ÷ element`, traversing `N` leaves — `4N` for the nested tree): once the
@@ -363,18 +378,20 @@ fixed per-op setup amortises past the smallest `N`, it flattens to a constant.
 
 | Chain | eo `ns ÷ element` (N small → large) | naive `ns ÷ element` | log-log slope (eo / naive) |
 |---|---|---|--:|
-| `Lens → each → Lens` | 34 → 18 → 15 → 14 → 15 → 15 | 7.1 → 5.9 → 5.3 → 5.2 → 5.2 → 5.4 | 0.90 / 0.96 |
-| 5-hop tree | 51 → 24 → 17 → 17 → 17 | 9.1 → 6.2 → 5.5 → 5.4 → 5.6 | 0.81 / 0.92 |
-| `each → Prism` | 19 → 13 → 13 → 15 → 16 | 3.4 → 3.0 → 3.0 → 3.2 → 3.2 | 0.98 / 1.00 |
+| `Lens → each → Lens` | 30 → 17 → 14 → 14 → 14 → 14 | 7.0 → 6.8 → 6.6 → 6.8 → 6.9 → 6.8 | 0.91 / 1.00 |
+| 5-hop tree | 42 → 23 → 20 → 20 → 19 | 8.8 → 6.2 → 5.6 → 5.9 → 5.8 | 0.87 / 0.94 |
+| `each → Prism` | 16 → 12 → 11 → 12 → 12 | 3.2 → 2.7 → 2.6 → 2.7 → 2.7 | 0.97 / 0.97 |
 
-A least-squares fit on `log(time)` vs `log(N)` gives slopes of **0.8–1.0** for
+A least-squares fit on `log(time)` vs `log(N)` gives slopes of **0.87–1.00** for
 every eo and naive series (a slope of 1 is exact linearity; the dip below 1 is the
 small-`N` fixed cost, which makes the curve concave — i.e. it rules out
-*super*-linear growth, not linearity). Error bars are ≤3.1% on all eo/naive
+*super*-linear growth, not linearity). Error bars are ≤2.9% on all eo/naive
 points, so the flattening is signal, not noise. The `eo ÷ naive` overhead settles
-at ~2–3× on the dense Lens and nested chains and ~4.5–5× on the sparse Prism (whose
+at ~2× on the dense Lens chain, ~3–3.5× on the nested tree and ~4–4.5× on the
+sparse Prism (whose
 miss branch carries inherent per-element plumbing). `monocle` is shown for
-reference; its scaling on the shared runner is noisier and not characterised here.
+reference: eo runs ~1.6–6× faster than it across these sizes, but its scaling on
+the shared runner is uneven (note the jump at 256) and not characterised here.
 
 Under the hood the carrier pairs an existential leftover with a flat `PSVec`
 focus vector (`Array[AnyRef]` + an `(offset, length)` window), and two internal
@@ -393,51 +410,116 @@ subjects: a normal-depth `Expr` tree, a degenerate deep `Bin` spine, and a
 normal-depth circe `Json` tree (via the universal `Plated[Json]`). The `Plated`
 carrier is PSVec-native, so neither path converts to a `List` and back.
 
-| Op | Subject | eo | monocle | visitor | eo ÷ visitor |
-|---|---|--:|--:|--:|--:|
-| `universe` | `Expr` balanced | 149 769 | 3 282 289 | 58 253 | 2.6× |
-| | `Json` balanced | 208 270 | 3 452 301 | 145 936 | 1.4× |
-| | `Bin` deep spine | 148 040 | **SO** | 74 868 | 2.0× |
-| `transform` | `Expr` balanced | 150 029 | 180 014 | 73 318 | 2.0× |
-| | `Bin` deep spine | 153 204 | **SO** | 49 453 | 3.1× |
+| Op | Subject | eo | monocle | visitor | eo ÷ visitor | eo ÷ visitor B/op |
+|---|---|--:|--:|--:|--:|--:|
+| `universe` | `Expr` balanced | 90 983 | 3 312 592 | 56 421 | 1.6× | 1.50× |
+| | `Json` balanced | 210 402 | 3 464 986 | 102 422 | 2.1× | 2.00× |
+| | `Bin` deep spine | 97 515 | **SO** | 61 774 | 1.6× | 1.83× |
+| `transform` | `Expr` balanced | 96 187 | 180 809 | 76 523 | 1.3× | 1.00× |
+| | `Bin` deep spine | 156 868 | **SO** | 46 337 | 3.4× | 2.78× |
+| `everywhere ∘ Var.name` | `Expr` balanced | 122 133 | — | 76 523 | 1.6× | 1.36× |
+| `transformM` (`Either`) | `Expr` balanced | 183 033 | 198 421 | 90 272 | 2.0× | 1.26× |
+| | `Bin` deep spine | 182 648 | — | 66 439 | 2.7× | 2.70× |
 
-(ns/op at n=4096, from the reproducible CI benchmarks workflow — 3-fork on the
-shared runner, so absolute numbers run higher than a quiet desktop; the ratios are
-the signal and sub-~1.5× differences aren't meaningful. **SO** = `StackOverflowError`.)
+(ns/op at n=4096, run of 2026-12-04 — 3-fork on the shared runner, so absolute
+numbers run higher than a quiet desktop; the ratios are the signal and sub-~1.5×
+time differences aren't meaningful — a few of these points carry ±13–17 % error
+bars; B/op is the steadier signal. **SO** = `StackOverflowError`; — = not
+benched: Monocle's `transformM` recurses on the call stack like its `transform`,
+and `everywhere` is an eo optic with no Monocle twin.)
 
-Three results:
+Four results:
 
-- **`universe` rivals the hand-written visitor.** Reading children straight off
-  the PSVec carrier (no `List` round-trip, explicit worklist) puts the JSON
-  subject ~1.4× the bare visitor and `Expr` ~2.6× — close to the recursion
-  you'd write by hand, while staying composable through `.andThen`.
-  (Monocle is ~16–22× slower here, its lazy-`#:::` append going quadratic, and is
+- **`universe` stays within ~2× of the hand-written visitor.** Reading children
+  straight off the PSVec carrier (no `List` round-trip, explicit worklist, result
+  built forwards in a `ListBuffer`) runs at ~1.6× the visitor's time on `Expr` and
+  on the deep spine and ~2.1× on `Json` — across all three sizes, 1.6–2.4× — and
+  allocates 1.5× (`Expr`), 1.8× (spine) and 2.0× (`Json`) the visitor's bytes: the
+  worklist and one children array per internal node. Monocle is ~16–36× slower at
+  n=4096 and allocates ~16× more, its lazy-`#:::` append going quadratic, and it is
   *not stack-safe*: both `universe` and `transform` `StackOverflowError` on the
   degenerate spine at depth ≳2048. EO clears the spine at every size here and at
   100k in the stack-safety test, so the deep rows compare EO against the visitor
-  only.)
+  only.
 - **`transform` matches the hand-written visitor's allocation and is stack-safe.**
-  It went from an
-  `Eval` trampoline (was ~10× slower) to a **hybrid**: a direct call-stack
-  recursion while shallow, handing any subtree past a depth bound to the
-  heap-stack machine so a degenerate spine still can't overflow. (`rewrite`
-  keeps its own `cats.Eval` trampoline — it stays stack-safe on *both* the
-  descent and a long re-fire chain, which a synchronous machine would put back
-  on the call stack.) The recursive path is `f(mapChildren(node, rec))`, and a
-  `generics.plate[S]` instance generates `mapChildren` as one pattern match that
-  rebuilds the node straight from the rewritten children — the visitor's own
-  shape — so it allocates exactly what the visitor does (1.00× B/op on `Expr`
-  and on the shallow spine) and runs at **~1.3–1.45×** its time on `Expr`. The
-  deep spine past the depth bound takes the heap machine (one children array
-  and one frame per node): ~2.4× B/op, ~2.6× time.
-- **`universe` is within ~1.5× of the visitor's allocation** (result built
-  forwards in a `ListBuffer`, worklist on an array stack, one children array
-  per internal node), ~1.3–1.9× its time.
+  It is a **hybrid**: a direct call-stack recursion while shallow, handing any
+  subtree past a depth bound to the heap-stack machine so a degenerate spine
+  still can't overflow. (`rewrite` keeps its own `cats.Eval` trampoline — it stays
+  stack-safe on *both* the descent and a long re-fire chain, which a synchronous
+  machine would put back on the call stack.) The recursive path is
+  `f(mapChildren(node, rec))`, and a `generics.plate[S]` instance generates
+  `mapChildren` as one pattern match that rebuilds the node straight from the
+  rewritten children — the visitor's own shape — so it allocates exactly what the
+  visitor does (1.00× B/op on `Expr` at every size, and on the spine at n=64 and
+  512) and runs at ~1.3–1.5× its time on `Expr`, ~1.6–1.9× on the shallow spine.
+  The deep spine past the depth bound takes the heap machine (one children array
+  and one frame per node): 2.8× B/op, 3.4× time at n=4096. Monocle's `transform`
+  is ~1.3–1.9× slower than eo's on `Expr` and allocates ~1.5–2.1× more.
+- **The same rewrite as an optic, `everywhere ∘ (Var prism ∘ name lens)`,** costs
+  ~1.6–2.0× the visitor's time and ~1.36× its bytes — the price of the composed
+  prism and lens on every node over a single hand-written match.
+- **`transformM` carries the effect for ~2× the visitor's time.** On `Expr` it runs
+  ~2.0–2.2× the visitor (all-`Right` `Either`, so this is the effect plumbing's own
+  cost) at 1.26–1.57× its bytes; Monocle's `transformM` is within ~15 % of eo's
+  time but allocates ~1.3–1.5× more. The deep spine runs 2.7–3.4× the visitor's
+  time, 1.8–2.9× its bytes.
 
 The residual time gap on the recursive path is dispatch, not allocation: the
 child function and `mapChildren` are interface calls where the visitor calls
 itself directly. The rest is the heap stack the deep fallback uses, so it
-never overflows; the visitor and Monocle both do on the spine.
+never overflows; the recursive visitor shares Monocle's call-stack ceiling and
+survives the spine here only because `n` is bounded.
+
+## Recursion schemes
+
+`SchemesBench` runs the same three workloads four ways over a perfect binary tree of
+4 096 leaves (depth 12, 8 191 nodes): `cata` folds a prebuilt tree to its leaf sum,
+`ana` builds the tree from a seed, and `hylo` builds and folds in one fused pass (no
+intermediate tree). **eo (untyped)** runs the schemes straight over the native `Bin`
+(`Schemes.untyped`, children via `Plated[Bin]`); **eo (typed)** runs them over the
+pattern functor `BinF` through a `Basis[BinF, Bin]` (`Schemes`);
+[droste](https://github.com/higherkindness/droste) is the `Fix[BinF]` encoding
+(`scheme.cata` / `ana` / `hylo`); **hand** is plain recursion on `Bin`, the baseline
+you'd write without either library.
+
+| Scheme | | eo (untyped) | eo (typed) | droste | hand |
+|---|---|--:|--:|--:|--:|
+| `cata` | ns/op | 62 293 | 58 073 | 40 866 | 12 967 |
+| | B/op | 99 288 | 164 848 | 164 824 | 0 |
+| `hylo` | ns/op | 91 822 | 77 381 | 52 517 | 10 269 |
+| | B/op | 295 849 | 328 665 | 328 640 | 0 |
+| `ana` | ns/op | 95 896 | 60 625 | 45 148 | 20 782 |
+| | B/op | 589 713 | 327 656 | 327 632 | 163 816 |
+
+The rest of the typed schemes, pure and through `SchemesM` in `Id`, `Option` and
+`Eval` (forced) — ns/op, B/op in parentheses; `para` / `zygo` / `mutu` / `histo`
+fold the `cata` tree, `elgot` runs from the `hylo` seed, `apo` / `futu` build the
+`ana` tree:
+
+| Scheme | pure | `Id` | `Option` | `Eval` |
+|---|--:|--:|--:|--:|
+| `cata`  |  58 073 (164 848) | 251 989 (165 978) | 256 639 (165 994) | 358 230 (625 011) |
+| `para`  |  77 257 (361 433) | 294 787 (428 082) | 296 002 (428 098) | 500 583 (2 001 100) |
+| `histo` |  78 149 (361 433) | 284 368 (460 842) | 283 999 (460 858) | 494 132 (2 099 380) |
+| `zygo`  | 107 449 (526 257) | — | — | — |
+| `mutu`  |  89 739 (362 441) | — | — | — |
+| `hylo`  |  77 381 (328 665) | 292 306 (165 978) | 298 718 (165 994) | 465 945 (1 083 579) |
+| `elgot` |  58 444 (208 512) | 255 248 (231 498) | 257 169 (231 514) | 409 206 (919 723) |
+| `ana`   |  60 625 (327 656) | 253 684 (328 786) | 258 487 (328 802) | 351 784 (820 450) |
+| `apo`   |  97 027 (458 713) | 290 272 (590 898) | 284 524 (590 914) | 499 368 (2 131 012) |
+| `futu`  |  96 940 (458 713) | 272 004 (459 842) | 268 719 (459 858) | 371 299 (951 507) |
+
+(— = no monadic variant benched.) The honest reading: typed eo allocates exactly
+what droste does on all three schemes — one layer per node, the floor for an
+`F[A] => A` algebra (see [Recursion schemes](schemes.md)) — but takes ~1.3–1.5×
+droste's time; the untyped form allocates ~40 % less than droste on `cata` yet is
+slower everywhere, and on `ana` it costs ~2.1× droste's time and ~1.8× its bytes,
+so prefer the typed form for builds. Plain recursion beats typed eo by ~3–7.5× (droste
+by ~2–5×) and allocates nothing on `cata` / `hylo`: what the schemes buy is
+composability (each is an optic) and stack safety on deep inputs — this tree is
+only 12 deep, so it measures eo's on-stack fast path, not the heap fallback. The
+`…M` schemes in `Id` / `Option` cost ~3–4.5× their pure twin's time at the same to
+~30 % more allocation (less, on `hylo`); `Eval` adds ~2–6× the bytes.
 
 ## Reproducing
 
