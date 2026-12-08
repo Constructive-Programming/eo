@@ -67,6 +67,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING — eo-circe: fallible writes (#117).** `JsonPrism[A]` is now
+  `Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], Affine]` and `JsonTraversal[A]`
+  an `Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], MultiFocus[PSVec]]` (it was
+  not an `Optic` before). `modify` / `transform` / `place` / `transfer` (`Json | String` input)
+  return `Written[JsonFailure, Json]` — the new document itself, or a `Rejection` with every
+  failure — and `modify` takes `A => Written[JsonFailure, A]` (a plain `A => A` still fits).
+  Misses follow a `MissMode` fixed at construction and kept by every derived optic: `codecPrism[S]`
+  / `JsonPrism[S]` are `Strict` (a missing or undecodable focus refuses the write with the walk's
+  `JsonFailure`), `codecPrism[S](MissMode.Lenient)` / `JsonPrism[S](mode)` / `.withMissMode(mode)`
+  pass the input through. Traversal writes are all-or-nothing: one rejection with every element's
+  failures, never a partially rewritten document. Reads (`get` / `getAll`, `Ior`) are unchanged.
+  Migration: `Ior.Right(json)` → `json`; match on `.fold(failures => …, json => …)` or
+  `.toEither` instead of `Ior.Both` / `Ior.Left`; compose a total optic in front with
+  `lens.failing[JsonFailure].andThen(jsonPrism)`; consume with `CanWrite[T, JsonFailure, A]`
+  instead of `CanModify[T, A]`. On `OrderCirceBench.eoStreet` a hit allocates as before.
+- **eo-laws: `FallibleWriteLaws.optic`** is any `Optic[S, Written[E, S], A, Written[E, A], Affine]`
+  (was `BiOptional`), so module optics such as `JsonPrism` run the laws directly.
 - **BREAKING — core: `Unfold` has no read side.** `Unfold[T, B, F]` is now
   `Optic[Nothing, T, Nothing, B, Forget[F]]`: read-side operations no longer type-check instead of
   degrading to `pure(())` (`Unfold.apply`) or throwing (`Unfold.algebra`). `Unfold.apply` no longer
@@ -151,6 +168,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (an abstract class, since JMH reads annotations off superclasses but not interfaces) in a new
   unpublished `benchKit` module shared by all bench modules, and the avro specs import what they
   share through package preludes of `export`s.
+
+### Removed
+
+- **BREAKING — eo-circe: the `Ior` write tier and the `*Unsafe` writes (#117).** `modifyUnsafe`,
+  `transformUnsafe`, `placeUnsafe` and `transferUnsafe` are gone, as are the `Ior`-returning
+  `modify` / `transform` / `place` / `transfer`. Migration: for the old silent pass-through, build
+  the optic with `MissMode.Lenient` and read the result with `.getOrElse(input)`; for diagnostics,
+  read the strict `Rejection`'s failures. `getOptionUnsafe` / `getAllUnsafe` (reads) stay.
 
 ### Fixed
 

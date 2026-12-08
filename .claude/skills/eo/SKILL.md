@@ -98,12 +98,15 @@ each.modify(_ + 1)(List(1, 2, 3))        // List(2, 3, 4)
 import dev.constructive.eo.circe.codecPrism
 
 val streetP = codecPrism[Person].address.street
-streetP.modifyUnsafe(_.toUpperCase)(json)
+streetP.modify(_.toUpperCase)(json)     // Written[JsonFailure, Json]
 ```
 
 `.address.street` sugar is macro-driven. `.fields(_.a, _.b)` for
-multi-field NamedTuple, `.each` for arrays. Default surface returns
-`Ior[Chain[JsonFailure], Json]`; `*Unsafe` is silent pre-v0.2.
+multi-field NamedTuple, `.each` for arrays (all-or-nothing writes).
+Writes return `Written[JsonFailure, Json]`: the new Json, or a
+`Rejection` with every failure. A miss is refused by default
+(`MissMode.Strict`); `codecPrism[S](MissMode.Lenient)` / `.withMissMode`
+passes it through. Reads (`get` / `getAll`) return `Ior`.
 
 ### A5. JSON byte-buffer edit (no AST)
 

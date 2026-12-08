@@ -113,7 +113,8 @@ alice.replace[String]("Broadway")             // address.street := "Broadway"
   build-only many optic (`embed: F[B] => T`); assemble one whole from
   an `F`-layer of parts — the algebra of a recursion scheme.
 - [`JsonPrism`](https://eo.constructive.dev/integrations/circe.html#jsonprism) —
-  cursor-backed JSON optic with observable-by-default `Ior` failures;
+  cursor-backed JSON optic whose writes return the new document or a
+  `Rejection` with every failure (strict or lenient misses);
   [multi-field foci](https://eo.constructive.dev/integrations/circe.html#multi-field-focus----fields-_a-_b)
   via `.fields`.
 - [`JsonTraversal`](https://eo.constructive.dev/integrations/circe.html#jsontraversal-each) —

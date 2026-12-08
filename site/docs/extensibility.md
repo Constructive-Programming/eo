@@ -76,71 +76,65 @@ directly via `Json.asObject` and `JsonObject.add`, bypassing
 
 ```scala
 final class JsonPrism[A] private[circe] (
-    private[circe] val focus: JsonFocus[A]    // Leaf (flat path) or Fields (parent path + codecs)
-) extends Optic[Json, Json, A, A, Either],    // same carrier as Prism
-      JsonOpticOps[A],                        // the public modify / transform / place surface
-      Dynamic:                                // `.field` selector sugar
-  type X = (DecodingFailure, HCursor)         // miss branch carries diagnostics
+    private[circe] val focus: JsonFocus[A],   // Leaf (flat path) or Fields (parent path + codecs)
+    final val missMode: MissMode,             // Strict: a miss is a Rejection; Lenient: pass-through
+) extends JsonOpticOps[A, Affine]:            // the public modify / transform / place surface
+  // JsonOpticOps[A, F] extends Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], F]
+  // and Dynamic (the `.field` selector sugar).
+  type X = (Written[JsonFailure, Json], A => Json)  // miss pass-through, sibling-preserving writer
 ```
 
 Look at what's picked here and what's not.
 
-- **Carrier.** `Either` — the same one `Prism` uses. No new
-  carrier, no new typeclass instances. Every capability
-  `Either` already ships — `Accessor`, `ReverseAccessor`,
-  `ForgetfulFunctor`, `ForgetfulTraverse`,
-  `AssociativeFunctor` — applies verbatim.
+- **Carrier.** `Affine` — the same one `Optional` uses. No new
+  carrier, no new typeclass instances. A drilled focus lives inside
+  a document, so the hit arm keeps a writer that splices a new focus
+  back among its siblings.
+- **Fallible writes in `T` and `B`.** A write returns
+  `Written[JsonFailure, Json]`: the new document, or a `Rejection`.
+  A strict miss is an `Affine.Miss` whose pass-through *is* the
+  rejection; a focus that is already a rejection is returned by
+  `from` unwritten (`Written.rebuildWith`). See
+  [Writes that can fail](concepts.md#writes-that-can-fail).
 - **Composition.** JsonPrism composes with every other optic
-  family through the existing `Morph[Either, G]` /
-  `Morph[G, Either]` instances. A Lens chain over native
-  Scala values can `.andThen` a JsonPrism over Json; a
-  JsonPrism can `.andThen` an Optional inside the decoded
-  value — the cross-carrier machinery handles both directions,
-  without a single line of new `Composer` code in
-  `eo-circe`.
+  family through the existing `Affine` composers. A Lens chain over
+  native Scala values joins it with `.failing[JsonFailure]` and
+  `.andThen`; the cross-carrier machinery handles the rest, without
+  a single line of new `Composer` code in `eo-circe`.
 - **Storage.** A `JsonFocus[A]` — either a `Leaf` (a flat
   `Array[PathStep]` root-to-leaf path) or a `Fields` (a parent
   path plus per-field codecs). The path is a cheap flat
   representation that copies-and-extends on each `.field(_.x)`
   step, stored once at construction; no closure allocation
   per call.
-- **Existential `X`.** The miss-branch's `(DecodingFailure,
-  HCursor)` gives generic-path callers both a diagnostic
-  (`DecodingFailure.history`) and the raw original Json
-  (`HCursor.top`) so `Optic.from` can forward the input
-  unchanged on a miss.
 
 The full code is
 [`circe/src/main/scala/dev/constructive/eo/circe/JsonPrism.scala`](https://github.com/Constructive-Programming/eo/blob/main/circe/src/main/scala/dev/constructive/eo/circe/JsonPrism.scala).
 
 ### The fused hot path
 
-The concrete class supplies six per-`Json` hooks — three
-Ior-bearing and three silent — that walk the path directly, and
-`JsonOpticOps[A]` wires them into the public surface:
+The concrete class supplies three per-`Json` hooks that walk the
+path directly, and `JsonOpticOps[A]` wires them into the public
+surface:
 
 ```scala
-// Hooks the carrier supplies (JsonPrism's class body):
-protected def modifyImpl(json: Json, f: A => A): Json                          // silent hot path
-protected def modifyIor (json: Json, f: A => A): Ior[Chain[JsonFailure], Json] // failure-accumulating
-// …transformImpl / placeImpl and their *Ior counterparts likewise.
+// Hooks the optic supplies (JsonPrism's class body):
+protected def writeJson(json: Json, f: A => Written[JsonFailure, A]): Written[JsonFailure, Json]
+// …transformJson / placeJson likewise.
 
 // Public surface JsonOpticOps derives from those hooks:
-def modify(f: A => A):       (Json | String) => Ior[Chain[JsonFailure], Json]  // observable default
-def modifyUnsafe(f: A => A): (Json | String) => Json                           // silent escape hatch
+def modify(f: A => Written[JsonFailure, A]): (Json | String) => Written[JsonFailure, Json]
 ```
 
-`modifyImpl` is a pair of `while` loops: walk down collecting
-parent `JsonObject`s and `Vector[Json]`s into an
-`Array[AnyRef]`, decode the leaf, apply `f`, re-encode, unwind
-via `JsonObject.add` / `Vector.updated` (each of which keeps
-circe's internal `LinkedHashMap` representation).
+`writeJson` is one recursive walk: descend the path, decode the
+leaf, apply `f`, re-encode, and splice back up via
+`JsonObject.add` / `Vector.updated` on the way out of each frame.
 
-Zero `HCursor` allocation. Zero carrier `Either`
-materialisation. One `JsonObject.add` per path step on the way
-up.
+Zero `HCursor` allocation. Zero carrier materialisation. One
+`JsonObject.add` per path step on the way up, and nothing extra on
+success: the `Written` result is the `Json` itself.
 
-### Two tiers, both correct
+### Two bindings, both correct
 
 A JsonPrism caller binds in one of two ways:
 
@@ -150,54 +144,36 @@ A JsonPrism caller binds in one of two ways:
 val streetP: JsonPrism[String] =
   codecPrism[Person].address.street
 
-streetP.modifyUnsafe(_.toUpperCase)(json)
-//       ^— dispatches to JsonPrism.modifyImpl: the fused path,
-//          byte-identical to the pre-v0.2 silent `modify`.
+streetP.modify(_.toUpperCase)(json)
+//       ^— dispatches to JsonPrism.writeJson: the fused path.
 ```
-
-The default-Ior equivalent — `streetP.modify(_.toUpperCase)(json)` —
-returns `Ior[Chain[JsonFailure], Json]` and surfaces per-step
-failures via the observable-by-default surface introduced in v0.2.
 
 **Trait binding** — you get the generic carrier path:
 
 ```scala
-val streetP: Optic[Json, Json, String, String, Either] =
+val streetP: Optic[Json, Written[JsonFailure, Json], String, Written[JsonFailure, String], Affine] =
   codecPrism[Person].address.street
 
 streetP.modify(_.toUpperCase)(json)
 //       ^— dispatches to the generic Optic.modify extension,
-//          which routes through ForgetfulFunctor[Either] and
-//          returns Json => Json (pre-v0.2 silent shape).
+//          which runs to / from through the Affine carrier.
 ```
 
-Both type-check. Concrete binding picks up the Ior-bearing default
-or the `*Unsafe` escape hatch; trait binding keeps the generic
-extension's `Json => Json` shape. You pick concrete binding when
-you care about the hot-path cost or the diagnostic surface;
-otherwise the generic extension is there unchanged.
+Both type-check and return the same `Written[JsonFailure, Json]`.
+You pick concrete binding when you care about the hot-path cost or
+want `String` input; otherwise the generic extension is there
+unchanged.
 
-The concrete class's inline overrides don't *replace* the
-trait surface — they sit *alongside* it. That's why JsonPrism
-still composes with every non-JSON optic through the generic
-`.andThen`: the trait's abstract `to` / `from` keep satisfying
-the Either-carrier contract that cross-carrier composition
-relies on.
+The concrete class's members don't *replace* the trait surface —
+they sit *alongside* it. That's why JsonPrism still composes with
+every non-JSON optic through the generic `.andThen`: the trait's
+abstract `to` / `from` keep satisfying the `Affine`-carrier contract
+that cross-carrier composition relies on.
 
 ## Worked example: JsonTraversal
 
-Some domain optics don't need the full Optic trait integration.
-`JsonTraversal` — the multi-focus edit under `.each` — is one
-of them.
-
-### Why not `MultiFocus[PSVec]`
-
-eo's generic multi-focus carrier is `MultiFocus[PSVec]`. You
-could express `codecPrism[Basket].items.each.name` as a
-`MultiFocus[PSVec]`-carrier optic — but that carrier pays per-element
-bookkeeping to support arbitrary downstream composition, and
-for the JSON-array case you know the structure: a flat array
-under a known prefix, with a fixed per-element suffix.
+`JsonTraversal` — the multi-focus edit under `.each` — is the same
+recipe on the multi-focus carrier.
 
 ### The chosen shape
 
@@ -205,31 +181,25 @@ under a known prefix, with a fixed per-element suffix.
 final class JsonTraversal[A] private[circe] (
     private[circe] val prefix: Array[PathStep],   // root → array, walked once
     private[circe] val focus:  JsonFocus[A],       // per-element (Leaf or Fields)
-) extends JsonOpticOps[A],                          // same Ior + *Unsafe surface as JsonPrism
-      Dynamic:                                      // NOT Optic
+    final val missMode: MissMode,
+) extends JsonOpticOps[A, MultiFocus[PSVec]]:      // same write surface as JsonPrism
 ```
 
-`JsonTraversal` does **not** extend `Optic`. It reuses the same
-`JsonOpticOps` surface as `JsonPrism` — the Ior-bearing
-`modify` / `transform` / `place` plus their `*Unsafe` escapes, and a
-multi-focus `getAll` read — over its own path walker that traverses
-the prefix once, maps the array, and unwinds. For a traversal whose
-only integration surface is "call me from a JsonPrism via `.each`" and
-whose exit point is a normal `Json`, stepping outside the Optic *trait*
-is the correct call: you pay zero overhead for the trait contract you
-weren't going to use, while still sharing the failure-aware call
-surface.
+Its `to` walks the prefix once and runs each element's focus seam;
+its `from` is **all-or-nothing**: every element's refusal is
+collected into one `Rejection`, and no partially rewritten document
+is built. The `JsonOpticOps` members take a fused path that maps
+the array inside a single walk instead of materialising the focus
+vector — the same split as `JsonPrism`, with the generic `.all` /
+`.foldMap` / `.modify` available through the `Optic` supertype.
 
-This is axis 4 — a new domain-specific carrier — but the
-"carrier" here is JSON-specific and doesn't need to integrate
-with `AssociativeFunctor` or `Morph` because the use site is
-closed. The handoff from JsonPrism to JsonTraversal happens at
-`.each`, which is a plain method, not an `Optic.andThen`.
+The handoff from JsonPrism to JsonTraversal happens at `.each`,
+which is a plain method, not an `Optic.andThen`: the prism's path
+becomes the traversal's prefix.
 
 So the library-design principle is: **extend as little as you
-need**. The JsonPrism path goes through axis 1+2 for full
-Optic integration. The JsonTraversal path goes off-piste
-because nothing downstream of it needs the integration.
+need**. Both optics go through axis 1+2 — an existing carrier, a
+concrete subclass — and add only a fused member surface on top.
 
 ## Measurable outcome
 
