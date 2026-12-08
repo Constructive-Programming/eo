@@ -4,7 +4,7 @@ package bench
 import io.circe.Json
 import io.circe.syntax.*
 
-import data.Written
+import data.Conditional
 
 import fixture.*
 import circe.{codecPrism, JsonFailure, JsonPrism}
@@ -37,8 +37,8 @@ class OpticBuildBench extends JmhDefaults:
   @Benchmark def build: Any =
     codecPrism[Order].field(_.customer).field(_.address).field(_.street)
 
-  @Benchmark def buildAndUse: Written[JsonFailure, Json] =
+  @Benchmark def buildAndUse: Conditional[JsonFailure, Json] =
     codecPrism[Order].field(_.customer).field(_.address).street.modify(_.toUpperCase)(json)
 
-  @Benchmark def reuseUse: Written[JsonFailure, Json] =
+  @Benchmark def reuseUse: Conditional[JsonFailure, Json] =
     prebuilt.modify(_.toUpperCase)(json)

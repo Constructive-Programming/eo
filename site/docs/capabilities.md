@@ -172,21 +172,21 @@ with a `ForgetfulFold` instance.
 
 `CanWrite[S, E, A]` is the capability of a fallible optic (see
 [Writes that can fail](concepts.md#writes-that-can-fail)): an alias of
-`CanModifyP[S, Written[E, S], A, Written[E, A]]`, so any fallible optic in scope provides it.
+`CanModifyP[S, Conditional[E, S], A, Conditional[E, A]]`, so any fallible optic in scope provides it.
 `s.write[A, E](f)` returns the new `S`, or the `Rejection` saying why the write was refused;
-`f` may itself refuse by returning `Written.reject(e)`.
+`f` may itself refuse by returning `Conditional.reject(e)`.
 
 ```scala mdoc:silent
-import dev.constructive.eo.data.Written
-import dev.constructive.eo.optics.{BiOptional, Optional}
+import dev.constructive.eo.data.Conditional
+import dev.constructive.eo.optics.{CondOptional, Optional}
 
-def rename[T](t: T, label: String)(using CanWrite[T, String, String]): Written[String, T] =
+def rename[T](t: T, label: String)(using CanWrite[T, String, String]): Conditional[String, T] =
   t.write[String, String](_ => label)
 
 case class Tag(label: String)
-given BiOptional[Tag, String, String] = Optional.fallible[Tag, String, String](
+given CondOptional[Tag, String, String] = Optional.conditional[Tag, String, String](
   t => Right(t.label),
-  (t, l) => if l.isEmpty then Written.reject("empty label") else t.copy(label = l),
+  (t, l) => if l.isEmpty then Conditional.reject("empty label") else t.copy(label = l),
 )
 ```
 

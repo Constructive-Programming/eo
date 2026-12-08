@@ -1,6 +1,6 @@
 package dev.constructive.eo
 
-import dev.constructive.eo.data.{MissMode, PSVec}
+import dev.constructive.eo.data.{CondMode, PSVec}
 import dev.constructive.eo.optics.Plated
 import io.circe.{Decoder, Encoder, Json, JsonObject}
 
@@ -13,7 +13,7 @@ import io.circe.{Decoder, Encoder, Json, JsonObject}
   *   val streetPrism: JsonPrism[String] =
   *     personPrism.field(_.address).field(_.street)
   *   streetPrism.modify(_.toUpperCase)(personJson)
-  *   // → the same Json with .address.street upper-cased (a Written[JsonFailure, Json] that is
+  *   // → the same Json with .address.street upper-cased (a Conditional[JsonFailure, Json] that is
   *   //   the Json itself on success) — no Person ever materialised.
   * }}}
   *
@@ -23,10 +23,10 @@ import io.circe.{Decoder, Encoder, Json, JsonObject}
   * path-walkers, [[platedJson]] makes `Json` a recursive self-traversal for whole-document
   * rewrites.
   *
-  * Writes return `Written[JsonFailure, Json]`: the new document, or a `Rejection` carrying every
-  * reason the write was refused. A missing focus is a refusal under `MissMode.Strict` (the default)
-  * and a pass-through under `MissMode.Lenient` (`codecPrism[S](MissMode.Lenient)` or
-  * `.withMissMode`). Reads return `Ior[Chain[JsonFailure], _]` (`get` / `getAll`) or are silent
+  * Writes return `Conditional[JsonFailure, Json]`: the new document, or a `Rejection` carrying
+  * every reason the write was refused. A missing focus is a refusal under `CondMode.Strict` (the
+  * default) and a pass-through under `CondMode.Lenient` (`codecPrism[S](CondMode.Lenient)` or
+  * `.withCondMode`). Reads return `Ior[Chain[JsonFailure], _]` (`get` / `getAll`) or are silent
   * (`getOptionUnsafe` / `getAllUnsafe`).
   *
   * Coming from circe-optics `JsonPath` or raw cursors: this is the compile-time-checked equivalent
@@ -35,13 +35,13 @@ import io.circe.{Decoder, Encoder, Json, JsonObject}
   */
 package object circe:
 
-  /** Root-level Prism from Json to a native type `S`, with `MissMode.Strict`. Alias for
+  /** Root-level Prism from Json to a native type `S`, with `CondMode.Strict`. Alias for
     * `JsonPrism.apply` that reads more naturally when composed with `.field`.
     */
   def codecPrism[S: Encoder: Decoder]: JsonPrism[S] = JsonPrism[S]
 
   /** Root-level Prism from Json to a native type `S` with the given miss handling. */
-  def codecPrism[S: Encoder: Decoder](mode: MissMode): JsonPrism[S] = JsonPrism[S](mode)
+  def codecPrism[S: Encoder: Decoder](mode: CondMode): JsonPrism[S] = JsonPrism[S](mode)
 
   /** A [[dev.constructive.eo.optics.Plated]] over the JSON tree itself — the immediate children of
     * a node are an array's elements or an object's field values (a primitive has none). With it,

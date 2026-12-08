@@ -1,13 +1,13 @@
 package dev.constructive.eo
 package laws
 
-import _root_.dev.constructive.eo.data.{Affine, MissMode, MultiFocus, PSVec, Rejection, Written}
+import _root_.dev.constructive.eo.data.{Affine, CondMode, Conditional, MultiFocus, PSVec, Rejection}
 
-import optics.{BiOptional, Optic, PLens}
+import optics.{CondOptional, Optic, PLens}
 
 /** Law equations for a fallible single-focus optic — any `Affine`-carried optic whose writes return
-  * `Written[E, S]`: the new source or a rejection (a [[optics.BiOptional]], or a module optic such
-  * as eo-circe's `JsonPrism`) — together with the `MissMode` it declares.
+  * `Conditional[E, S]`: the new source or a rejection (a [[optics.CondOptional]], or a module optic
+  * such as eo-circe's `JsonPrism`) — together with the `CondMode` it declares.
   *
   * '''No round trip is assumed.''' Both directions of a fallible optic may fail and may lose
   * information: a codec need not satisfy `decode(encode(a)) == a`, and decoding then re-encoding
@@ -30,7 +30,7 @@ import optics.{BiOptional, Optic, PLens}
   *     finds no focus; a `Lenient` one returns the source unchanged.
   *   - [[getOrFailConsistent]] — the read and the write agree on a miss.
   *   - [[readFailureRefuses]] — a focus that is there but does not read ([[readFails]]) refuses
-  *     every write with the read's failure, in either mode: `MissMode` governs absence only, so
+  *     every write with the read's failure, in either mode: `CondMode` governs absence only, so
   *     corrupt data never passes through silently, and `place` is a partial put (it writes only
   *     where the focus reads).
   *
@@ -43,20 +43,20 @@ import optics.{BiOptional, Optic, PLens}
   * `replace`). A module with its own fused writes overrides them, so the laws check what callers
   * call.
   *
-  * Equality is `==` on `S` and on `Written` (a `Rejection` compares its failures).
+  * Equality is `==` on `S` and on `Conditional` (a `Rejection` compares its failures).
   */
 trait FallibleWriteLaws[S, A, E]:
   /** The optic under test, as its bare `Optic` supertype: reads and misses go through its seam. */
-  def optic: Optic[S, Written[E, S], A, Written[E, A], Affine]
+  def optic: Optic[S, Conditional[E, S], A, Conditional[E, A], Affine]
 
   /** The miss handling the optic declares. */
-  def mode: MissMode
+  def mode: CondMode
 
   /** The optic's modify; defaults to the carrier seam. */
-  def write(f: A => Written[E, A])(s: S): Written[E, S] = optic.modify(f)(s)
+  def write(f: A => Conditional[E, A])(s: S): Conditional[E, S] = optic.modify(f)(s)
 
   /** The optic's whole-focus write; defaults to the carrier seam's `replace`. */
-  def place(a: A)(s: S): Written[E, S] = optic.replace(a)(s)
+  def place(a: A)(s: S): Conditional[E, S] = optic.replace(a)(s)
 
   /** Whether `s` holds a focus that does not read (corrupt data, a value the codec cannot decode),
     * as opposed to no focus. `false` (the default) for an optic with no such sources.
@@ -67,8 +67,8 @@ trait FallibleWriteLaws[S, A, E]:
     * maps by `f`, refusing where `refuse` is defined).
     */
   def modifyIsReadThenPlace(s: S, f: A => A, refuse: A => Option[E]): Boolean =
-    val g: A => Written[E, A] = a => refuse(a).fold[Written[E, A]](f(a))(Written.reject)
-    optic.getOption(s).forall(a => write(g)(s) == g(a).fold(Written.rejectAll, place(_)(s)))
+    val g: A => Conditional[E, A] = a => refuse(a).fold[Conditional[E, A]](f(a))(Conditional.reject)
+    optic.getOption(s).forall(a => write(g)(s) == g(a).fold(Conditional.rejectAll, place(_)(s)))
 
   /** When `place(a)(s)` succeeds with a `t` whose focus reads, `place(b)(t) == place(b)(s)`. */
   def placePlace(s: S, a: A, b: A): Boolean =
@@ -84,15 +84,15 @@ trait FallibleWriteLaws[S, A, E]:
 
   /** On a hit, `write(_ => reject(e))(s) == reject(e)`. */
   def refusalPropagates(s: S, e: E): Boolean =
-    optic.getOption(s).isEmpty || write(_ => Written.reject(e))(s) == Written.reject(e)
+    optic.getOption(s).isEmpty || write(_ => Conditional.reject(e))(s) == Conditional.reject(e)
 
   /** `Strict`: a write that finds no focus is refused. */
   def strictMissReports(s: S, f: A => A): Boolean =
-    mode != MissMode.Strict || optic.getOption(s).isDefined || write(f)(s).isRejected
+    mode != CondMode.Strict || optic.getOption(s).isDefined || write(f)(s).isRejected
 
   /** `Lenient`: a write that finds no focus returns the source unchanged. */
   def lenientMissPassesThrough(s: S, f: A => A): Boolean =
-    mode != MissMode.Lenient || optic.getOption(s).isDefined || readFails(s) || write(f)(s) == s
+    mode != CondMode.Lenient || optic.getOption(s).isDefined || readFails(s) || write(f)(s) == s
 
   /** Where the focus does not read, `write(f)(s)` is a rejection whatever the mode, and
     * `place(a)(s)` is that same rejection.
@@ -114,7 +114,7 @@ trait FallibleWriteLaws[S, A, E]:
       .fold(
         miss =>
           write(f)(s) == miss && (
-            if mode == MissMode.Strict || readFails(s) then (miss: Any).isInstanceOf[Rejection[?]]
+            if mode == CondMode.Strict || readFails(s) then (miss: Any).isInstanceOf[Rejection[?]]
             else miss == s
           ),
         (_, a) => optic.getOption(s).contains(a) && !readFails(s),
@@ -130,7 +130,7 @@ trait FallibleWriteLaws[S, A, E]:
   */
 trait FallibleTraversalLaws[S, A, E]:
   /** The traversal under test. */
-  def traversal: Optic[S, Written[E, S], A, Written[E, A], MultiFocus[PSVec]]
+  def traversal: Optic[S, Conditional[E, S], A, Conditional[E, A], MultiFocus[PSVec]]
 
   /** Each focus is mapped by `f`, or refused with `refuse(a)` when that is defined. If neither a
     * focus nor the source refuses, the write succeeds with a `t` that rewriting its own foci leaves
@@ -139,7 +139,7 @@ trait FallibleTraversalLaws[S, A, E]:
     * accepts every value `f` returns (a refusal comes from `refuse` or from the source).
     */
   def allOrNothing(s: S, f: A => A, refuse: A => Option[E]): Boolean =
-    val g: A => Written[E, A] = a => refuse(a).fold[Written[E, A]](f(a))(Written.reject)
+    val g: A => Conditional[E, A] = a => refuse(a).fold[Conditional[E, A]](f(a))(Conditional.reject)
     val written = traversal.all(s).map(g)
     val refusals = written.flatMap(_.fold(_.toChain.toList, _ => Nil))
     val intrinsic = traversal.modify(identity[A])(s).fold(_.toChain.toList, _ => Nil)
@@ -168,7 +168,7 @@ trait FallibleTraversalLaws[S, A, E]:
   def unreadableElementsRefuse(s: S, f: A => A): Boolean =
     elementRefusals(s).forall { expected =>
       traversal
-        .modify(a => f(a): Written[E, A])(s)
+        .modify(a => f(a): Conditional[E, A])(s)
         .fold(es => es.toChain.toList == expected, _ => expected.isEmpty)
     }
 
@@ -181,7 +181,7 @@ trait WriteComposeLaws[S, A, C, E]:
   def lens: PLens[S, S, A, A]
 
   /** The fallible inner optic. */
-  def inner: BiOptional[A, C, E]
+  def inner: CondOptional[A, C, E]
 
   /** `(lens.failing ∘ inner).replace(c)(s) == inner.replace(c)(lens.get(s)).map(lens.replace(_)(s))`.
     */

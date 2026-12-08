@@ -3,8 +3,8 @@ package dev.constructive.eo
 import cats.data.NonEmptyChain
 import cats.syntax.all.*
 
-import data.{Affine, MissMode, Rejection, Written}
-import optics.BiOptional
+import data.{Affine, CondMode, Conditional, Rejection}
+import optics.CondOptional
 
 /** Behaviour of fallible writes (#117) beyond what `FallibleWriteLaws` states: chains of two
   * fallible optics through the fused and the generic `andThen`, the accumulating `Applicative`,
@@ -15,21 +15,21 @@ class FallibleWriteSpec extends Specification:
   case class Street(name: String)
   case class Address(street: Option[Street])
 
-  val street: BiOptional[Address, Street, String] = Optional.fallible[Address, Street, String](
-    a => a.street.toRight(Written.reject("no street")),
-    (a, s) => if s.name.isEmpty then Written.reject("empty name") else a.copy(street = Some(s)),
+  val street: CondOptional[Address, Street, String] = Optional.conditional[Address, Street, String](
+    a => a.street.toRight(Conditional.reject("no street")),
+    (a, s) => if s.name.isEmpty then Conditional.reject("empty name") else a.copy(street = Some(s)),
   )
 
-  val name: BiOptional[Street, String, String] = Optional.fallible[Street, String, String](
+  val name: CondOptional[Street, String, String] = Optional.conditional[Street, String, String](
     s => Right(s.name),
-    (s, n) => if n.length > 5 then Written.reject(s"too long: $n") else s.copy(name = n),
+    (s, n) => if n.length > 5 then Conditional.reject(s"too long: $n") else s.copy(name = n),
   )
 
   val hit = Address(Some(Street("elm")))
   val miss = Address(None)
 
   "a plain A => A modify succeeds and is the value itself" >> {
-    val r: Written[String, Address] = street.modify(s => Street(s.name.toUpperCase))(hit)
+    val r: Conditional[String, Address] = street.modify(s => Street(s.name.toUpperCase))(hit)
     r === Address(Some(Street("ELM")))
   }
 
@@ -41,7 +41,7 @@ class FallibleWriteSpec extends Specification:
     chain.getOption(hit) === Some("elm")
   }
 
-  type Bi[S, A] = Optic[S, Written[String, S], A, Written[String, A], Affine]
+  type Bi[S, A] = Optic[S, Conditional[String, S], A, Conditional[String, A], Affine]
 
   "the generic Optic andThen (Affine assoc) agrees" >> {
     val generic: Bi[Address, String] =
@@ -51,8 +51,8 @@ class FallibleWriteSpec extends Specification:
   }
 
   "the Applicative accumulates every rejection" >> {
-    val a: Written[String, Int] = Written.reject("a")
-    val b: Written[String, Int] = Written.reject("b")
+    val a: Conditional[String, Int] = Conditional.reject("a")
+    val b: Conditional[String, Int] = Conditional.reject("b")
     (a, b).mapN(_ + _).toEither === Left(NonEmptyChain("a", "b"))
   }
 
@@ -62,27 +62,28 @@ class FallibleWriteSpec extends Specification:
 
   "Traversal.failing is all-or-nothing" >> {
     val each = Traversal.each[List, Int].failing[String]
-    val refuseOdd = (n: Int) => if n % 2 != 0 then Written.reject(s"odd: $n") else n * 10
+    val refuseOdd = (n: Int) => if n % 2 != 0 then Conditional.reject(s"odd: $n") else n * 10
     each.modify(refuseOdd)(List(2, 4)) === List(20, 40)
     each.modify(refuseOdd)(List(1, 2, 3)).toEither === Left(NonEmptyChain("odd: 1", "odd: 3"))
     each.foldMap(List(_))(List(1, 2)) === List(1, 2)
   }
 
   "CanWrite infers E" >> {
-    val nonEmpty: BiOptional[String, String, String] = Optional.fallible[String, String, String](
-      s => Right(s),
-      (_, n) => if n.isEmpty then Written.reject("empty") else n,
-    )
-    given BiOptional[String, String, String] = nonEmpty
+    val nonEmpty: CondOptional[String, String, String] =
+      Optional.conditional[String, String, String](
+        s => Right(s),
+        (_, n) => if n.isEmpty then Conditional.reject("empty") else n,
+      )
+    given CondOptional[String, String, String] = nonEmpty
     "abc".write[String, String](_ => "").isRejected === true
-    "abc".write[String, String](_.reverse) === ("cba": Written[String, String])
+    "abc".write[String, String](_.reverse) === ("cba": Conditional[String, String])
   }
 
   // ---- Fallible build, and the three read outcomes through a chain -----------------------------
 
   import FallibleFixtures.{checkedHead, port}
 
-  def no[T](e: String): Written[String, T] = Written.reject(e)
+  def no[T](e: String): Conditional[String, T] = Conditional.reject(e)
 
   "a fallible prism reads partially, builds or refuses, and its replace is a partial put" >> {
     (port.getOption("8080") === Some(8080))
@@ -109,7 +110,7 @@ class FallibleWriteSpec extends Specification:
   "a chain refuses with the failure of whichever optic did not read, fused and generic" >> {
     type Grid = List[List[Int]]
     // outer: the first row (a row longer than 3 does not read); inner: its checked head.
-    val firstRow = Optional.fallible[Grid, List[Int], String](
+    val firstRow = Optional.conditional[Grid, List[Int], String](
       {
         case Nil                    => Left(no("no row"))
         case r :: _ if r.length > 3 => Left(no("row too long"))
@@ -117,11 +118,11 @@ class FallibleWriteSpec extends Specification:
       },
       (g, r) => r :: g.tail,
     )
-    val inner = checkedHead(MissMode.Strict)
+    val inner = checkedHead(CondMode.Strict)
     val fused = firstRow.andThen(inner)
     val generic = (firstRow: Bi[Grid, List[Int]]).andThen(inner: Bi[List[Int], Int])
     // (source, modify(_ + 1), replace(5))
-    val table: List[(Grid, Written[String, Grid], Written[String, Grid])] = List(
+    val table: List[(Grid, Conditional[String, Grid], Conditional[String, Grid])] = List(
       (Nil, no("no row"), no("no row")),
       (List(List(1, 2, 3, 4)), no("row too long"), no("row too long")),
       (List(Nil), no("empty"), no("empty")),

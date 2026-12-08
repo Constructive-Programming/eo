@@ -14,8 +14,8 @@ import io.circe.syntax.*
   *     element layout. Collapsed into one one-broken-elem case + one two-failures-accumulate case.
   *   - Two place/placeUnsafe specs paired into one parity test.
   *
-  * '''2026-12 fallible writes (#117).''' Writes return `Written`: strict refuses the whole write
-  * with every element's failures, lenient leaves an unfocusable element as it is.
+  * '''2026-12 fallible writes (#117).''' Writes return `Conditional`: strict refuses the whole
+  * write with every element's failures, lenient leaves an unfocusable element as it is.
   */
 class JsonFieldsTraversalSpec extends JsonSpecBase:
 
@@ -23,7 +23,7 @@ class JsonFieldsTraversalSpec extends JsonSpecBase:
   import JsonFieldsTraversalSpec.given
 
   /** The multi-field traversal under test: every order's `(name, price)`. */
-  private def namePrices(mode: MissMode = MissMode.Strict) =
+  private def namePrices(mode: CondMode = CondMode.Strict) =
     codecPrism[Basket](mode).items.each.fields(_.name, _.price)
 
   /** Upper-case the name, double the price. */
@@ -36,8 +36,8 @@ class JsonFieldsTraversalSpec extends JsonSpecBase:
   private def runFieldsModify(
       elems: Seq[Json],
       f: NamePrice => NamePrice = identity,
-      mode: MissMode = MissMode.Strict,
-  ): Written[JsonFailure, Json] =
+      mode: CondMode = CondMode.Strict,
+  ): Conditional[JsonFailure, Json] =
     namePrices(mode).modify(f)(JsonSpecFixtures.basketRoot(elems))
 
   // ---- Happy path --------------------------------------------------
@@ -98,8 +98,8 @@ class JsonFieldsTraversalSpec extends JsonSpecBase:
     )
     val elems = Seq(good, brokenElem, Order("z", 3.0, qty = 3).asJson)
     val strictOk = runFieldsModify(elems, shout) ===
-      Written.reject(JsonFailure.PathMissing(PathStep.Field("price")))
-    val lenientOk = runFieldsModify(elems, shout, MissMode.Lenient).toEither.toOption match
+      Conditional.reject(JsonFailure.PathMissing(PathStep.Field("price")))
+    val lenientOk = runFieldsModify(elems, shout, CondMode.Lenient).toEither.toOption match
       case Some(out) =>
         val outArr = out.hcursor.downField("items").focus.flatMap(_.asArray)
         (out.hcursor.downField("items").downN(0).downField("name").as[String] === Right("X"))

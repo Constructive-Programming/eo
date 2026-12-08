@@ -3,13 +3,14 @@ package optics
 
 import cats.{Applicative, Functor}
 
-import data.{Affine, Written}
+import data.{Affine, Conditional}
 
 /** A fallible prism: a partial read and a context-free build that can refuse — the shape of a codec
   * whose decode and encode may both fail. `getOption` reads; `reverseGet(a)` builds a source from
   * `a` alone, or is a rejection. The carrier is still `Either`: a failing rebuild lives in the
-  * result type `Written[E, S]`, never in the carrier. Because the focus side is also `Written`, it
-  * chains through the ordinary fused prism / optional compositions with other fallible optics.
+  * result type `Conditional[E, S]`, never in the carrier. Because the focus side is also
+  * `Conditional`, it chains through the ordinary fused prism / optional compositions with other
+  * fallible optics.
   *
   * No round trip is assumed: `getOption(reverseGet(a))` need not be `Some(a)`.
   *
@@ -18,7 +19,7 @@ import data.{Affine, Written}
   * write with the optic that addresses it: `path.replace(codec.reverseGet(a))(s)` — a refused build
   * is a rejected focus, which `path` returns as is.
   */
-type BiPrism[S, A, E] = MendTearPrism[S, Written[E, S], A, Written[E, A]]
+type CondPrism[S, A, E] = MendTearPrism[S, Conditional[E, S], A, Conditional[E, A]]
 
 /** Constructors for `Prism` — the partial single-focus optic, backed by `Either`. "A `Prism[S, A]`"
   * is prose shorthand for `Optic[S, S, A, A, Either]`: there is deliberately NO `type Prism[S, A]`
@@ -39,27 +40,27 @@ type BiPrism[S, A, E] = MendTearPrism[S, Written[E, S], A, Written[E, A]]
   */
 object Prism:
 
-  /** Construct a fallible prism ([[BiPrism]]): `getOrModify` reads (`Left` = what a write returns
+  /** Construct a fallible prism ([[CondPrism]]): `getOrModify` reads (`Left` = what a write returns
     * when there is no focus: the source itself, or a rejection saying why it did not read) and
     * `build` makes a source from a focus alone, possibly refusing. A focus that is already a
-    * rejection is never built: it is returned as is ([[data.Written.rebuildWith]]).
+    * rejection is never built: it is returned as is ([[data.Conditional.rebuildWith]]).
     *
     * @group Constructors
     *
     * @example
     *   {{{
     * // a port number in a string: reading can fail, and so can building
-    * val port = Prism.fallible[String, Int, String](
-    *   s => s.toIntOption.toRight(Written.reject(s"not a number: $s")),
-    *   n => if n < 0 || n > 65535 then Written.reject(s"out of range: $n") else n.toString,
+    * val port = Prism.conditional[String, Int, String](
+    *   s => s.toIntOption.toRight(Conditional.reject(s"not a number: $s")),
+    *   n => if n < 0 || n > 65535 then Conditional.reject(s"out of range: $n") else n.toString,
     * )
     *   }}}
     */
-  def fallible[S, A, E](
-      getOrModify: S => Either[Written[E, S], A],
-      build: A => Written[E, S],
-  ): BiPrism[S, A, E] =
-    new MendTearPrism(getOrModify, b => Written.rebuildWith(b)(build))
+  def conditional[S, A, E](
+      getOrModify: S => Either[Conditional[E, S], A],
+      build: A => Conditional[E, S],
+  ): CondPrism[S, A, E] =
+    new MendTearPrism(getOrModify, b => Conditional.rebuildWith(b)(build))
 
   /** Monomorphic constructor (`S = T`, `A = B`). `getOrModify` returns `Right(a)` on match and
     * `Left(s)` on miss.

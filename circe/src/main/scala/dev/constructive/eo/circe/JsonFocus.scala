@@ -1,7 +1,7 @@
 package dev.constructive.eo.circe
 
 import cats.data.{Chain, Ior, NonEmptyChain}
-import dev.constructive.eo.data.{Affine, MissMode, Written}
+import dev.constructive.eo.data.{Affine, CondMode, Conditional}
 import io.circe.*
 
 import JsonWalk.{getOrElse, settle, WalkResult}
@@ -14,8 +14,8 @@ import JsonWalk.{getOrElse, settle, WalkResult}
   *      prefix walk ([[JsonTraversal]]).
   *
   * Each focus exposes the optic seam ([[to]]), three fused writes returning
-  * `Written[JsonFailure, Json]` (a miss settles per [[dev.constructive.eo.data.MissMode]]), and two
-  * reads.
+  * `Conditional[JsonFailure, Json]` (a miss settles per [[dev.constructive.eo.data.CondMode]]), and
+  * two reads.
   */
 sealed abstract private[circe] class JsonFocus[A]:
 
@@ -35,7 +35,7 @@ sealed abstract private[circe] class JsonFocus[A]:
   /** The optic seam at a walked focus `cur`: a success is a hit carrying `writer`, which places a
     * new focus back into the source; a decode failure is a miss whose pass-through is the
     * `DecodeFailed` rejection in EITHER mode — the focus is there but does not read, so every write
-    * through the seam refuses with it (`MissMode` governs absence only).
+    * through the seam refuses with it (`CondMode` governs absence only).
     */
   final protected inline def decodeHit(cur: Json)(
       inline writer: A => Json
@@ -43,31 +43,31 @@ sealed abstract private[circe] class JsonFocus[A]:
     decoder.decodeJson(cur) match
       case Left(df) =>
         new Affine.Miss[JsonFocus.Seam[A]](
-          Written.reject(JsonFailure.DecodeFailed(terminalStep, df))
+          Conditional.reject(JsonFailure.DecodeFailed(terminalStep, df))
         )
       case Right(a) => new Affine.Hit[JsonFocus.Seam[A], A](writer, a)
 
   /** The terminal frame of a fused write: decode `cur`, apply `f` (which may refuse), re-encode
     * through `encode`. A decode failure or a refusal aborts the walk, so no partial rebuild is
     * observable. A decode failure is a rejection, not a miss: `settle` returns it in either
-    * `MissMode` (a focus that does not read never passes through a write).
+    * `CondMode` (a focus that does not read never passes through a write).
     */
-  final protected inline def decodeWrite(cur: Json, f: A => Written[JsonFailure, A])(
+  final protected inline def decodeWrite(cur: Json, f: A => Conditional[JsonFailure, A])(
       inline encode: A => Json
   ): WalkResult =
     decoder.decodeJson(cur) match
-      case Right(a) => Written.rebuildWith(f(a))(b => encode(b))
-      case Left(df) => Written.reject(JsonFailure.DecodeFailed(terminalStep, df))
+      case Right(a) => Conditional.rebuildWith(f(a))(b => encode(b))
+      case Left(df) => Conditional.reject(JsonFailure.DecodeFailed(terminalStep, df))
 
   /** A miss on the optic seam: the reason as a rejection when strict, the source when lenient (no
     * failure chain is built then).
     */
-  final protected def missWith(json: Json, failure: JsonFailure, mode: MissMode): Affine[
+  final protected def missWith(json: Json, failure: JsonFailure, mode: CondMode): Affine[
     JsonFocus.Seam[A],
     A,
   ] =
     new Affine.Miss[JsonFocus.Seam[A]](
-      if mode == MissMode.Strict then Written.reject(failure) else json
+      if mode == CondMode.Strict then Conditional.reject(failure) else json
     )
 
   /** Navigate + decode the focus in ONE walk, and capture a writer that places a new focus back
@@ -77,18 +77,18 @@ sealed abstract private[circe] class JsonFocus[A]:
     * decode failure is a `Miss` carrying its rejection in either mode (see [[decodeHit]]). Mirrors
     * `dev.constructive.eo.avro.AvroFocus.navigateForWrite`.
     */
-  def to(json: Json, mode: MissMode): Affine[JsonFocus.Seam[A], A]
+  def to(json: Json, mode: CondMode): Affine[JsonFocus.Seam[A], A]
 
   /** Decode the focus, apply `f` (which may refuse), re-encode in place — one fused walk. */
-  def write(json: Json, f: JsonFocus.Rewrite[A], mode: MissMode): Written[JsonFailure, Json]
+  def write(json: Json, f: JsonFocus.Rewrite[A], mode: CondMode): Conditional[JsonFailure, Json]
 
   /** Rewrite the raw `Json` at the focus — no decode. */
-  def transform(json: Json, f: Json => Json, mode: MissMode): Written[JsonFailure, Json]
+  def transform(json: Json, f: Json => Json, mode: CondMode): Conditional[JsonFailure, Json]
 
   /** Overwrite whatever is at the focus's address with the encoding of `a` — no decode of the old
     * focus, so it also writes over one that does not read.
     */
-  def create(json: Json, a: A, mode: MissMode): Written[JsonFailure, Json]
+  def create(json: Json, a: A, mode: CondMode): Conditional[JsonFailure, Json]
 
   def readIor(json: Json): Ior[Chain[JsonFailure], A]
 
@@ -100,10 +100,10 @@ private[circe] object JsonFocus:
   /** The `Affine` leftover of a circe focus: the miss's pass-through (`Fst`) and the
     * sibling-preserving writer (`Snd`).
     */
-  type Seam[A] = (Written[JsonFailure, Json], A => Json)
+  type Seam[A] = (Conditional[JsonFailure, Json], A => Json)
 
   /** A caller's write function: the new focus, or a refusal. */
-  type Rewrite[A] = A => Written[JsonFailure, A]
+  type Rewrite[A] = A => Conditional[JsonFailure, A]
 
   /** Single-leaf focus — reaches `A` via `path` and reads / writes through the user-supplied codec.
     * Powers root-level `JsonPrism[A]` and per-element steps of `JsonTraversal[A]`.
@@ -116,7 +116,7 @@ private[circe] object JsonFocus:
 
     protected def terminalStep: PathStep = JsonWalk.terminalOf(path)
 
-    def to(json: Json, mode: MissMode): Affine[Seam[A], A] =
+    def to(json: Json, mode: CondMode): Affine[Seam[A], A] =
       // Root full-cover: the writer IS the old reverseGet (encode standalone).
       if path.length == 0 then decodeHit(json)(b => encoder(b))
       else
@@ -128,16 +128,16 @@ private[circe] object JsonFocus:
             // the re-walk cannot miss; the fallback is dead.
             decodeHit(cur)(b => JsonWalk.modifyPath(json, path)(_ => encoder(b)).getOrElse(json))
 
-    def write(json: Json, f: Rewrite[A], mode: MissMode): Written[JsonFailure, Json] =
+    def write(json: Json, f: Rewrite[A], mode: CondMode): Conditional[JsonFailure, Json] =
       // ONE fused walk: decode + re-encode happen at the terminal frame.
       JsonWalk
         .modifyPath(json, path)(cur => decodeWrite(cur, f)(b => encoder(b)))
         .settle(json, mode)
 
-    def transform(json: Json, f: Json => Json, mode: MissMode): Written[JsonFailure, Json] =
+    def transform(json: Json, f: Json => Json, mode: CondMode): Conditional[JsonFailure, Json] =
       JsonWalk.modifyPath(json, path)(f).settle(json, mode)
 
-    def create(json: Json, a: A, mode: MissMode): Written[JsonFailure, Json] =
+    def create(json: Json, a: A, mode: CondMode): Conditional[JsonFailure, Json] =
       if path.length == 0 then encoder(a)
       else JsonWalk.modifyPath(json, path)(_ => encoder(a)).settle(json, mode)
 
@@ -207,17 +207,17 @@ private[circe] object JsonFocus:
       }
 
     /** Missing selected fields: every one in a strict rejection, the first as a (lenient) miss. */
-    private def missingFields(failures: NonEmptyChain[JsonFailure], mode: MissMode): WalkResult =
-      if mode == MissMode.Strict then Written.rejectAll(failures) else failures.head
+    private def missingFields(failures: NonEmptyChain[JsonFailure], mode: CondMode): WalkResult =
+      if mode == CondMode.Strict then Conditional.rejectAll(failures) else failures.head
 
-    def to(json: Json, mode: MissMode): Affine[Seam[A], A] =
+    def to(json: Json, mode: CondMode): Affine[Seam[A], A] =
       readParent(json) match
         case Left(failure) => missWith(json, failure, mode)
         case Right(obj)    =>
           readFields(obj) match
             case Left(failures) =>
               new Affine.Miss[Seam[A]](
-                if mode == MissMode.Strict then Written.rejectAll(failures) else json
+                if mode == CondMode.Strict then Conditional.rejectAll(failures) else json
               )
             case Right(sub) =>
               // Writer overlays the NT fields BY NAME onto the resolved parent object, re-walking
@@ -226,17 +226,17 @@ private[circe] object JsonFocus:
                 spliceParent(json)(_ => Json.fromJsonObject(writeFields(obj, b))).getOrElse(json)
               )
 
-    def transform(json: Json, f: Json => Json, mode: MissMode): Written[JsonFailure, Json] =
+    def transform(json: Json, f: Json => Json, mode: CondMode): Conditional[JsonFailure, Json] =
       spliceParent(json) { obj =>
         f(Json.fromJsonObject(buildSubObject(obj))).asObject match
           case Some(newSub) => Json.fromJsonObject(overlayFields(obj, newSub))
           case None         => JsonFailure.NotAnObject(terminalStep)
       }.settle(json, mode)
 
-    def create(json: Json, a: A, mode: MissMode): Written[JsonFailure, Json] =
+    def create(json: Json, a: A, mode: CondMode): Conditional[JsonFailure, Json] =
       spliceParent(json)(obj => Json.fromJsonObject(writeFields(obj, a))).settle(json, mode)
 
-    def write(json: Json, f: Rewrite[A], mode: MissMode): Written[JsonFailure, Json] =
+    def write(json: Json, f: Rewrite[A], mode: CondMode): Conditional[JsonFailure, Json] =
       // ONE fused walk: fields read + decode + overlay happen at the parent frame; any failure
       // aborts the walk, so no partial overlay is observable.
       spliceParent(json) { obj =>

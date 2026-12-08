@@ -6,7 +6,7 @@ import io.circe.syntax.*
   *
   * '''2026-04-25 consolidation.''' 12 → 4 named blocks. One block per class (JsonPrism /
   * JsonFieldsPrism / JsonTraversal) collapses 6 / 2 / 3 sub-specs into composite tests covering
-  * happy-path, the `ParseFailed` rejection (in either `MissMode`), and the silent reads' fallbacks.
+  * happy-path, the `ParseFailed` rejection (in either `CondMode`), and the silent reads' fallbacks.
   * The Json-input pass-through test stays separate.
   */
 class StringInputSpec extends JsonSpecBase:
@@ -22,7 +22,7 @@ class StringInputSpec extends JsonSpecBase:
   //   bad-string is a ParseFailed rejection on the multi-field surface;
   //   Json input still routes through the widened signatures (parity with String input)
   "JsonPrism + JsonFieldsPrism String-input: parse+modify, ParseFailed on bad input, Json pass-through" >> {
-    def parseFailed(w: Written[JsonFailure, Json]) =
+    def parseFailed(w: Conditional[JsonFailure, Json]) =
       w.toEither.left.toOption.map(_.toChain.toList) match
         case Some(List(_: JsonFailure.ParseFailed)) => true
         case _                                      => false
@@ -38,7 +38,7 @@ class StringInputSpec extends JsonSpecBase:
     val badOk =
       parseFailed(codecPrism[Person].field(_.name).modify(_.toUpperCase)("not json at all"))
     val lenientBadOk = parseFailed(
-      codecPrism[Person](MissMode.Lenient).field(_.name).modify(_.toUpperCase)("still not json")
+      codecPrism[Person](CondMode.Lenient).field(_.name).modify(_.toUpperCase)("still not json")
     )
     val unsafeNoneOk = codecPrism[Person].field(_.name).getOptionUnsafe("not json") === None
 

@@ -35,10 +35,11 @@ class JsonIndexBoundsSpec extends JsonSpecBase with ScalaCheck:
       val expectedRead: Ior[Chain[JsonFailure], Order] =
         if hit then Ior.Right(items(i)) else Ior.Left(Chain.one(oor))
 
-      val write: Written[JsonFailure, Json] = p.modify(identity)(basket)
-      val expectedWrite: Written[JsonFailure, Json] = if hit then basket else Written.reject(oor)
+      val write: Conditional[JsonFailure, Json] = p.modify(identity)(basket)
+      val expectedWrite: Conditional[JsonFailure, Json] =
+        if hit then basket else Conditional.reject(oor)
 
-      val lenient = p.withMissMode(MissMode.Lenient).modify(identity)(basket)
+      val lenient = p.withCondMode(CondMode.Lenient).modify(identity)(basket)
 
       (read == expectedRead) && (write == expectedWrite) && (lenient == basket)
     }

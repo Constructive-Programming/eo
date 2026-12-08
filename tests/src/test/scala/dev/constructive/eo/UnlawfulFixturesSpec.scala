@@ -4,7 +4,7 @@ import cats.{Functor, Representable}
 
 import optics.{AffineFold, PickFold}
 import FallibleFixtures.*
-import data.{Affine, MissMode, ModifyF, MultiFocus, PSVec, Written}
+import data.{Affine, CondMode, Conditional, ModifyF, MultiFocus, PSVec}
 import laws.{
   AffineFoldLaws,
   FallibleTraversalLaws,
@@ -182,7 +182,7 @@ class UnlawfulFixturesSpec extends Specification:
   // Each fixture breaks one clause of FallibleWriteLaws / FallibleTraversalLaws and must fail it,
   // while the lawful `head` fixture passes the same law on the same input.
 
-  private def fallibleLaws(o: FallibleList, m: MissMode) =
+  private def fallibleLaws(o: FallibleList, m: CondMode) =
     new FallibleWriteLaws[List[Int], Int, String]:
       val optic = o
       val mode = m
@@ -190,7 +190,7 @@ class UnlawfulFixturesSpec extends Specification:
   /** `law` fails on `bad` and holds for the lawful [[head]] in the same mode. */
   private def failsWhereHeadHolds(
       bad: FallibleList,
-      m: MissMode = MissMode.Strict,
+      m: CondMode = CondMode.Strict,
   )(law: FallibleWriteLaws[List[Int], Int, String] => Boolean) =
     (law(fallibleLaws(bad, m)) must beFalse).and(law(fallibleLaws(head(m), m)) must beTrue)
 
@@ -200,9 +200,10 @@ class UnlawfulFixturesSpec extends Specification:
   }
 
   "FallibleTraversalLaws.allOrNothing rejects a partial multi-focus write (N2)" >> {
-    type Each = Optic[List[Int], Written[String, List[Int]], Int, Written[String, Int], MultiFocus[
-      PSVec
-    ]]
+    type Each =
+      Optic[List[Int], Conditional[String, List[Int]], Int, Conditional[String, Int], MultiFocus[
+        PSVec
+      ]]
     def laws(t: Each) =
       new FallibleTraversalLaws[List[Int], Int, String]:
         val traversal = t
@@ -221,8 +222,8 @@ class UnlawfulFixturesSpec extends Specification:
 
   "FallibleWriteLaws.lenientMissPassesThrough rejects a Lenient optic rejecting or inventing (N5)" >> {
     val law = (_: FallibleWriteLaws[List[Int], Int, String]).lenientMissPassesThrough(Nil, identity)
-    failsWhereHeadHolds(n5LenientRejects, MissMode.Lenient)(law)
-      .and(failsWhereHeadHolds(n5LenientInvents, MissMode.Lenient)(law))
+    failsWhereHeadHolds(n5LenientRejects, CondMode.Lenient)(law)
+      .and(failsWhereHeadHolds(n5LenientInvents, CondMode.Lenient)(law))
   }
 
   "FallibleWriteLaws.refusalPropagates rejects a write that ignores a refusal (N6)" >> {
@@ -240,13 +241,13 @@ class UnlawfulFixturesSpec extends Specification:
 
   "FallibleWriteLaws.modifyIsReadThenPlace rejects a modify that skips the write's checks (N9)" >> {
     val skips = new FallibleWriteLaws[List[Int], Int, String]:
-      val optic = head(MissMode.Strict)
-      val mode = MissMode.Strict
-      override def write(f: Int => Written[String, Int])(s: List[Int]) =
+      val optic = head(CondMode.Strict)
+      val mode = CondMode.Strict
+      override def write(f: Int => Conditional[String, Int])(s: List[Int]) =
         n9ModifySkipsValidation(f)(s)
     (skips.modifyIsReadThenPlace(List(1), _ => -1, _ => None) must beFalse)
       .and(
-        fallibleLaws(head(MissMode.Strict), MissMode.Strict)
+        fallibleLaws(head(CondMode.Strict), CondMode.Strict)
           .modifyIsReadThenPlace(List(1), _ => -1, _ => None) must beTrue
       )
   }
@@ -257,15 +258,15 @@ class UnlawfulFixturesSpec extends Specification:
   }
 
   /** The lawful [[checkedHead]] laws: a negative head does not read. */
-  private class CheckedLaws(val mode: MissMode) extends FallibleWriteLaws[List[Int], Int, String]:
+  private class CheckedLaws(val mode: CondMode) extends FallibleWriteLaws[List[Int], Int, String]:
     val optic: FallibleList = checkedHead(mode)
     override def readFails(s: List[Int]): Boolean = corruptHead(s)
 
   "FallibleWriteLaws.readFailureRefuses rejects a Lenient modify passing corrupt data (N11)" >> {
-    val passes = new CheckedLaws(MissMode.Lenient):
-      override def write(f: Int => Written[String, Int])(s: List[Int]) =
+    val passes = new CheckedLaws(CondMode.Lenient):
+      override def write(f: Int => Conditional[String, Int])(s: List[Int]) =
         n11LenientPassesUnreadable(f)(s)
-    val lawful = new CheckedLaws(MissMode.Lenient)
+    val lawful = new CheckedLaws(CondMode.Lenient)
     (passes.readFailureRefuses(List(-1), identity, 5) must beFalse)
       .and(passes.getOrFailConsistent(List(-1), identity) must beFalse)
       .and(lawful.readFailureRefuses(List(-1), identity, 5) must beTrue)
@@ -273,17 +274,17 @@ class UnlawfulFixturesSpec extends Specification:
   }
 
   "FallibleWriteLaws.readFailureRefuses rejects a place that overwrites what it cannot read (N12)" >> {
-    val overwrites = new CheckedLaws(MissMode.Strict):
+    val overwrites = new CheckedLaws(CondMode.Strict):
       override def place(a: Int)(s: List[Int]) = n12PlaceOverwritesUnreadable(a)(s)
     (overwrites.readFailureRefuses(List(-1), identity, 5) must beFalse)
-      .and(new CheckedLaws(MissMode.Strict).readFailureRefuses(List(-1), identity, 5) must beTrue)
+      .and(new CheckedLaws(CondMode.Strict).readFailureRefuses(List(-1), identity, 5) must beTrue)
   }
 
   "FallibleWriteLaws.getOrFailConsistent rejects a hit on a focus declared unreadable" >> {
     // `head` reads a negative head as a hit; the fixture says such a head does not read.
     val readsCorrupt = new FallibleWriteLaws[List[Int], Int, String]:
-      val optic: FallibleList = head(MissMode.Strict)
-      val mode = MissMode.Strict
+      val optic: FallibleList = head(CondMode.Strict)
+      val mode = CondMode.Strict
       override def readFails(s: List[Int]) = corruptHead(s)
     readsCorrupt.getOrFailConsistent(List(-1), identity) must beFalse
   }
@@ -293,10 +294,10 @@ class UnlawfulFixturesSpec extends Specification:
       new FallibleTraversalLaws[List[List[Int]], Int, String]:
         val traversal = t
         override def elementRefusals(g: List[List[Int]]) =
-          Some(checkedHeadRefusals(MissMode.Lenient)(g))
+          Some(checkedHeadRefusals(CondMode.Lenient)(g))
     val grid = List(List(-1, 2), List(3))
     (laws(n13SkipsUnreadableElements).unreadableElementsRefuse(grid, _ + 1) must beFalse)
       .and(
-        laws(eachCheckedHead(MissMode.Lenient)).unreadableElementsRefuse(grid, _ + 1) must beTrue
+        laws(eachCheckedHead(CondMode.Lenient)).unreadableElementsRefuse(grid, _ + 1) must beTrue
       )
   }

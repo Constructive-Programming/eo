@@ -77,11 +77,11 @@ directly via `Json.asObject` and `JsonObject.add`, bypassing
 ```scala
 final class JsonPrism[A] private[circe] (
     private[circe] val focus: JsonFocus[A],   // Leaf (flat path) or Fields (parent path + codecs)
-    final val missMode: MissMode,             // Strict: a miss is a Rejection; Lenient: pass-through
+    final val condMode: CondMode,             // Strict: a miss is a Rejection; Lenient: pass-through
 ) extends JsonOpticOps[A, Affine]:            // the public modify / transform / place surface
-  // JsonOpticOps[A, F] extends Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], F]
+  // JsonOpticOps[A, F] extends Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], F]
   // and Dynamic (the `.field` selector sugar).
-  type X = (Written[JsonFailure, Json], A => Json)  // miss pass-through, sibling-preserving writer
+  type X = (Conditional[JsonFailure, Json], A => Json)  // miss pass-through, sibling-preserving writer
 ```
 
 Look at what's picked here and what's not.
@@ -91,10 +91,10 @@ Look at what's picked here and what's not.
   a document, so the hit arm keeps a writer that splices a new focus
   back among its siblings.
 - **Fallible writes in `T` and `B`.** A write returns
-  `Written[JsonFailure, Json]`: the new document, or a `Rejection`.
+  `Conditional[JsonFailure, Json]`: the new document, or a `Rejection`.
   A strict miss is an `Affine.Miss` whose pass-through *is* the
   rejection; a focus that is already a rejection is returned by
-  `from` unwritten (`Written.rebuildWith`). See
+  `from` unwritten (`Conditional.rebuildWith`). See
   [Writes that can fail](concepts.md#writes-that-can-fail).
 - **Composition.** JsonPrism composes with every other optic
   family through the existing `Affine` composers. A Lens chain over
@@ -119,11 +119,11 @@ surface:
 
 ```scala
 // Hooks the optic supplies (JsonPrism's class body):
-protected def writeJson(json: Json, f: A => Written[JsonFailure, A]): Written[JsonFailure, Json]
+protected def writeJson(json: Json, f: A => Conditional[JsonFailure, A]): Conditional[JsonFailure, Json]
 // …transformJson / placeJson likewise.
 
 // Public surface JsonOpticOps derives from those hooks:
-def modify(f: A => Written[JsonFailure, A]): (Json | String) => Written[JsonFailure, Json]
+def modify(f: A => Conditional[JsonFailure, A]): (Json | String) => Conditional[JsonFailure, Json]
 ```
 
 `writeJson` is one recursive walk: descend the path, decode the
@@ -132,7 +132,7 @@ leaf, apply `f`, re-encode, and splice back up via
 
 Zero `HCursor` allocation. Zero carrier materialisation. One
 `JsonObject.add` per path step on the way up, and nothing extra on
-success: the `Written` result is the `Json` itself.
+success: the `Conditional` result is the `Json` itself.
 
 ### Two bindings, both correct
 
@@ -151,7 +151,7 @@ streetP.modify(_.toUpperCase)(json)
 **Trait binding** — you get the generic carrier path:
 
 ```scala
-val streetP: Optic[Json, Written[JsonFailure, Json], String, Written[JsonFailure, String], Affine] =
+val streetP: Optic[Json, Conditional[JsonFailure, Json], String, Conditional[JsonFailure, String], Affine] =
   codecPrism[Person].address.street
 
 streetP.modify(_.toUpperCase)(json)
@@ -159,7 +159,7 @@ streetP.modify(_.toUpperCase)(json)
 //          which runs to / from through the Affine carrier.
 ```
 
-Both type-check and return the same `Written[JsonFailure, Json]`.
+Both type-check and return the same `Conditional[JsonFailure, Json]`.
 You pick concrete binding when you care about the hot-path cost or
 want `String` input; otherwise the generic extension is there
 unchanged.
@@ -181,7 +181,7 @@ recipe on the multi-focus carrier.
 final class JsonTraversal[A] private[circe] (
     private[circe] val prefix: Array[PathStep],   // root → array, walked once
     private[circe] val focus:  JsonFocus[A],       // per-element (Leaf or Fields)
-    final val missMode: MissMode,
+    final val condMode: CondMode,
 ) extends JsonOpticOps[A, MultiFocus[PSVec]]:      // same write surface as JsonPrism
 ```
 

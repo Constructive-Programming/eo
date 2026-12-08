@@ -1,7 +1,7 @@
 package dev.constructive.eo.circe
 
 import cats.data.Ior
-import dev.constructive.eo.data.Written
+import dev.constructive.eo.data.Conditional
 import io.circe.Json
 import io.circe.syntax.*
 import org.specs2.mutable.Specification
@@ -36,7 +36,7 @@ class JsonFailureSpec extends Specification:
     // ---- PathMissing ----
     val missing = Json.obj("age" -> Json.fromInt(30))
     val pmResult = codecPrism[Person].field(_.name).modify(identity)(missing)
-    val pmFireOk = pmResult === Written.reject(JsonFailure.PathMissing(PathStep.Field("name")))
+    val pmFireOk = pmResult === Conditional.reject(JsonFailure.PathMissing(PathStep.Field("name")))
     val pmFailure: JsonFailure = JsonFailure.PathMissing(PathStep.Field("x"))
     val pmMessageOk = (pmFailure.message must contain("path missing"))
       .and(pmFailure.message must contain("Field(x)"))
@@ -44,7 +44,7 @@ class JsonFailureSpec extends Specification:
     // ---- NotAnObject ----
     val wrongShape = Json.fromValues(List(Json.fromString("Alice")))
     val noResult = codecPrism[Person].field(_.name).modify(identity)(wrongShape)
-    val noFireOk = noResult === Written.reject(JsonFailure.NotAnObject(PathStep.Field("name")))
+    val noFireOk = noResult === Conditional.reject(JsonFailure.NotAnObject(PathStep.Field("name")))
     val noFailure: JsonFailure = JsonFailure.NotAnObject(PathStep.Field("y"))
     val noMessageOk = noFailure.message must contain("expected JSON object")
 
@@ -52,13 +52,13 @@ class JsonFailureSpec extends Specification:
     val broken =
       Json.obj("owner" -> Json.fromString("Alice"), "items" -> Json.fromString("whoops"))
     val naResult = codecPrism[Basket].items.at(0).modify(identity)(broken)
-    val naFireOk = naResult === Written.reject(JsonFailure.NotAnArray(PathStep.Index(0)))
+    val naFireOk = naResult === Conditional.reject(JsonFailure.NotAnArray(PathStep.Index(0)))
     val naFailure: JsonFailure = JsonFailure.NotAnArray(PathStep.Index(3))
     val naMessageOk = naFailure.message must contain("expected JSON array")
 
     // ---- IndexOutOfRange ----
     // The FIRE scenario moved to JsonIndexBoundsSpec's oracle property, which asserts the exact
-    // `Written.reject(IndexOutOfRange(Index(i), size))` for every out-of-range index
+    // `Conditional.reject(IndexOutOfRange(Index(i), size))` for every out-of-range index
     // class (negative, == length, > length) instead of the single hard-coded `at(5)` here. Only
     // the message projection — which that property does not look at — stays.
     val iorFailure: JsonFailure = JsonFailure.IndexOutOfRange(PathStep.Index(7), 3)

@@ -28,7 +28,7 @@ is **three-axis**:
 - **source nature** — what `from` needs to rebuild the source:
   *total* (no context — a bijection or a `mend`), *contextual*
   (carries the leftover `X`), or *fallible* (the rebuild itself can
-  reject, so `from` returns `Written[E, S]`).
+  reject, so `from` returns `Conditional[E, S]`).
 - **capability** — which sides exist at all: read-only (top layer),
   read-write (middle), write/build-only (bottom).
 
@@ -70,7 +70,7 @@ How to read it:
   carrier); `Modify` is the whole contextual row — it *is* the
   contextual write half of Lens / Optional / `each`, never observing
   the focus shape it lands on; fallible build is a build that may
-  refuse (a `BiPrism`'s `reverseGet`). Build-side composition projects **down** onto this layer
+  refuse (a `CondPrism`'s `reverseGet`). Build-side composition projects **down** onto this layer
   (`iso ∘ review` → Review, `review ∘ unfold` → Unfold,
   `lens ∘ modify` → Modify).
 - The **fallible-source row** is the tier where the rebuild itself
@@ -80,17 +80,17 @@ How to read it:
   and *fallible each* (`Traversal#failing[E]`: all-or-nothing, one
   rejection with every refusal). None of them is a new carrier. A
   carrier wraps the focus, never the rebuilt source, so a failing
-  rebuild lives in the result type — `T = Written[E, S]`, the new
+  rebuild lives in the result type — `T = Conditional[E, S]`, the new
   source or a `Rejection` — on the same `Affine` / `Either` /
   `MultiFocus` carriers as the row below.
 
   The drawing folds one distinction away: fallibility is independent
   of context, so BiAffine comes in both source natures.
-  `Prism.fallible` gives a `BiPrism` — a partial read and a
+  `Prism.conditional` gives a `CondPrism` — a partial read and a
   context-free *build* that can refuse, the shape of a codec whose
   decode and encode may both fail; its `reverseGet` is the *fallible
-  build* of the bottom layer. `Optional.fallible` gives a
-  `BiOptional`, whose refusing write needs the source. See
+  build* of the bottom layer. `Optional.conditional` gives a
+  `CondOptional`, whose refusing write needs the source. See
   [Writes that can fail](concepts.md#writes-that-can-fail).
 
 `Affine` is the carrier shared by `Optional` (read and write) and
@@ -281,11 +281,11 @@ unchanged, `.getOption` returns `None` — no failure value is
 allocated or surfaced. When a miss must be *observable*, use the
 fallible tier (the fallible-source row of the
 [taxonomy](#family-taxonomy) above): an optic whose writes return
-`Written[E, S]`, where a strict miss, a focus that does not read
+`Conditional[E, S]`, where a strict miss, a focus that does not read
 and a refused rebuild are each a `Rejection` — see
 [Writes that can fail](concepts.md#writes-that-can-fail). The
 [circe optics](integrations/circe.md) are built on it (their writes
-return `Written[JsonFailure, Json]`), and the
+return `Conditional[JsonFailure, Json]`), and the
 [Avro optic](integrations/avro.md)'s `.record` face returns
 `Ior[Chain[AvroFailure], IndexedRecord]` — while the raw byte
 surfaces (the Avro default and jsoniter) stay deliberately silent

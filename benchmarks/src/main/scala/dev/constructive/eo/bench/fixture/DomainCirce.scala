@@ -7,7 +7,7 @@ import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.{Codec, Json}
 
 import circe.{codecPrism, JsonFailure, JsonPrism}
-import data.{MissMode, Written}
+import data.{CondMode, Conditional}
 import optics.{Lens as EoLens, Traversal as EoTraversal}
 
 /** circe `Codec.AsObject` instances and EO circe optics for the canonical [[Order]] schema, shared
@@ -36,11 +36,11 @@ object DomainCirce:
     codecPrism[Order].field(_.customer).field(_.address).field(_.street)
 
   /** [[streetPrism]] passing a document without the street through instead of refusing it. */
-  val streetPrismLenient: JsonPrism[String] = streetPrism.withMissMode(MissMode.Lenient)
+  val streetPrismLenient: JsonPrism[String] = streetPrism.withCondMode(CondMode.Lenient)
 
   /** A write function that refuses every focus — the `eoStreetRejected` row. */
-  val refuseStreet: String => Written[JsonFailure, String] =
-    _ => Written.reject(JsonFailure.PathMissing(circe.PathStep.Field("street")))
+  val refuseStreet: String => Conditional[JsonFailure, String] =
+    _ => Conditional.reject(JsonFailure.PathMissing(circe.PathStep.Field("street")))
 
   /** array fold focus `$.lines[*].price` (`Double`) — read side for the cross-EO fold comparison.
     * Built through the core `Traversal.each` (not circe's `Dynamic` `.each`) so it carries a real
@@ -57,5 +57,5 @@ object DomainCirce:
   /** `lines[*].name` write traversal, pre-built into the `Json => …` rewrite so the bench loop
     * measures only the modify.
     */
-  val namesTraversal: Json => Written[JsonFailure, Json] =
+  val namesTraversal: Json => Conditional[JsonFailure, Json] =
     codecPrism[Order].lines.each.name.modify(_.toUpperCase)

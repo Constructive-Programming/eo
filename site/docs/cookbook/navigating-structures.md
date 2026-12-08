@@ -396,10 +396,10 @@ whole payload, so the gap grows from ~3× on a tiny record to ~160× on a large
 one. circe-optics' analogous `root.user.address.street` surface forces a full
 decode per level; eo's cursor walk does not.
 
-`modify` returns `Written[JsonFailure, Json]` — the new document
+`modify` returns `Conditional[JsonFailure, Json]` — the new document
 itself, or a `Rejection` naming the step that refused (a missing
-path is refused under the default `MissMode.Strict`; build the prism
-with `MissMode.Lenient` to pass such documents through unchanged).
+path is refused under the default `CondMode.Strict`; build the prism
+with `CondMode.Lenient` to pass such documents through unchanged).
 The [circe integration's failure flow](../integrations/circe.md#failure-flow)
 covers routing it.
 
@@ -429,7 +429,7 @@ everyItemName.modify(_.toUpperCase)(basket.asJson).map(_.noSpacesSortKeys)
 
 The array write is all-or-nothing: elements that fail to decode
 are collected into one `Rejection` and no partial document is
-returned (under `MissMode.Lenient` they are skipped instead) — the
+returned (under `CondMode.Lenient` they are skipped instead) — the
 [circe integration's failure flow](../integrations/circe.md#failure-flow)
 shows how to route the failures.
 

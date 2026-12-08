@@ -64,7 +64,7 @@
 <text class="sub" x="481.0" y="381.0">lens.failing ∘ …</text>
 <polygon class="rw" points="481.0,424.0 578.0,480.0 675.0,424.0 578.0,368.0"/>
 <text class="fam-s" x="578.0" y="417.0">BiAffine</text>
-<text class="sub" x="578.0" y="437.0">BiPrism · BiOptional</text>
+<text class="sub" x="578.0" y="437.0">CondPrism · CondOptional</text>
 <polygon class="rw" points="578.0,480.0 675.0,536.0 772.0,480.0 675.0,424.0"/>
 <text class="fam-s" x="675.0" y="473.0">fallible each</text>
 <text class="sub" x="675.0" y="493.0">Traversal.failing</text>
@@ -78,7 +78,7 @@
 <line class="arrow" x1="151.2" y1="502.4" x2="447.0" y2="673.2"/><polygon class="ahead" points="447.0,673.2 438.1,672.3 441.7,665.9"/>
 <text class="axis" x="285.1" y="609.8" transform="rotate(30 285.1 609.8)">focus nature (ReadCompose):  total  →  fallible  →  multiple</text>
 <line class="arrow" x1="151.2" y1="457.6" x2="447.0" y2="286.8"/><polygon class="ahead" points="447.0,286.8 441.7,294.1 438.1,287.7"/>
-<text class="axis" x="287.1" y="346.2" transform="rotate(-30 287.1 346.2)">source nature:  total  →  contextual  →  fallible (T = Written)</text>
+<text class="axis" x="287.1" y="346.2" transform="rotate(-30 287.1 346.2)">source nature:  total  →  contextual  →  fallible (T = Conditional)</text>
 <line class="arrow" x1="70.0" y1="220.0" x2="70.0" y2="800.0"/><polygon class="ahead" points="70.0,800.0 66.3,791.8 73.7,791.8"/>
 <text class="layer" x="70.0" y="178.0">capability</text>
 <text class="tick" x="70.0" y="196.0">read-only (top)</text>

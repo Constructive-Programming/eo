@@ -125,11 +125,11 @@ rw_layer.append(tile(1, 1, MID, 'rw'))
 rw_layer.append(label(1, 1, MID, 'Optional', 'Affine carrier'))
 rw_layer.append(tile(2, 0, MID, 'rw', vspan=2))
 rw_layer.append(label(2, 0, MID, 'Grate / Traversal', 'Grate: total · Traversal: contextual', vspan=2))
-# fallible-source row — the rebuild can refuse: T = Written[E, S], carriers unchanged (#117)
+# fallible-source row — the rebuild can refuse: T = Conditional[E, S], carriers unchanged (#117)
 rw_layer.append(tile(0, 2, MID, 'rw'))
 rw_layer.append(label(0, 2, MID, 'fallible write', 'lens.failing ∘ …', cls='fam-s'))
 rw_layer.append(tile(1, 2, MID, 'rw'))
-rw_layer.append(label(1, 2, MID, 'BiAffine', 'BiPrism · BiOptional', cls='fam-s'))
+rw_layer.append(label(1, 2, MID, 'BiAffine', 'CondPrism · CondOptional', cls='fam-s'))
 rw_layer.append(tile(2, 2, MID, 'rw'))
 rw_layer.append(label(2, 2, MID, 'fallible each', 'Traversal.failing', cls='fam-s'))
 
@@ -166,7 +166,7 @@ parts.append(f'<text class="axis" x="{am[0] - 14:.1f}" y="{am[1] + 22:.1f}" tran
 b0, b1 = pt(-0.4, 0, MID), pt(-0.4, 3.05, MID)
 parts.append(arrow(*b0, *b1))
 bm = ((b0[0] + b1[0]) / 2, (b0[1] + b1[1]) / 2)
-parts.append(f'<text class="axis" x="{bm[0] - 12:.1f}" y="{bm[1] - 26:.1f}" transform="rotate(-30 {bm[0] - 12:.1f} {bm[1] - 26:.1f})">source nature:  total  →  contextual  →  fallible (T = Written)</text>')
+parts.append(f'<text class="axis" x="{bm[0] - 12:.1f}" y="{bm[1] - 26:.1f}" transform="rotate(-30 {bm[0] - 12:.1f} {bm[1] - 26:.1f})">source nature:  total  →  contextual  →  fallible (T = Conditional)</text>')
 
 # capability axis: vertical, far left
 rx = MX - 120

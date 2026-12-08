@@ -1,20 +1,20 @@
 package dev.constructive.eo.circe
 
 import cats.data.{Chain, Ior}
-import dev.constructive.eo.data.{Affine, MissMode, Written}
+import dev.constructive.eo.data.{Affine, CondMode, Conditional}
 import io.circe.{Decoder, Encoder, Json}
 
 /** Specialised optic from [[io.circe.Json]] to native `A`, whose writes can be refused.
   *
   * {{{
-  *   JsonPrism[A] <: Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], Affine]
-  *   type X = (Written[JsonFailure, Json], A => Json)  // Fst = miss pass-through; Snd = writer
+  *   JsonPrism[A] <: Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], Affine]
+  *   type X = (Conditional[JsonFailure, Json], A => Json)  // Fst = miss pass-through; Snd = writer
   * }}}
   *
-  * A write returns `Written[JsonFailure, Json]`: the rewritten document itself on success (no
+  * A write returns `Conditional[JsonFailure, Json]`: the rewritten document itself on success (no
   * wrapper), or a [[dev.constructive.eo.data.Rejection]] listing why it was refused — the focus was
-  * missing (under `MissMode.Strict`), the focus did not decode (in either mode), the caller's
-  * function refused, or a `String` input did not parse. Under `MissMode.Lenient` a missing focus
+  * missing (under `CondMode.Strict`), the focus did not decode (in either mode), the caller's
+  * function refused, or a `String` input did not parse. Under `CondMode.Lenient` a missing focus
   * passes the input through instead.
   *
   * '''Path and codec.''' A `JsonPrism[A]` is two optics fused: a path into the document (an
@@ -23,7 +23,7 @@ import io.circe.{Decoder, Encoder, Json}
   * `modify` / `place` / `replace` refuse it with `DecodeFailed` in both modes, so corrupt data
   * never passes through silently. `create` writes at the path without reading: it overwrites
   * whatever is there. The mode is fixed at construction (`codecPrism[S]` is `Strict`;
-  * `codecPrism[S](MissMode.Lenient)` or [[withMissMode]] picks the other) and every derived optic
+  * `codecPrism[S](CondMode.Lenient)` or [[withCondMode]] picks the other) and every derived optic
   * (`.field`, `.at`, `.each`, `.fields`, [[raw]]) keeps it.
   *
   * '''Two usage modes''' — pick deliberately:
@@ -37,7 +37,7 @@ import io.circe.{Decoder, Encoder, Json}
   *     follows the standard doctrine — consume via capability, construct via optic — leaving the
   *     CARRIER generic:
   *     {{{
-  *     def widenStreet[T](t: T)(using cw: CanWrite[T, JsonFailure, String]): Written[JsonFailure, T] =
+  *     def widenStreet[T](t: T)(using cw: CanWrite[T, JsonFailure, String]): Conditional[JsonFailure, T] =
   *       t.write[String, JsonFailure](_ => "Broadway")
   *     }}}
   *     and a `JsonPrism` given at the use site is the evidence that instantiates `T = Json`. See
@@ -65,14 +65,14 @@ import io.circe.{Decoder, Encoder, Json}
   */
 final class JsonPrism[A] private[circe] (
     private[circe] val focus: JsonFocus[A],
-    final val missMode: MissMode,
+    final val condMode: CondMode,
 ) extends JsonOpticOps[A, Affine]:
 
   /** Existential seam: `Fst[X]` = the miss's pass-through (for a missing path the source when
     * lenient and a rejection when strict; for a focus that does not decode its `DecodeFailed`
     * rejection); `Snd[X]` = the single-walk sibling-preserving writer captured by [[to]].
     */
-  type X = (Written[JsonFailure, Json], A => Json)
+  type X = (Conditional[JsonFailure, Json], A => Json)
 
   /** The focus's storage path (`path` for a Leaf focus, `parentPath` for a Fields focus). */
   private[circe] def path: Array[PathStep] = focus match
@@ -97,16 +97,16 @@ final class JsonPrism[A] private[circe] (
     * a missing path the source (lenient) or the reason as a rejection (strict), for a focus that
     * does not decode the `DecodeFailed` rejection.
     */
-  def to(json: Json): Affine[X, A] = focus.to(json, missMode)
+  def to(json: Json): Affine[X, A] = focus.to(json, condMode)
 
   /** Rebuild: Hit applies the captured writer to the new focus, unless that focus is already a
     * rejection, which is returned as is; Miss returns its pass-through.
     */
-  def from(aff: Affine[X, Written[JsonFailure, A]]): Written[JsonFailure, Json] =
-    aff.fold(identity, (write, b) => Written.rebuildWith(b)(write))
+  def from(aff: Affine[X, Conditional[JsonFailure, A]]): Conditional[JsonFailure, Json] =
+    aff.fold(identity, (write, b) => Conditional.rebuildWith(b)(write))
 
-  /** This prism with another [[dev.constructive.eo.data.MissMode]]; same path and codecs. */
-  def withMissMode(mode: MissMode): JsonPrism[A] = new JsonPrism[A](focus, mode)
+  /** This prism with another [[dev.constructive.eo.data.CondMode]]; same path and codecs. */
+  def withCondMode(mode: CondMode): JsonPrism[A] = new JsonPrism[A](focus, mode)
 
   // ---- Read surface (single-focus specific) -------------------------
 
@@ -130,7 +130,7 @@ final class JsonPrism[A] private[circe] (
     * `dev.constructive.eo.jsoniter.JsoniterPrism.raw`.
     */
   def raw: JsonPrism[Json] =
-    new JsonPrism[Json](new JsonFocus.Leaf[Json](path, Encoder[Json], Decoder[Json]), missMode)
+    new JsonPrism[Json](new JsonFocus.Leaf[Json](path, Encoder[Json], Decoder[Json]), condMode)
 
   /** Silent read — `None` on any parse / navigation / decode failure. */
   inline def getOptionUnsafe(input: Json | String): Option[A] =
@@ -138,14 +138,14 @@ final class JsonPrism[A] private[circe] (
 
   // ---- JsonOpticOps wiring ------------------------------------------
 
-  protected def writeJson(json: Json, f: A => Written[JsonFailure, A]): Written[JsonFailure, Json] =
-    focus.write(json, f, missMode)
+  protected def writeJson(json: Json, f: JsonFocus.Rewrite[A]): Conditional[JsonFailure, Json] =
+    focus.write(json, f, condMode)
 
-  protected def transformJson(json: Json, f: Json => Json): Written[JsonFailure, Json] =
-    focus.transform(json, f, missMode)
+  protected def transformJson(json: Json, f: Json => Json): Conditional[JsonFailure, Json] =
+    focus.transform(json, f, condMode)
 
-  protected def createJson(json: Json, a: A): Written[JsonFailure, Json] =
-    focus.create(json, a, missMode)
+  protected def createJson(json: Json, a: A): Conditional[JsonFailure, Json] =
+    focus.create(json, a, condMode)
 
   // ---- Path widening (used by the macro extensions) ----------------
 
@@ -162,7 +162,7 @@ final class JsonPrism[A] private[circe] (
     widenPathStep[B](PathStep.Index(i))
 
   private def widenPathStep[B: Encoder: Decoder](step: PathStep): JsonPrism[B] =
-    new JsonPrism[B](new JsonFocus.Leaf[B](path :+ step, Encoder[B], Decoder[B]), missMode)
+    new JsonPrism[B](new JsonFocus.Leaf[B](path :+ step, Encoder[B], Decoder[B]), condMode)
 
   /** Hand off as a `JsonTraversal[B]` over the iterated element type. Used by `.each`. */
   private[circe] def toTraversal[B](using
@@ -172,23 +172,23 @@ final class JsonPrism[A] private[circe] (
     new JsonTraversal[B](
       path,
       new JsonFocus.Leaf[B](Array.empty[PathStep], encB, decB),
-      missMode,
+      condMode,
     )
 
   /** Hand off as a `JsonPrism[B]` with a Fields focus over `fieldNames`. Used by `.fields`. */
   private[circe] def toFieldsPrism[B: Encoder: Decoder](fieldNames: Array[String]): JsonPrism[B] =
-    new JsonPrism[B](new JsonFocus.Fields[B](path, fieldNames, Encoder[B], Decoder[B]), missMode)
+    new JsonPrism[B](new JsonFocus.Fields[B](path, fieldNames, Encoder[B], Decoder[B]), condMode)
 
 object JsonPrism:
 
   /** Construct a root-level `JsonPrism[S]` — the focus is a Leaf with empty path — with
-    * `MissMode.Strict`: a write that finds no focus is refused.
+    * `CondMode.Strict`: a write that finds no focus is refused.
     */
   def apply[S](using enc: Encoder[S], dec: Decoder[S]): JsonPrism[S] =
-    apply[S](MissMode.Strict)
+    apply[S](CondMode.Strict)
 
   /** Construct a root-level `JsonPrism[S]` with the given miss handling. */
-  def apply[S](mode: MissMode)(using enc: Encoder[S], dec: Decoder[S]): JsonPrism[S] =
+  def apply[S](mode: CondMode)(using enc: Encoder[S], dec: Decoder[S]): JsonPrism[S] =
     new JsonPrism[S](new JsonFocus.Leaf[S](Array.empty[PathStep], enc, dec), mode)
 
   /** `.field(_.x)` — drill via selector lambda. */

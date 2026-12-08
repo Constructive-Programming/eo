@@ -2,7 +2,7 @@ package dev.constructive.eo.circe
 
 import cats.Eq
 import cats.data.{Chain, Ior}
-import dev.constructive.eo.data.Written
+import dev.constructive.eo.data.Conditional
 import io.circe.parser.parse as circeParse
 import io.circe.{DecodingFailure, Json, ParsingFailure}
 
@@ -78,13 +78,13 @@ object JsonFailure:
   /** Resolve a `Json | String` input for a write: the parsed `Json`, or a `ParseFailed` rejection.
     * A `Json` input is returned as is (no allocation).
     */
-  private[circe] def parseInput(input: Json | String): Written[JsonFailure, Json] =
+  private[circe] def parseInput(input: Json | String): Conditional[JsonFailure, Json] =
     input match
       case j: Json   => j
       case s: String =>
         circeParse(s) match
           case Right(j) => j
-          case Left(pf) => Written.reject(JsonFailure.ParseFailed(pf))
+          case Left(pf) => Conditional.reject(JsonFailure.ParseFailed(pf))
 
   /** Resolve a `Json | String` input to a parsed `Json`, dropping failures. For the silent reads
     * (`getOptionUnsafe` / `getAllUnsafe`): `Json` input passes through, `String` that doesn't parse

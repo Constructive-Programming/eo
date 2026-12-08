@@ -2,7 +2,7 @@ package dev.constructive.eo.circe
 
 import scala.annotation.tailrec
 
-import dev.constructive.eo.data.{MissMode, Written}
+import dev.constructive.eo.data.{CondMode, Conditional}
 import io.circe.Json
 
 /** Shared internal helpers for the fold-based JSON walks used by [[JsonPrism]] / [[JsonTraversal]]
@@ -64,7 +64,7 @@ private[circe] object JsonWalk:
     * `Either`: it is tail-recursive, so it boxes once per CALL, not once per hop, and its callers
     * want the `Either` combinators.
     */
-  type WalkResult = JsonFailure | Written[JsonFailure, Json]
+  type WalkResult = JsonFailure | Conditional[JsonFailure, Json]
 
   extension (result: WalkResult)
 
@@ -76,13 +76,13 @@ private[circe] object JsonWalk:
       case _          => fallback
 
     /** The walk as a write result: a miss is a rejection carrying its reason under
-      * `MissMode.Strict`, and passes `json` through under `MissMode.Lenient`; a refusal or a
+      * `CondMode.Strict`, and passes `json` through under `CondMode.Lenient`; a refusal or a
       * rebuilt document is returned as is. One type test on a hit.
       */
-    def settle(json: Json, mode: MissMode): Written[JsonFailure, Json] = result match
+    def settle(json: Json, mode: CondMode): Conditional[JsonFailure, Json] = result match
       case failure: JsonFailure =>
-        if mode == MissMode.Strict then Written.reject(failure) else json
-      case written => written.asInstanceOf[Written[JsonFailure, Json]]
+        if mode == CondMode.Strict then Conditional.reject(failure) else json
+      case written => written.asInstanceOf[Conditional[JsonFailure, Json]]
 
   /** Walk `path`, apply `f` to the terminal value, and splice the result back up to the root in the
     * same recursion — the containers live on the call stack, typed, per frame. `f` RETURNS the

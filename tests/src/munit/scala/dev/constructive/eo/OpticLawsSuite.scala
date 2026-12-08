@@ -3,7 +3,7 @@ package dev.constructive.eo
 import cats.instances.list.given
 import org.scalacheck.{Arbitrary, Cogen, Gen}
 
-import data.{Affine, Direct, MissMode, Written}
+import data.{Affine, CondMode, Conditional, Direct}
 import laws.{
   FallibleTraversalLaws,
   FallibleWriteLaws,
@@ -173,8 +173,8 @@ class OpticLawsSuite extends munit.DisciplineSuite:
 
     def fallible[S: Arbitrary, A: Arbitrary: Cogen](
         name: String,
-        o: Optic[S, Written[String, S], A, Written[String, A], Affine],
-        m: MissMode,
+        o: Optic[S, Conditional[String, S], A, Conditional[String, A], Affine],
+        m: CondMode,
         unreadable: S => Boolean = (_: S) => false,
     ): Unit =
       checkAll(
@@ -187,12 +187,12 @@ class OpticLawsSuite extends munit.DisciplineSuite:
         .fallibleWrite,
       )
 
-    fallible("Optional.fallible head", head(MissMode.Strict), MissMode.Strict)
-    fallible("Optional.fallible head", head(MissMode.Lenient), MissMode.Lenient)
-    fallible("Optional.failing head", liftedHead, MissMode.Lenient)
-    fallible("Prism.failing right", liftedRight, MissMode.Lenient)
-    fallible("Iso.failing swap", liftedSwap, MissMode.Lenient)
-    for m <- MissMode.values do fallible("lens.failing andThen head", composedHead(m), m)
+    fallible("Optional.conditional head", head(CondMode.Strict), CondMode.Strict)
+    fallible("Optional.conditional head", head(CondMode.Lenient), CondMode.Lenient)
+    fallible("Optional.failing head", liftedHead, CondMode.Lenient)
+    fallible("Prism.failing right", liftedRight, CondMode.Lenient)
+    fallible("Iso.failing swap", liftedSwap, CondMode.Lenient)
+    for m <- CondMode.values do fallible("lens.failing andThen head", composedHead(m), m)
 
     checkAll(
       "FallibleTraversal — Traversal.each[List, Int].failing",
@@ -205,15 +205,15 @@ class OpticLawsSuite extends munit.DisciplineSuite:
     // Three read outcomes: lists of any quantities, a negative head being corrupt (does not read).
     locally {
       given signed: Arbitrary[List[Int]] = Arbitrary(Gen.listOf(Gen.choose(-20, 100)))
-      for m <- MissMode.values do
-        fallible("Optional.fallible checked head", checkedHead(m), m, corruptHead)
+      for m <- CondMode.values do
+        fallible("Optional.conditional checked head", checkedHead(m), m, corruptHead)
 
       given grids: Arbitrary[List[List[Int]]] =
         Arbitrary(Gen.listOf(Gen.listOf(Gen.choose(-20, 100))))
       // allOrNothing's `f` must map to values the write accepts (checked head refuses negatives):
       // the rule set builds `f` from this generator.
       given accepted: Arbitrary[Int] = Arbitrary(Gen.choose(0, 100))
-      for m <- MissMode.values do
+      for m <- CondMode.values do
         checkAll(
           s"FallibleTraversal — each.failing andThen checked head ($m)",
           new FallibleTraversalTests[List[List[Int]], Int, String]:
@@ -229,14 +229,14 @@ class OpticLawsSuite extends munit.DisciplineSuite:
       given Arbitrary[String] =
         Arbitrary(Gen.oneOf(Gen.choose(0, 70000).map(_.toString), Gen.alphaNumStr))
       fallible(
-        "Prism.fallible port",
+        "Prism.conditional port",
         port.morph[Affine],
-        MissMode.Strict,
+        CondMode.Strict,
         port.getOption(_).isEmpty,
       )
     }
 
-    for m <- MissMode.values do
+    for m <- CondMode.values do
       checkAll(
         s"WriteCompose — lens.failing andThen head ($m)",
         new WriteComposeTests[(String, List[Int]), List[Int], Int, String]:

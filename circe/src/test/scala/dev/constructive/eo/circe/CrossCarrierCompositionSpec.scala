@@ -1,6 +1,6 @@
 package dev.constructive.eo.circe
 
-import dev.constructive.eo.data.{Affine, Written}
+import dev.constructive.eo.data.{Affine, Conditional}
 import dev.constructive.eo.generics.lens
 import dev.constructive.eo.optics.{AffineFold, Lens, Optic, PickFold}
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
@@ -14,9 +14,9 @@ import org.specs2.mutable.Specification
   * scenario expressed as 3 separate "should" sub-blocks (success, miss, diagnostic). Each
   * scenario's three cases are now a single composite Result.
   *
-  * '''2026-12 fallible writes (#117).''' Circe optics write `Written[JsonFailure, _]`, so a total
-  * outer lens joins them through `.failing[JsonFailure]` (its write becomes fallible too) — the
-  * ordinary fused `Optional ∘ Optional` composition from there.
+  * '''2026-12 fallible writes (#117).''' Circe optics write `Conditional[JsonFailure, _]`, so a
+  * total outer lens joins them through `.failing[JsonFailure]` (its write becomes fallible too) —
+  * the ordinary fused `Optional ∘ Optional` composition from there.
   */
 class CrossCarrierCompositionSpec extends Specification:
 
@@ -59,7 +59,7 @@ class CrossCarrierCompositionSpec extends Specification:
 
     val direct = codecPrism[Person].field(_.name)
     val diag2 = direct.modify(_.toUpperCase)(Json.obj()) ===
-      Written.reject(JsonFailure.PathMissing(PathStep.Field("name")))
+      Conditional.reject(JsonFailure.PathMissing(PathStep.Field("name")))
     val s2 = (envelopeName.getOption(validEnv) === Some("Alice"))
       .and(envelopeName.getOption(emptyEnv) === None)
       .and(diag2)
@@ -69,9 +69,9 @@ class CrossCarrierCompositionSpec extends Specification:
     val inner3: JOptic[NameAge] = codecPrism[Person].fields(_.name, _.age)
     val envelopeNameAge: Optic[
       Envelope,
-      Written[JsonFailure, Envelope],
+      Conditional[JsonFailure, Envelope],
       NameAge,
-      Written[JsonFailure, NameAge],
+      Conditional[JsonFailure, NameAge],
       Affine,
     ] = outerGen.failing[JsonFailure].andThen(inner3)
 
@@ -117,7 +117,7 @@ class CrossCarrierCompositionSpec extends Specification:
     val brokenArr = Json.arr(Json.fromString("oops"), Order("y").asJson)
     val brokenBasket =
       Json.obj("owner" -> Json.fromString("Alice"), "items" -> brokenArr)
-    val notAnObject = Written.reject(JsonFailure.NotAnObject(PathStep.Field("name")))
+    val notAnObject = Conditional.reject(JsonFailure.NotAnObject(PathStep.Field("name")))
     val refusedOk = outer
       .failing[JsonFailure]
       .modify(trav.modify(_.toUpperCase))(env.copy(payload = brokenBasket)) === notAnObject
@@ -149,7 +149,7 @@ class CrossCarrierCompositionSpec extends Specification:
     val brokenBasket =
       Json.obj("owner" -> Json.fromString("Alice"), "items" -> brokenItems)
     val diagOk = fieldsT.modify(nt => (name = nt.name, price = nt.price))(brokenBasket) ===
-      Written.reject(JsonFailure.PathMissing(PathStep.Field("price")))
+      Conditional.reject(JsonFailure.PathMissing(PathStep.Field("price")))
 
     writeOk.and(diagOk)
   }
@@ -178,7 +178,7 @@ class CrossCarrierCompositionSpec extends Specification:
     // Type-level: the Composer summons cleanly under List's Alternative+Foldable.
     val composerOk = summon[Composer[Either, MultiFocus[List]]] != null
 
-    type W[A] = Written[JsonFailure, A]
+    type W[A] = Conditional[JsonFailure, A]
     val tagsPrism: JOptic[List[Int]] = codecPrism[Tagged].field(_.tags)
     // The MultiFocus-side identity-shape on List[Int].
     val tagsMF: Optic[List[Int], W[List[Int]], List[Int], W[List[Int]], MultiFocus[List]] =
@@ -201,7 +201,8 @@ class CrossCarrierCompositionSpec extends Specification:
 object CrossCarrierCompositionSpec:
 
   /** A circe single-focus optic as its bare `Optic` supertype. */
-  type JOptic[A] = Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], Affine]
+  type JOptic[A] =
+    Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], Affine]
 
   case class MItem(name: String, price: Double, qty: Int)
 

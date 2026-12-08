@@ -1,7 +1,7 @@
 package dev.constructive.eo.circe
 
 import cats.data.Ior
-import dev.constructive.eo.data.{Affine, MissMode, Written}
+import dev.constructive.eo.data.{Affine, CondMode, Conditional}
 import dev.constructive.eo.laws.discipline.{FallibleWriteTests, SeamTests, TargetingTests}
 import dev.constructive.eo.laws.{FallibleWriteLaws, SeamLaws, TargetingLaws}
 import dev.constructive.eo.optics.Optic
@@ -15,10 +15,11 @@ import org.specs2.mutable.Specification
 import org.typelevel.discipline.specs2.mutable.Discipline
 
 /** Unit 6: witness that [[JsonPrism]] is a lawful fallible optic (`Affine`-carried, writes
-  * `Written[JsonFailure, Json]`), plus ScalaCheck property coverage of the member write surface.
+  * `Conditional[JsonFailure, Json]`), plus ScalaCheck property coverage of the member write
+  * surface.
   *
   * The discipline `FallibleWriteTests` RuleSet runs against the generic `Optic` supertype on a
-  * full-cover fixture, in both `MissMode`s. Beyond it, the root reverseGet round-trips (still
+  * full-cover fixture, in both `CondMode`s. Beyond it, the root reverseGet round-trips (still
   * honest for the full-cover prism) and the drilled-seam laws (the sibling-preserving
   * generic-extension path the old `Either` carrier got wrong) are witnessed explicitly on a lenient
   * prism read back through [[JsonFieldsPrismLawsSpec.settled]].
@@ -35,13 +36,13 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
   // JsonPrism is `Affine`-carried (an Optional, not a Prism): a drilled focus lives inside a
   // document, so rebuilding needs the siblings, which a Prism's reverseGet can't see. Its writes
   // can be refused, so the honest discipline ruleset is `FallibleWriteTests`, run against a
-  // full-cover fixture, through the prism's own fused writes — once per `MissMode`.
+  // full-cover fixture, through the prism's own fused writes — once per `CondMode`.
   //
   // Migrating Prism→Optional drops the two reverseGet round-trip laws — but those were only ever
   // honest for a full-cover / root prism, and we RE-ADD them explicitly below (root reverseGet
   // round-trips) PLUS gain new drilled-seam Optional coverage (the drilled generic extension,
   // which the old Either carrier got wrong: siblings dropped). Net: more laws, not fewer.
-  for m <- MissMode.values do
+  for m <- CondMode.values do
     checkAll(
       s"JsonPrism — codecPrism[Pair].fields(_.a, _.b) (full cover, FallibleWrite, $m)",
       new FallibleWriteTests[Json, PairFocus, JsonFailure]:
@@ -83,7 +84,7 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
 
   checkAll(
     "JsonPrism drilled seam — codecPrism[Person].field(_.name)",
-    drilledSeam(codecPrism[Person](MissMode.Lenient).field(_.name)),
+    drilledSeam(codecPrism[Person](CondMode.Lenient).field(_.name)),
   )
 
   // The multi-field drilled analogue: `.fields(_.name, _.age)` on a Person leaves `address` as the
@@ -94,7 +95,7 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
   // across a MULTI-focus rebuild, which the single-`.field` seam above cannot.
   checkAll(
     "JsonPrism drilled .fields seam — codecPrism[Person].fields(_.name, _.age) (sibling: address)",
-    drilledSeam(codecPrism[Person](MissMode.Lenient).fields(_.name, _.age)),
+    drilledSeam(codecPrism[Person](CondMode.Lenient).fields(_.name, _.age)),
   )
 
   // ---- discipline TargetingLaws: the EXTRINSIC reference -----------
@@ -107,7 +108,7 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
     "JsonPrism targeting — codecPrism[Person].field(_.name) targets circe's own name",
     new TargetingTests[Json, String, Affine]:
       val laws: TargetingLaws[Json, String, Affine] = new TargetingLaws[Json, String, Affine]:
-        val optic = settled(codecPrism[Person](MissMode.Lenient).field(_.name))
+        val optic = settled(codecPrism[Person](CondMode.Lenient).field(_.name))
         def read(json: Json) = optic.getOption(json)
         val refGet = (json: Json) => json.as[Person].toOption.map(_.name)
         val refReplace = (json: Json, name: String) =>
@@ -131,7 +132,7 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
     (p: Person, suffix: String, newName: String, newAge: Int) =>
       val json = p.asJson
       val nameAge = codecPrism[Person].fields(_.name, _.age)
-      val seam: Optic[Json, Written[JsonFailure, Json], NameAge, Written[
+      val seam: Optic[Json, Conditional[JsonFailure, Json], NameAge, Conditional[
         JsonFailure,
         NameAge
       ], Affine] =

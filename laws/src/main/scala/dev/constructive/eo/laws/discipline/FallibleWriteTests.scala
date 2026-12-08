@@ -5,7 +5,7 @@ package discipline
 import org.scalacheck.*
 import org.scalacheck.Prop.forAll
 
-/** Discipline `RuleSet` for [[FallibleWriteLaws]] — register it for each `MissMode` the optic
+/** Discipline `RuleSet` for [[FallibleWriteLaws]] — register it for each `CondMode` the optic
   * supports, on a generator that produces hits, misses and — when the laws' `readFails` says the
   * optic has them — foci that do not read (and, for `modifyIsReadThenPlace` to bite, functions
   * whose results the optic refuses).

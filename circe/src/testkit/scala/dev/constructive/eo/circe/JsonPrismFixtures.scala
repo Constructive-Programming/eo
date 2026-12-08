@@ -1,6 +1,6 @@
 package dev.constructive.eo.circe
 
-import dev.constructive.eo.data.{MissMode, Written}
+import dev.constructive.eo.data.{CondMode, Conditional}
 import dev.constructive.eo.laws.FallibleWriteLaws
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.syntax.*
@@ -59,11 +59,11 @@ object JsonPrismFixtures:
     * the laws check the fused walks against the carrier seam's reads. A focus does not read when
     * the walk reaches it and its decode fails.
     */
-  def fallibleLaws[A](p: JsonPrism[A], m: MissMode): FallibleWriteLaws[Json, A, JsonFailure] =
+  def fallibleLaws[A](p: JsonPrism[A], m: CondMode): FallibleWriteLaws[Json, A, JsonFailure] =
     new FallibleWriteLaws[Json, A, JsonFailure]:
       val optic = p
       val mode = m
-      override def write(f: A => Written[JsonFailure, A])(s: Json) = p.modify(f)(s)
+      override def write(f: A => Conditional[JsonFailure, A])(s: Json) = p.modify(f)(s)
       override def place(a: A)(s: Json) = p.place(a)(s)
 
       override def readFails(s: Json) =
