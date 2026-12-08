@@ -686,8 +686,8 @@ embed :  F[B] => T        // many → one
 
 "assemble one `T` from a layer of parts `F[B]`" — the **algebra** of a
 recursion scheme, and the aggregation arrow ("build an order total from
-its line items"). Carrier: `Forget[F]` with `S = A = Unit`, the same
-carrier as `Fold` with the opposite side vestigial.
+its line items"). Carrier: `Forget[F]` with `S = A = Nothing`, the same
+carrier as `Fold` with no read side at all.
 
 ```scala mdoc:silent
 import dev.constructive.eo.optics.Unfold
@@ -699,16 +699,13 @@ val total = Unfold((xs: List[BigDecimal]) => xs.sum)
 total.embed(List(BigDecimal(9.99), BigDecimal(5.00)))
 ```
 
-Two constructors, because the vestigial read side is not free the way
-`Getter`'s vestigial write side is (`Unit` discards for free; producing
-an `F[Unit]` needs `pure`):
-
-- `Unfold.apply` — for `Applicative` carriers (`List`, `Option`,
-  `Vector`, …). The vestigial `to` is honestly `pure(())`.
-- `Unfold.algebra` — constraint-free, for **pattern functors**, which
-  admit `Functor` / `Traverse` but no `Applicative` (`pure` cannot pick
-  a constructor). Only the build surface is available; forcing a
-  read-side operation fails loudly.
+The read side is not merely vestigial, it is absent: producing an
+`F`-layer from nothing would need `pure`, which a **pattern functor**
+(it admits `Functor` / `Traverse` but no `Applicative` — `pure` cannot
+pick a constructor) does not have. With source `Nothing`, read-side
+operations (`.modify`, `.foldMap`, …) simply do not type-check.
+`Unfold.apply` and `Unfold.algebra` build the same thing; `algebra` is
+the recursion-scheme name.
 
 ```scala mdoc:silent
 import cats.Functor

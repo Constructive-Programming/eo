@@ -84,18 +84,13 @@ class UnfoldSpec extends Specification:
     // Route a Direct-carried builder through Composer[Direct, Forget[List]] explicitly, then
     // compose under the shared Forget[List] carrier (assocForgetMonad) — its composeFrom feeds
     // the lifted optic's from a pure-singleton, executing the branch that was `???`.
-    val render: BijectionIso[Unit, String, Unit, Int] =
-      new BijectionIso[Unit, String, Unit, Int](identity, _.toString)
-    val lifted: Optic[Unit, String, Unit, Int, Forget[List]] = render.morph[Forget[List]]
-    val composite: Optic[Unit, String, Unit, Int, Forget[List]] = lifted.andThen(sum)
+    val render: BijectionIso[Nothing, String, Nothing, Int] =
+      new BijectionIso[Nothing, String, Nothing, Int](identity, _.toString)
+    val lifted: Optic[Nothing, String, Nothing, Int, Forget[List]] = render.morph[Forget[List]]
+    val composite: Optic[Nothing, String, Nothing, Int, Forget[List]] = lifted.andThen(sum)
     composite.from(Forget(List(1, 2, 3))) === "6"
   }
 
-  "read-side operations on an Applicative Unfold degrade to the singleton layer" >> {
-    // .modify routes Unit through the vestigial to = pure(()): embed(pure(b))
-    sum.modify(_ => 5)(()) === 5
-  }
-
-  "read-side operations on a pattern-functor Unfold fail loudly" >> {
-    evalAlg.modify(_ => 1)(()) must throwAn[UnsupportedOperationException]
+  "an Unfold has no read side: read-side operations do not type-check" >> {
+    scala.compiletime.testing.typeChecks("sum.modify(_ => 5)(())") must beFalse
   }
