@@ -1,10 +1,10 @@
 package dev.constructive.eo.circe
 
-import cats.data.{Chain, Ior}
-import dev.constructive.eo.widenRight
-import io.circe.{Decoder, Encoder, Json, JsonObject}
+import cats.data.{Chain, Ior, NonEmptyChain}
+import dev.constructive.eo.data.{Affine, MissMode, Written}
+import io.circe.*
 
-import JsonWalk.{getOrElse, WalkResult}
+import JsonWalk.{getOrElse, settle, WalkResult}
 
 /** Focus on a value of type `A` somewhere inside a `Json`. Storage decomposition along two axes:
   *
@@ -13,7 +13,9 @@ import JsonWalk.{getOrElse, WalkResult}
   *   2. Single- vs multi-focus — applied once at the root ([[JsonPrism]]) or per-element after a
   *      prefix walk ([[JsonTraversal]]).
   *
-  * Each focus exposes six per-Json ops (three Ior-bearing default + three silent) plus two reads.
+  * Each focus exposes the optic seam ([[to]]), three fused writes returning
+  * `Written[JsonFailure, Json]` (a miss settles per [[dev.constructive.eo.data.MissMode]]), and two
+  * reads.
   */
 sealed abstract private[circe] class JsonFocus[A]:
 
@@ -24,45 +26,75 @@ sealed abstract private[circe] class JsonFocus[A]:
   /** Terminal path step — used by failure surfaces. `PathStep.Field("")` for root-level focuses. */
   protected def terminalStep: PathStep
 
-  /** Decode `cur` and fold success into `onHit`, or surface a `DecodeFailed`. Shared between Leaf
-    * and Fields.
-    */
-  final protected def decodeOrFail(
-      cur: Json,
-      json: Json,
-  )(onHit: A => Json): Ior[Chain[JsonFailure], Json] =
-    decoder.decodeJson(cur) match
-      case Right(a) => Ior.Right(onHit(a))
-      case Left(df) => Ior.Both(Chain.one(JsonFailure.DecodeFailed(terminalStep, df)), json)
-
-  /** Read counterpart to [[decodeOrFail]] — decode → `Ior.Right(a)` or `Ior.Left(chain)`. */
+  /** Read counterpart of the writes — decode → `Ior.Right(a)` or `Ior.Left(chain)`. */
   final protected def decodeOrLeft(cur: Json): Ior[Chain[JsonFailure], A] =
     decoder.decodeJson(cur) match
       case Right(a) => Ior.Right(a)
       case Left(df) => Ior.Left(Chain.one(JsonFailure.DecodeFailed(terminalStep, df)))
 
-  // Default Ior-bearing ops — failures surface as `Ior.Both(chain, inputJson)` (input preserved as
-  // silent fallback). `readIor` returns `Ior.Left(chain)` on failure.
-  def modifyIor(json: Json, f: A => A): Ior[Chain[JsonFailure], Json]
-  def transformIor(json: Json, f: Json => Json): Ior[Chain[JsonFailure], Json]
-  def placeIor(json: Json, a: A): Ior[Chain[JsonFailure], Json]
-  def readIor(json: Json): Ior[Chain[JsonFailure], A]
+  /** The optic seam at a walked focus `cur`: a decode failure is a miss (settled per `mode`), a
+    * success a hit carrying `writer`, which places a new focus back into `json`.
+    */
+  final protected inline def decodeHit(json: Json, cur: Json, mode: MissMode)(
+      inline writer: A => Json
+  ): Affine[JsonFocus.Seam[A], A] =
+    decoder.decodeJson(cur) match
+      case Left(df) => missWith(json, JsonFailure.DecodeFailed(terminalStep, df), mode)
+      case Right(a) => new Affine.Hit[JsonFocus.Seam[A], A](writer, a)
 
-  // *Unsafe (silent) ops — input pass-through on any failure (read returns None).
-  def modifyImpl(json: Json, f: A => A): Json
-  def transformImpl(json: Json, f: Json => Json): Json
-  def placeImpl(json: Json, a: A): Json
-  def readImpl(json: Json): Option[A]
+  /** The terminal frame of a fused write: decode `cur`, apply `f` (which may refuse), re-encode
+    * through `encode`. A decode failure or a refusal aborts the walk, so no partial rebuild is
+    * observable.
+    */
+  final protected inline def decodeWrite(cur: Json, f: A => Written[JsonFailure, A])(
+      inline encode: A => Json
+  ): WalkResult =
+    decoder.decodeJson(cur) match
+      case Right(a) => Written.rebuildWith(f(a))(b => encode(b))
+      case Left(df) => JsonFailure.DecodeFailed(terminalStep, df)
+
+  /** A miss on the optic seam: the reason as a rejection when strict, the source when lenient (no
+    * failure chain is built then).
+    */
+  final protected def missWith(json: Json, failure: JsonFailure, mode: MissMode): Affine[
+    JsonFocus.Seam[A],
+    A,
+  ] =
+    new Affine.Miss[JsonFocus.Seam[A]](
+      if mode == MissMode.Strict then Written.reject(failure) else json
+    )
 
   /** Navigate + decode the focus in ONE walk, and capture a writer that places a new focus back
     * into the SOURCE json (preserving siblings) — backs [[JsonPrism]]'s `Affine` `to`/`from` seam
     * so a generic/composed `.modify` rebuilds around the original document rather than
-    * reconstructing the focus standalone. `Left` on navigate/decode failure. Mirrors
-    * `dev.constructive.eo.avro.AvroFocus.navigateForWrite`.
+    * reconstructing the focus standalone. A navigate/decode failure is a `Miss` settled per `mode`.
+    * Mirrors `dev.constructive.eo.avro.AvroFocus.navigateForWrite`.
     */
-  def navigateForWrite(json: Json): Either[JsonFailure, (A, A => Json)]
+  def to(json: Json, mode: MissMode): Affine[JsonFocus.Seam[A], A]
+
+  /** Decode the focus, apply `f` (which may refuse), re-encode in place — one fused walk. */
+  def write(json: Json, f: JsonFocus.Rewrite[A], mode: MissMode): Written[JsonFailure, Json]
+
+  /** Rewrite the raw `Json` at the focus — no decode. */
+  def transform(json: Json, f: Json => Json, mode: MissMode): Written[JsonFailure, Json]
+
+  /** Replace the focus with the encoding of `a` — no decode of the old focus. */
+  def place(json: Json, a: A, mode: MissMode): Written[JsonFailure, Json]
+
+  def readIor(json: Json): Ior[Chain[JsonFailure], A]
+
+  /** Silent read — `None` on any failure. */
+  def readImpl(json: Json): Option[A]
 
 private[circe] object JsonFocus:
+
+  /** The `Affine` leftover of a circe focus: the miss's pass-through (`Fst`) and the
+    * sibling-preserving writer (`Snd`).
+    */
+  type Seam[A] = (Written[JsonFailure, Json], A => Json)
+
+  /** A caller's write function: the new focus, or a refusal. */
+  type Rewrite[A] = A => Written[JsonFailure, A]
 
   /** Single-leaf focus — reaches `A` via `path` and reads / writes through the user-supplied codec.
     * Powers root-level `JsonPrism[A]` and per-element steps of `JsonTraversal[A]`.
@@ -75,71 +107,35 @@ private[circe] object JsonFocus:
 
     protected def terminalStep: PathStep = JsonWalk.terminalOf(path)
 
-    def navigateForWrite(json: Json): Either[JsonFailure, (A, A => Json)] =
-      if path.length == 0 then
-        decoder.decodeJson(json) match
-          case Left(df) => Left(JsonFailure.DecodeFailed(terminalStep, df))
-          case Right(a) =>
-            // Root full-cover: the writer IS the old reverseGet (encode standalone).
-            Right((a, (b: A) => encoder(b)))
+    def to(json: Json, mode: MissMode): Affine[Seam[A], A] =
+      // Root full-cover: the writer IS the old reverseGet (encode standalone).
+      if path.length == 0 then decodeHit(json, json, mode)(b => encoder(b))
       else
         JsonWalk.readPath(json, path) match
-          case l @ Left(_) => l.widenRight
-          case Right(cur)  =>
-            decoder.decodeJson(cur) match
-              case Left(df) => Left(JsonFailure.DecodeFailed(terminalStep, df))
-              case Right(a) =>
-                // Deferred writer: re-walk on invocation (fused, allocation-free per hop)
-                // instead of capturing parents. The walk above succeeded on this same
-                // immutable json + path, so the re-walk cannot miss; the fallback is dead.
-                Right(
-                  (a, (b: A) => JsonWalk.modifyPath(json, path)(_ => encoder(b)).getOrElse(json))
-                )
+          case Left(failure) => missWith(json, failure, mode)
+          case Right(cur)    =>
+            // Deferred writer: re-walk on invocation (fused, allocation-free per hop) instead of
+            // capturing parents. The walk above succeeded on this same immutable json + path, so
+            // the re-walk cannot miss; the fallback is dead.
+            decodeHit(json, cur, mode)(b =>
+              JsonWalk.modifyPath(json, path)(_ => encoder(b)).getOrElse(json)
+            )
 
-    def modifyImpl(json: Json, f: A => A): Json =
-      // ONE fused walk: decode + re-encode happen at the terminal frame; a decode failure
-      // returns the failure from that frame so the input passes through untouched (no partial
-      // rebuild).
-      if path.length == 0 then decoder.decodeJson(json).map(a => encoder(f(a))).getOrElse(json)
-      else
-        JsonWalk
-          .modifyPath(json, path) { cur =>
-            decoder.decodeJson(cur) match
-              case Right(a) => encoder(f(a))
-              case Left(df) => JsonFailure.DecodeFailed(terminalStep, df)
-          }
-          .getOrElse(json)
+    def write(json: Json, f: Rewrite[A], mode: MissMode): Written[JsonFailure, Json] =
+      // ONE fused walk: decode + re-encode happen at the terminal frame.
+      JsonWalk
+        .modifyPath(json, path)(cur => decodeWrite(cur, f)(b => encoder(b)))
+        .settle(json, mode)
 
-    def transformImpl(json: Json, f: Json => Json): Json =
-      JsonWalk.modifyPath(json, path)(f).getOrElse(json)
+    def transform(json: Json, f: Json => Json, mode: MissMode): Written[JsonFailure, Json] =
+      JsonWalk.modifyPath(json, path)(f).settle(json, mode)
 
-    def placeImpl(json: Json, a: A): Json =
+    def place(json: Json, a: A, mode: MissMode): Written[JsonFailure, Json] =
       if path.length == 0 then encoder(a)
-      else JsonWalk.modifyPath(json, path)(_ => encoder(a)).getOrElse(json)
+      else JsonWalk.modifyPath(json, path)(_ => encoder(a)).settle(json, mode)
 
     def readImpl(json: Json): Option[A] =
       JsonWalk.readPath(json, path).toOption.flatMap(cur => decoder.decodeJson(cur).toOption)
-
-    def modifyIor(json: Json, f: A => A): Ior[Chain[JsonFailure], Json] =
-      JsonWalk.modifyPath(json, path) { cur =>
-        decoder.decodeJson(cur) match
-          case Right(a) => encoder(f(a))
-          case Left(df) => JsonFailure.DecodeFailed(terminalStep, df)
-      } match
-        case out: Json            => Ior.Right(out)
-        case failure: JsonFailure => Ior.Both(Chain.one(failure), json)
-
-    def transformIor(json: Json, f: Json => Json): Ior[Chain[JsonFailure], Json] =
-      JsonWalk.modifyPath(json, path)(f) match
-        case out: Json            => Ior.Right(out)
-        case failure: JsonFailure => Ior.Both(Chain.one(failure), json)
-
-    def placeIor(json: Json, a: A): Ior[Chain[JsonFailure], Json] =
-      if path.length == 0 then Ior.Right(encoder(a))
-      else
-        JsonWalk.modifyPath(json, path)(_ => encoder(a)) match
-          case out: Json            => Ior.Right(out)
-          case failure: JsonFailure => Ior.Both(Chain.one(failure), json)
 
     def readIor(json: Json): Ior[Chain[JsonFailure], A] =
       JsonWalk.readPath(json, path) match
@@ -148,7 +144,7 @@ private[circe] object JsonFocus:
 
   /** Multi-field focus — reaches a parent `JsonObject` via `parentPath`, then assembles a
     * NamedTuple `A` from `fieldNames`. All-or-nothing: a partial read accumulates one `PathMissing`
-    * per missing field and the modify family leaves the input unchanged.
+    * per missing field (every one in a strict rejection) and no write lands.
     */
   final class Fields[A] private[circe] (
       private[circe] val parentPath: Array[PathStep],
@@ -166,7 +162,7 @@ private[circe] object JsonFocus:
       )
 
     /** Atomic read — succeeds only when ALL fields are present; missing → `PathMissing`. */
-    private def readFields(obj: JsonObject): Either[Chain[JsonFailure], JsonObject] =
+    private def readFields(obj: JsonObject): Either[NonEmptyChain[JsonFailure], JsonObject] =
       val (chain, sub) =
         fieldNames.toVector.foldLeft((Chain.empty[JsonFailure], JsonObject.empty)) {
           case ((chain, sub), name) =>
@@ -174,7 +170,7 @@ private[circe] object JsonFocus:
               case None    => (chain :+ JsonFailure.PathMissing(PathStep.Field(name)), sub)
               case Some(v) => (chain, sub.add(name, v))
         }
-      Either.cond(chain.isEmpty, sub, chain)
+      NonEmptyChain.fromChain(chain).toLeft(sub)
 
     /** Overlay the encoder's output for `a` onto `parent`; encoders that omit a selected field
       * leave the parent's entry untouched.
@@ -193,63 +189,55 @@ private[circe] object JsonFocus:
       }
 
     /** Fused walk + parent-object splice: `compute` sees the walked parent and returns its
-      * replacement (or a [[JsonFailure]] to abort the walk); a non-object terminal fails it.
+      * replacement (or a [[JsonFailure]] / rejection to abort the walk); a non-object terminal
+      * fails it.
       */
-    private def spliceParent(
-        json: Json
-    )(compute: JsonObject => JsonObject | JsonFailure): WalkResult =
+    private def spliceParent(json: Json)(compute: JsonObject => WalkResult): WalkResult =
       JsonWalk.modifyPath(json, parentPath) { cur =>
         cur.asObject match
-          case Some(obj) =>
-            compute(obj) match
-              case sub: JsonObject      => Json.fromJsonObject(sub)
-              case failure: JsonFailure => failure
-          case None => JsonFailure.NotAnObject(terminalStep)
+          case Some(obj) => compute(obj)
+          case None      => JsonFailure.NotAnObject(terminalStep)
       }
 
-    def navigateForWrite(json: Json): Either[JsonFailure, (A, A => Json)] =
+    /** Missing selected fields: every one in a strict rejection, the first as a (lenient) miss. */
+    private def missingFields(failures: NonEmptyChain[JsonFailure], mode: MissMode): WalkResult =
+      if mode == MissMode.Strict then Written.rejectAll(failures) else failures.head
+
+    def to(json: Json, mode: MissMode): Affine[Seam[A], A] =
       readParent(json) match
-        case l @ Left(_) => l.widenRight
-        case Right(obj)  =>
+        case Left(failure) => missWith(json, failure, mode)
+        case Right(obj)    =>
           readFields(obj) match
-            case Left(chain) =>
-              Left(chain.headOption.getOrElse(JsonFailure.PathMissing(terminalStep)))
+            case Left(failures) =>
+              new Affine.Miss[Seam[A]](
+                if mode == MissMode.Strict then Written.rejectAll(failures) else json
+              )
             case Right(sub) =>
-              Json.fromJsonObject(sub).as[A](using decoder) match
-                case Left(df) => Left(JsonFailure.DecodeFailed(terminalStep, df))
-                case Right(a) =>
-                  // Writer overlays the NT fields BY NAME onto the resolved parent object,
-                  // re-walking (fused, per-hop-allocation-free) on invocation.
-                  Right(
-                    (
-                      a,
-                      (b: A) => spliceParent(json)(_ => writeFields(obj, b)).getOrElse(json),
-                    )
-                  )
+              // Writer overlays the NT fields BY NAME onto the resolved parent object, re-walking
+              // (fused, per-hop-allocation-free) on invocation.
+              decodeHit(json, Json.fromJsonObject(sub), mode)(b =>
+                spliceParent(json)(_ => Json.fromJsonObject(writeFields(obj, b))).getOrElse(json)
+              )
 
-    def modifyImpl(json: Json, f: A => A): Json =
-      // ONE fused walk: fields read + decode + overlay happen at the parent frame; any
-      // failure aborts the walk and the input passes through. NB the *Ior* modify stays
-      // separate — it must surface readFields' accumulated PathMissing Chain, which this
-      // silent surface collapses to pass-through.
-      spliceParent(json) { obj =>
-        readFields(obj) match
-          case Left(chain) => chain.headOption.getOrElse(JsonFailure.PathMissing(terminalStep))
-          case Right(sub)  =>
-            Json.fromJsonObject(sub).as[A](using decoder) match
-              case Left(df) => JsonFailure.DecodeFailed(terminalStep, df)
-              case Right(a) => writeFields(obj, f(a))
-      }.getOrElse(json)
-
-    def transformImpl(json: Json, f: Json => Json): Json =
+    def transform(json: Json, f: Json => Json, mode: MissMode): Written[JsonFailure, Json] =
       spliceParent(json) { obj =>
         f(Json.fromJsonObject(buildSubObject(obj))).asObject match
-          case Some(newSub) => overlayFields(obj, newSub)
+          case Some(newSub) => Json.fromJsonObject(overlayFields(obj, newSub))
           case None         => JsonFailure.NotAnObject(terminalStep)
-      }.getOrElse(json)
+      }.settle(json, mode)
 
-    def placeImpl(json: Json, a: A): Json =
-      spliceParent(json)(obj => writeFields(obj, a)).getOrElse(json)
+    def place(json: Json, a: A, mode: MissMode): Written[JsonFailure, Json] =
+      spliceParent(json)(obj => Json.fromJsonObject(writeFields(obj, a))).settle(json, mode)
+
+    def write(json: Json, f: Rewrite[A], mode: MissMode): Written[JsonFailure, Json] =
+      // ONE fused walk: fields read + decode + overlay happen at the parent frame; any failure
+      // aborts the walk, so no partial overlay is observable.
+      spliceParent(json) { obj =>
+        readFields(obj) match
+          case Left(failures) => missingFields(failures, mode)
+          case Right(sub)     =>
+            decodeWrite(Json.fromJsonObject(sub), f)(b => Json.fromJsonObject(writeFields(obj, b)))
+      }.settle(json, mode)
 
     def readImpl(json: Json): Option[A] =
       readParent(json).toOption.flatMap { obj =>
@@ -258,35 +246,10 @@ private[circe] object JsonFocus:
           .flatMap(sub => Json.fromJsonObject(sub).as[A](using decoder).toOption)
       }
 
-    def modifyIor(json: Json, f: A => A): Ior[Chain[JsonFailure], Json] =
-      readParent(json) match
-        case Left(failure) => Ior.Both(Chain.one(failure), json)
-        case Right(obj)    =>
-          readFields(obj) match
-            case Left(chain) => Ior.Both(chain, json)
-            case Right(sub)  =>
-              decodeOrFail(Json.fromJsonObject(sub), json)(a =>
-                spliceParent(json)(_ => writeFields(obj, f(a))).getOrElse(json)
-              )
-
-    def transformIor(json: Json, f: Json => Json): Ior[Chain[JsonFailure], Json] =
-      spliceParent(json) { obj =>
-        f(Json.fromJsonObject(buildSubObject(obj))).asObject match
-          case Some(newSub) => overlayFields(obj, newSub)
-          case None         => JsonFailure.NotAnObject(terminalStep)
-      } match
-        case out: Json            => Ior.Right(out)
-        case failure: JsonFailure => Ior.Both(Chain.one(failure), json)
-
-    def placeIor(json: Json, a: A): Ior[Chain[JsonFailure], Json] =
-      spliceParent(json)(obj => writeFields(obj, a)) match
-        case out: Json            => Ior.Right(out)
-        case failure: JsonFailure => Ior.Both(Chain.one(failure), json)
-
     def readIor(json: Json): Ior[Chain[JsonFailure], A] =
       readParent(json) match
         case Left(failure) => Ior.Left(Chain.one(failure))
         case Right(obj)    =>
           readFields(obj) match
-            case Left(chain) => Ior.Left(chain)
-            case Right(sub)  => decodeOrLeft(Json.fromJsonObject(sub))
+            case Left(failures) => Ior.Left(failures.toChain)
+            case Right(sub)     => decodeOrLeft(Json.fromJsonObject(sub))

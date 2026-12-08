@@ -5,8 +5,8 @@ package dev.constructive.eo.circe
   * The path walker dispatches on the case to decide which of circe's representations to pierce:
   * `JsonObject` for named fields, or the underlying `Vector[Json]` for array indices.
   *
-  * Public so users can read `PathStep` values off [[JsonFailure]] instances exposed by the default
-  * [[JsonPrism]] / [[JsonTraversal]] Ior-bearing surface.
+  * Public so users can read `PathStep` values off [[JsonFailure]] instances exposed by
+  * [[JsonPrism]] / [[JsonTraversal]] reads and write rejections.
   */
 enum PathStep:
 

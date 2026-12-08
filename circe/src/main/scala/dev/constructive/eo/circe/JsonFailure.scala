@@ -2,11 +2,12 @@ package dev.constructive.eo.circe
 
 import cats.Eq
 import cats.data.{Chain, Ior}
+import dev.constructive.eo.data.Written
 import io.circe.parser.parse as circeParse
 import io.circe.{DecodingFailure, Json, ParsingFailure}
 
-/** Structured failure surfaced by the default Ior-bearing surface of [[JsonPrism]] /
-  * [[JsonTraversal]].
+/** Structured failure reported by [[JsonPrism]] / [[JsonTraversal]]: in the `Ior` of a read (`get`
+  * / `getAll`) and in the [[dev.constructive.eo.data.Rejection]] of a refused write.
   *
   * Every case carries a [[PathStep]] so the walk that produced the failure can point at the
   * specific cursor position that refused. The default enum `toString` keeps the structural
@@ -74,10 +75,20 @@ object JsonFailure:
           case Right(j) => Ior.Right(j)
           case Left(pf) => Ior.Left(Chain.one(JsonFailure.ParseFailed(pf)))
 
-  /** Resolve a `Json | String` input to a parsed `Json`, dropping failures. For the `*Unsafe`
-    * escape hatches: `Json` input passes through, `String` that doesn't parse becomes `Json.Null`
-    * (there's no meaningful silent fallback for unparseable text — callers who need parse
-    * diagnostics must use the Ior-bearing default surface).
+  /** Resolve a `Json | String` input for a write: the parsed `Json`, or a `ParseFailed` rejection.
+    * A `Json` input is returned as is (no allocation).
+    */
+  private[circe] def parseInput(input: Json | String): Written[JsonFailure, Json] =
+    input match
+      case j: Json   => j
+      case s: String =>
+        circeParse(s) match
+          case Right(j) => j
+          case Left(pf) => Written.reject(JsonFailure.ParseFailed(pf))
+
+  /** Resolve a `Json | String` input to a parsed `Json`, dropping failures. For the silent reads
+    * (`getOptionUnsafe` / `getAllUnsafe`): `Json` input passes through, `String` that doesn't parse
+    * becomes `Json.Null`, which no focus reads.
     */
   private[circe] def parseInputUnsafe(input: Json | String): Json =
     input match

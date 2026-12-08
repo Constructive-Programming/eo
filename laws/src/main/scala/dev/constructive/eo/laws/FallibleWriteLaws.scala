@@ -1,12 +1,13 @@
 package dev.constructive.eo
 package laws
 
-import _root_.dev.constructive.eo.data.{MissMode, MultiFocus, PSVec, Written}
+import _root_.dev.constructive.eo.data.{Affine, MissMode, MultiFocus, PSVec, Written}
 
 import optics.{BiOptional, Optic, PLens}
 
-/** Law equations for a fallible single-focus optic — a [[optics.BiOptional]], whose writes return
-  * `Written[E, S]`: the new source or a rejection — together with the `MissMode` it declares.
+/** Law equations for a fallible single-focus optic — any `Affine`-carried optic whose writes return
+  * `Written[E, S]`: the new source or a rejection (a [[optics.BiOptional]], or a module optic such
+  * as eo-circe's `JsonPrism`) — together with the `MissMode` it declares.
   *
   *   - [[appliesOrReports]] — a write either reports a rejection or lands exactly: what it writes
   *     reads back. A write that silently keeps the old focus fails.
@@ -21,8 +22,8 @@ import optics.{BiOptional, Optic, PLens}
   * Equality is `==` on `S` and on `Written` (a `Rejection` compares its failures).
   */
 trait FallibleWriteLaws[S, A, E]:
-  /** The optic under test. */
-  def optic: BiOptional[S, A, E]
+  /** The optic under test, as its bare `Optic` supertype: the laws run the generic write seam. */
+  def optic: Optic[S, Written[E, S], A, Written[E, A], Affine]
 
   /** The miss handling the optic declares. */
   def mode: MissMode

@@ -939,6 +939,10 @@ lazy val circeIntegration = eoCross(
     // before proceeding with the Json path. Parse failures surface via JsonFailure.ParseFailed.
     libraryDependencies += circeParser.value,
     libraryDependencies += kindlingsCirce.value % Test,
+    // JsonPrism / JsonTraversal extend `Dynamic` (the `.field` sugar) through JsonOpticOps; the
+    // feature flag stands in for a `scala.language.dynamics` import in each file.
+    Compile / scalacOptions += "-language:dynamics",
+    Test / scalacOptions += "-language:implicitConversions",
   )
 
 // Cross-representation optics that bridge a native Scala source type

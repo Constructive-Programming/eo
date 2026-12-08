@@ -2,6 +2,7 @@ package dev.constructive.eo.circe
 
 import scala.annotation.tailrec
 
+import dev.constructive.eo.data.{MissMode, Written}
 import io.circe.Json
 
 /** Shared internal helpers for the fold-based JSON walks used by [[JsonPrism]] / [[JsonTraversal]]
@@ -54,33 +55,42 @@ private[circe] object JsonWalk:
                 else loop(arr(idx), i + 1)
     loop(json, 0)
 
-  /** Result of a write walk: the rebuilt document, or the failure that aborted it.
+  /** Result of a write walk: the rebuilt document, the [[JsonFailure]] that aborted it (a miss), or
+    * a [[dev.constructive.eo.data.Rejection]] the terminal callback returned (a refused write).
     *
-    * A union rather than an `Either` on purpose. Both arms are already heap objects, so wrapping
+    * A union rather than an `Either` on purpose. Every arm is already a heap object, so wrapping
     * them in `Right`/`Left` would add one box per splice frame for no extra information — and
     * [[modifyPath]]'s frames are the hot path (see the 2026-09-22 note above). [[readPath]] keeps
     * `Either`: it is tail-recursive, so it boxes once per CALL, not once per hop, and its callers
     * want the `Either` combinators.
     */
-  type WalkResult = JsonFailure | Json
+  type WalkResult = JsonFailure | Written[JsonFailure, Json]
 
   extension (result: WalkResult)
 
-    /** The rebuilt document, or `fallback` when the walk missed — the `Either.getOrElse` analogue
-      * the silent `*Unsafe` surfaces use. The `*Ior` twins pattern-match the failure out instead,
-      * so the miss is never merely dropped.
+    /** The rebuilt document, or `fallback` when the walk missed or was refused. Used only where the
+      * walk cannot fail (a deferred writer re-walking a path that just resolved).
       */
     def getOrElse(fallback: Json): Json = result match
-      case json: Json     => json
-      case _: JsonFailure => fallback
+      case json: Json => json
+      case _          => fallback
+
+    /** The walk as a write result: a miss is a rejection carrying its reason under
+      * `MissMode.Strict`, and passes `json` through under `MissMode.Lenient`; a refusal or a
+      * rebuilt document is returned as is. One type test on a hit.
+      */
+    def settle(json: Json, mode: MissMode): Written[JsonFailure, Json] = result match
+      case failure: JsonFailure =>
+        if mode == MissMode.Strict then Written.reject(failure) else json
+      case written => written.asInstanceOf[Written[JsonFailure, Json]]
 
   /** Walk `path`, apply `f` to the terminal value, and splice the result back up to the root in the
     * same recursion — the containers live on the call stack, typed, per frame. `f` RETURNS the
-    * failure channel: a [[JsonFailure]] (decode failure, terminal-shape mismatch) aborts the walk
-    * and the input Json comes back untouched through the caller's fallback branch, so a partial
-    * rebuild is never observable. The walk itself never throws and never catches — a throwable
-    * raised by `f` (a user `Encoder`/`Decoder` blowing up) propagates to the caller as-is, which is
-    * the honest signal for "this is a bug, not a miss".
+    * failure channel: a [[JsonFailure]] (decode failure, terminal-shape mismatch) or a rejection
+    * aborts the walk and comes back as is (the caller settles it), so a partial rebuild is never
+    * observable. The walk itself never throws and never catches — a throwable raised by `f` (a user
+    * `Encoder`/`Decoder` blowing up) propagates to the caller as-is, which is the honest signal for
+    * "this is a bug, not a miss".
     */
   def modifyPath(
       json: Json,
@@ -98,8 +108,8 @@ private[circe] object JsonWalk:
                   case None    => JsonFailure.PathMissing(step)
                   case Some(c) =>
                     go(c, i + 1) match
-                      case child: Json          => Json.fromJsonObject(obj.add(name, child))
-                      case failure: JsonFailure => failure
+                      case child: Json => Json.fromJsonObject(obj.add(name, child))
+                      case aborted     => aborted
           case step @ PathStep.Index(idx) =>
             cur.asArray match
               case None      => JsonFailure.NotAnArray(step)
@@ -107,8 +117,8 @@ private[circe] object JsonWalk:
                 if idx < 0 || idx >= arr.length then JsonFailure.IndexOutOfRange(step, arr.length)
                 else
                   go(arr(idx), i + 1) match
-                    case child: Json          => Json.fromValues(arr.updated(idx, child))
-                    case failure: JsonFailure => failure
+                    case child: Json => Json.fromValues(arr.updated(idx, child))
+                    case aborted     => aborted
     go(json, 0)
 
   /** The terminal step of `path`, or a sentinel `PathStep.Field("")` when `path` is empty. Used
