@@ -19,8 +19,8 @@ import optics.{BiOptional, Optic, PLens}
   *     `g`'s rejection: no hidden work or different encoding on the modify path.
   *   - [[placePlace]] — the last write wins: after a successful `place(a)` whose result still
   *     reads, `place(b)` gives what `place(b)` gives on the original source. A verdict cannot
-  *     depend on the value replaced. A codec may write what it cannot read back; `place` is then
-  *     no longer defined on that source (it is a partial put), and the law says nothing there.
+  *     depend on the value replaced. A codec may write what it cannot read back; `place` is then no
+  *     longer defined on that source (it is a partial put), and the law says nothing there.
   *   - [[canonicalAfterWrite]] — after one successful write, re-writing what reads back is a no-op.
   *   - [[readValueAccepted]] — a value the optic read can be written back, so an optic cannot
   *     refuse every write.

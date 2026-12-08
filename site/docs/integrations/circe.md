@@ -268,9 +268,11 @@ Every write — `modify` / `transform` / `place` / `transfer` on
 `failures` is a `NonEmptyChain[JsonFailure]`; it is returned for:
 
 - a **miss** under `MissMode.Strict`: the walk's reason
-  (`PathMissing`, `NotAnObject`, `NotAnArray`, `IndexOutOfRange`) or
-  a focus that does not decode (`DecodeFailed`). A `.fields` focus
-  reports every missing field.
+  (`PathMissing`, `NotAnObject`, `NotAnArray`, `IndexOutOfRange`). A
+  `.fields` focus reports every missing field.
+- a **focus that does not decode** (`DecodeFailed`), in either
+  mode: the focus is there, so it is a read failure, not a miss —
+  see [Place and create](#place-and-create).
 - a **refusal from your function**: `modify` takes
   `A => Written[JsonFailure, A]`, so a plain `A => A` works and
   `Written.reject(failure)` refuses that focus.
@@ -338,6 +340,30 @@ lenientNames.modify(_.toUpperCase)(brokenBasket).map(_.noSpacesSortKeys)
 Under `Lenient`, the element that is not an `Order` keeps its Json
 and the others are rewritten — the traversal's "no focus, no edit".
 A refusal from your function is still a refusal in either mode.
+
+### Place and create
+
+A `JsonPrism[A]` is two optics fused: a path into the document
+(`.raw`, an Optional onto the `Json` there) and the codec for `A`.
+The whole-focus writes differ in which of the two they use:
+
+| Write | Old focus | A focus that does not decode |
+|-------|-----------|------------------------------|
+| `place(a)` / `replace(a)` | decoded (`modify(_ => a)`) | refused with `DecodeFailed`, in either mode |
+| `create(a)` | not read | overwritten |
+
+`place` is a partial put: it writes where the focus reads. `create`
+encodes `a` and writes it at the path, whatever is there — it is
+`raw.replace(encode(a))`, and it pays for no decode. A missing path
+follows the mode for both.
+
+```scala mdoc
+val corruptStreet = streetP.raw.replace(Json.fromInt(1))(json).getOrElse(json)
+
+streetP.place("Broadway")(corruptStreet)
+streetP.withMissMode(MissMode.Lenient).modify(_.toUpperCase)(corruptStreet)
+streetP.create("Broadway")(corruptStreet).map(_.noSpacesSortKeys)
+```
 
 ### Reads keep their `Ior`
 
@@ -420,7 +446,8 @@ writes. Reads are unchanged.
 |--------------|-------------|
 | `modify(f): (Json \| String) => Ior[Chain[JsonFailure], Json]` | `modify(f): (Json \| String) => Written[JsonFailure, Json]` (also `transform`, `place`, `transfer`) |
 | `Ior.Right(json)` | `json` itself |
-| `Ior.Both(chain, inputJson)` on a miss | strict: `Rejection(chain)`; lenient: the input Json |
+| `Ior.Both(chain, inputJson)` on a miss | strict: `Rejection(chain)`; lenient: the input Json. A focus that does not decode is `Rejection(DecodeFailed)` in both |
+| `place(a)` on a focus that may not decode | `create(a)` (no decode; `place` is now `modify(_ => a)`) |
 | `Ior.Both(chain, partialJson)` on a traversal | strict: `Rejection(every element's failures)`, no partial Json; lenient: the rewritten Json, unfocusable elements kept |
 | `modifyUnsafe(f)` / `transformUnsafe` / `placeUnsafe` / `transferUnsafe` | `codecPrism[S](MissMode.Lenient)…modify(f)` (or `.withMissMode(MissMode.Lenient)`), then `.getOrElse(input)` |
 | `Optic[Json, Json, A, A, Affine]` | `Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], Affine]` |

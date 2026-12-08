@@ -18,8 +18,8 @@ import io.circe.{Decoder, Encoder, Json}
   * passes the input through instead.
   *
   * '''Path and codec.''' A `JsonPrism[A]` is two optics fused: a path into the document (an
-  * Optional onto the raw `Json` there — [[raw]]) and the codec for `A` (a partial read, a build).
-  * A missing path follows the mode. A focus that is there but does not decode is a read failure:
+  * Optional onto the raw `Json` there — [[raw]]) and the codec for `A` (a partial read, a build). A
+  * missing path follows the mode. A focus that is there but does not decode is a read failure:
   * `modify` / `place` / `replace` refuse it with `DecodeFailed` in both modes, so corrupt data
   * never passes through silently. `create` writes at the path without reading: it overwrites
   * whatever is there. The mode is fixed at construction (`codecPrism[S]` is `Strict`;

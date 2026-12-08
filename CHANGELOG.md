@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the last `place` wins, a written source is canonical (re-writing what reads back is a no-op),
   plus refusal, miss-mode and read/write-agreement laws. A module whose fused writes differ from
   the carrier seam overrides the laws' `write` / `place`.
+  `Prism.fallible` builds an `optics.BiPrism[S, A, E]`: a partial read and a context-free build
+  (`reverseGet`) that can refuse, the shape of a codec whose decode and encode may both fail. A
+  read has three outcomes on the unchanged `Affine` / `Either` carriers: a hit, a miss that passes
+  the source through, and a miss that is a rejection (a strict miss, or a focus that is there but
+  does not read). `FallibleWriteLaws.readFails` names the sources of the last kind and
+  `readFailureRefuses` requires every write on them to refuse in either mode, so `replace` is a
+  partial put; writing over a focus that does not read is build-then-write,
+  `path.replace(codec.reverseGet(a))`. `FallibleTraversalLaws` gains `unreadableElementsRefuse`.
 
 - **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
   with a `Basis[F, S]`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,
@@ -78,9 +86,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   return `Written[JsonFailure, Json]` — the new document itself, or a `Rejection` with every
   failure — and `modify` takes `A => Written[JsonFailure, A]` (a plain `A => A` still fits).
   Misses follow a `MissMode` fixed at construction and kept by every derived optic: `codecPrism[S]`
-  / `JsonPrism[S]` are `Strict` (a missing or undecodable focus refuses the write with the walk's
+  / `JsonPrism[S]` are `Strict` (a missing focus refuses the write with the walk's
   `JsonFailure`), `codecPrism[S](MissMode.Lenient)` / `JsonPrism[S](mode)` / `.withMissMode(mode)`
-  pass the input through. Traversal writes are all-or-nothing: one rejection with every element's
+  pass the input through. A focus that is there but does not decode refuses `modify` / `place` /
+  `replace` with `DecodeFailed` in either mode. `place(a)` is a partial put (`modify(_ => a)`: it
+  decodes the old focus); the new `create(a)` writes at the path without reading, so it also
+  overwrites a focus that does not decode. Traversal writes are all-or-nothing: one rejection with every element's
   failures, never a partially rewritten document. Reads (`get` / `getAll`, `Ior`) are unchanged.
   Migration: `Ior.Right(json)` → `json`; match on `.fold(failures => …, json => …)` or
   `.toEither` instead of `Ior.Both` / `Ior.Left`; compose a total optic in front with

@@ -50,6 +50,32 @@ type BiOptional[S, A, E] = Optional[S, Written[E, S], A, Written[E, A]]
 `f: A => A` already conforms to `A => Written[E, A]`: callers write `.modify(_.toUpperCase)`, and a
 user function may itself reject.
 
+### Read failures, builds and `create` (decided 2026-12-08)
+
+An attempt to add a `BiAffine` carrier with a third read case (`Unreadable(snd, fst)`) was built
+and reverted (5f6a1ef5..9aded6c8, reverted in 2e326cea). It put the second failure on the focus
+axis. The taxonomy's BiAffine is fallible focus × fallible *source*, and a carrier wraps `A` / `B`,
+never `T`: a failing rebuild can only live in `T`. What was decided instead:
+
+- **Three read outcomes, on `Affine` as it is.** `Hit`, `Miss(s)` (no focus, lenient) and
+  `Miss(rejection)` (no focus when strict, or a focus that is there but does not read). This is
+  `Schemes.elgotM` at one level: the coalgebra `S => M[Either[T, F[A]]]` fails, stops early with
+  the answer, or yields a layer, and `M[Either[T, H]]` has the same three values as
+  `Either[M[T], H]`. A stopped read keeps no address.
+- **A focus that does not read refuses in either mode.** `MissMode` governs absence only. This
+  fixes the lenient `modify` that passed an undecodable circe focus through.
+- **`replace` / `place` are partial puts**: they write where the focus reads, and return the read's
+  rejection elsewhere. Laws: `readFails` (the fixture names such sources) and
+  `readFailureRefuses`; `placePlace` applies when the written source still reads.
+- **The source axis has two dimensions**: context-free or contextual, total or fallible. A codec is
+  fallible focus × fallible context-free build: `Prism.fallible` / `BiPrism` (`build: A =>
+  Written[E, S]`). `Optional.fallible` is the contextual one.
+- **`create` is build-then-write**: `path.replace(codec.reverseGet(a))(s)`. The address lives in
+  the path optic's `Hit`, one optic out. A format module's prism is path ∘ codec fused, and exposes
+  it as `create(a)` (circe: the former no-decode `place`).
+- `B = Written[E, A]` stays (stock `andThen`); a plain-`B` form with a `WriteCompose` join, as the
+  schemes use (`Unfold[M[B], B, F]`), is not built.
+
 ### What is re-used, unchanged
 
 - `Affine`, `Affine.Miss` / `Hit`, and its `map`, `fold`, `traverse`, `assoc` instances.

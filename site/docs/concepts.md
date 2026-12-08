@@ -247,7 +247,9 @@ Unit-context composition normalization remains open.
 
 Some writes can be refused: an encoder rejects a value, a path is
 missing from the document, a validation fails. eo puts the failure
-in the optic's result types, not in a new carrier. A fallible
+in the optic's result types, not in a new carrier: a carrier wraps
+the focus, never the rebuilt source, so a failing rebuild can only
+live in `T`. A fallible
 optic is an ordinary `Optional` whose `T` and `B` are
 `Written[E, _]`:
 
@@ -298,6 +300,79 @@ shelfStock.modify(_ - 9)(Shelf(5))
 A traversal's `.failing[E]` is all-or-nothing: if any focus is
 refused, the write is one `Rejection` carrying every refusal, and
 no partially written source is built.
+
+A read therefore has three outcomes, all on the plain `Affine`
+carrier:
+
+| Read | Carrier value | Every write returns |
+|------|---------------|---------------------|
+| the focus | `Hit` | the rebuilt source, or the rebuild's rejection |
+| no focus, lenient | `Miss(s)` | the source, unchanged |
+| no focus (strict), or a focus that does not read | `Miss(rejection)` | that rejection |
+
+A focus that is there but does not read (corrupt data, a value the
+codec cannot decode) is a rejection in *either* mode: `MissMode`
+governs absence only, so a lenient optic never passes corrupt data
+through.
+
+### Builds that can fail
+
+A rebuild that needs no context is a *build*: a prism's
+`reverseGet`. `Prism.fallible` makes a prism whose read is partial
+and whose build can refuse — the shape of a codec whose decode and
+encode may both fail:
+
+```scala mdoc:silent
+import dev.constructive.eo.optics.Prism
+
+val port = Prism.fallible[String, Int, String](
+  s => s.toIntOption.filter(n => n >= 0 && n <= 65535).toRight(Written.reject(s"not a port: $s")),
+  n => if n >= 0 && n <= 65535 then n.toString else Written.reject(s"out of range: $n"),
+)
+```
+
+```scala mdoc
+port.getOption("8080")
+port.reverseGet(70000)
+```
+
+No round trip is assumed: a fallible optic's two directions need
+not invert each other, so the laws (`FallibleWriteLaws`) compare
+written sources only, never a value read back with the value
+written.
+
+### Replace is a partial put
+
+`replace` (and `modify`) write only where the focus reads. On a
+source whose focus does not read they return the read's rejection:
+
+```scala mdoc:silent
+case class Server(port: String)
+
+val portField = Lens[Server, String](_.port, (s, p) => s.copy(port = p)).failing[String]
+val serverPort = portField.andThen(port)
+```
+
+```scala mdoc
+serverPort.replace(81)(Server("80"))
+serverPort.replace(81)(Server("junk"))
+```
+
+To write over whatever is there, build first, then write with the
+optic that addresses the focus. A refused build is a rejected
+focus, which the outer optic returns as is:
+
+```scala mdoc
+portField.replace(port.reverseGet(81))(Server("junk"))
+portField.replace(port.reverseGet(-1))(Server("junk"))
+```
+
+This is the same split as an Elgot algebra in the recursion
+schemes (`Schemes.elgotM`): the read is a coalgebra that can stop
+early with the final answer (a miss, which may be a failure), and
+the rebuild is an algebra whose result can fail. A stopped read
+keeps no address to write to; the address belongs to the optic one
+step out.
 
 ## Why the existential encoding suits an eager language
 

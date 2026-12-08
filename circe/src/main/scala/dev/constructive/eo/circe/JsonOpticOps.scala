@@ -5,8 +5,8 @@ import dev.constructive.eo.optics.Optic
 import io.circe.Json
 
 /** Public write surface shared by the two Json optics, [[JsonPrism]] and [[JsonTraversal]]: the
-  * `Json | String`-accepting `modify` / `transform` / `place` / `transfer` / `create`, each returning
-  * `Written[JsonFailure, Json]` — the rewritten document, or a
+  * `Json | String`-accepting `modify` / `transform` / `place` / `transfer` / `create`, each
+  * returning `Written[JsonFailure, Json]` — the rewritten document, or a
   * [[dev.constructive.eo.data.Rejection]] carrying every reason the write was refused. `String`
   * input is parsed first (a parse failure is a `ParseFailed` rejection in either `MissMode`).
   *

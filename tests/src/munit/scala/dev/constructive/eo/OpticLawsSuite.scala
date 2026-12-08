@@ -32,6 +32,7 @@ import laws.discipline.{
   TraversalTests,
   WriteComposeTests,
 }
+import optics.Optic
 import FallibleFixtures.*
 import OpticFixtures.*
 

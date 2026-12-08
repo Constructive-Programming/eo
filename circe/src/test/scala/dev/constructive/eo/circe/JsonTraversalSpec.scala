@@ -123,15 +123,15 @@ class JsonTraversalSpec extends JsonSpecBase:
     // modify and place refuse it in either mode, create overwrites it.
     val corrupt = Json.obj("name" -> Json.fromInt(1))
     val withCorrupt = JsonSpecFixtures.basketRoot(Seq(Order("x").asJson, corrupt))
-    val decodeFailed = beLike[Option[List[JsonFailure]]] {
-      case Some(List(_: JsonFailure.DecodeFailed)) => ok
-    }
     val unreadableOk = MissMode.values.toSeq.map { mode =>
       val t = names.withMissMode(mode)
-      (t.modify(_.toUpperCase)(withCorrupt).toEither.left.toOption.map(_.toChain.toList) must
-        decodeFailed)
-        .and(t.place("w")(withCorrupt).toEither.left.toOption.map(_.toChain.toList) must
-          decodeFailed)
+      val refused = List(t.modify(_.toUpperCase)(withCorrupt), t.place("w")(withCorrupt)).map(
+        _.toEither.left.toOption.map(_.toChain.toList) must beLike {
+          case Some(List(_: JsonFailure.DecodeFailed)) => ok
+        }
+      )
+      refused
+        .reduce(_ and _)
         .and(
           t.create("w")(withCorrupt) ===
             JsonSpecFixtures.basketRoot(Seq(Order("w").asJson, Order("w").asJson))
