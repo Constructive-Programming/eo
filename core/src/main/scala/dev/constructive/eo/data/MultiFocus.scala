@@ -808,6 +808,26 @@ object MultiFocusK:
           if len == 0 then o.from(new Affine.Miss[o.X](y.asInstanceOf[Fst[o.X]]))
           else o.from(new Affine.Hit[o.X, B](y.asInstanceOf[Snd[o.X]], vys(pos)))
 
+  /** Fallible optional → MultiFocus[F]: [[affine2multifocus]] over [[BiAffine.unreadableAsMiss]]
+    * (an unreadable focus contributes no focus and writes back its read failure).
+    *
+    * @group Instances
+    */
+  given bi2multifocus[F[_]: Alternative: Foldable]: Composer[BiAffine, MultiFocus[F]] with
+
+    def to[S, T, A, B](o: Optic[S, T, A, B, BiAffine]): Optic[S, T, A, B, MultiFocus[F]] =
+      affine2multifocus[F].to(BiAffine.unreadableAsMiss(o))
+
+  /** Fallible optional → MultiFocus[PSVec]: [[affine2multifocusPSVec]] (and its fast path) over
+    * [[BiAffine.unreadableAsMiss]].
+    *
+    * @group Instances
+    */
+  given bi2multifocusPSVec: Composer[BiAffine, MultiFocus[PSVec]] with
+
+    def to[S, T, A, B](o: Optic[S, T, A, B, BiAffine]): Optic[S, T, A, B, MultiFocus[PSVec]] =
+      affine2multifocusPSVec.to(BiAffine.unreadableAsMiss(o))
+
   /** MultiFocus[F] → ModifyF. Uniform Modify widening for any `Functor[F]`.
     *
     * @group Instances
