@@ -3,10 +3,10 @@ package dev.constructive.eo
 import cats.instances.list.given
 import org.scalacheck.{Arbitrary, Cogen, Gen}
 
-import data.{Affine, CondMode, Conditional, Direct}
+import data.{Affine, Conditional, ConditionalMode, Direct}
 import laws.{
-  FallibleTraversalLaws,
-  FallibleWriteLaws,
+  ConditionalTraversalLaws,
+  ConditionalWriteLaws,
   GetterLaws,
   IsoLaws,
   LensLaws,
@@ -19,8 +19,8 @@ import laws.{
   WriteComposeLaws,
 }
 import laws.discipline.{
-  FallibleTraversalTests,
-  FallibleWriteTests,
+  ConditionalTraversalTests,
+  ConditionalWriteTests,
   GetterTests,
   IsoTests,
   LensTests,
@@ -33,7 +33,7 @@ import laws.discipline.{
   WriteComposeTests,
 }
 import optics.Optic
-import FallibleFixtures.*
+import ConditionalFixtures.*
 import OpticFixtures.*
 
 /** The base optic families against the discipline laws, on the hand-built optics of
@@ -174,30 +174,30 @@ class OpticLawsSuite extends munit.DisciplineSuite:
     def fallible[S: Arbitrary, A: Arbitrary: Cogen](
         name: String,
         o: Optic[S, Conditional[String, S], A, Conditional[String, A], Affine],
-        m: CondMode,
+        m: ConditionalMode,
         unreadable: S => Boolean = (_: S) => false,
     ): Unit =
       checkAll(
-        s"FallibleWrite — $name ($m)",
-        new FallibleWriteTests[S, A, String]:
-          val laws = new FallibleWriteLaws[S, A, String]:
+        s"ConditionalWrite — $name ($m)",
+        new ConditionalWriteTests[S, A, String]:
+          val laws = new ConditionalWriteLaws[S, A, String]:
             val optic = o
             val mode = m
             override def readFails(s: S) = unreadable(s)
         .fallibleWrite,
       )
 
-    fallible("Optional.conditional head", head(CondMode.Strict), CondMode.Strict)
-    fallible("Optional.conditional head", head(CondMode.Lenient), CondMode.Lenient)
-    fallible("Optional.failing head", liftedHead, CondMode.Lenient)
-    fallible("Prism.failing right", liftedRight, CondMode.Lenient)
-    fallible("Iso.failing swap", liftedSwap, CondMode.Lenient)
-    for m <- CondMode.values do fallible("lens.failing andThen head", composedHead(m), m)
+    fallible("Optional.conditional head", head(ConditionalMode.Strict), ConditionalMode.Strict)
+    fallible("Optional.conditional head", head(ConditionalMode.Lenient), ConditionalMode.Lenient)
+    fallible("Optional.conditional head", liftedHead, ConditionalMode.Lenient)
+    fallible("Prism.conditional right", liftedRight, ConditionalMode.Lenient)
+    fallible("Iso.conditional swap", liftedSwap, ConditionalMode.Lenient)
+    for m <- ConditionalMode.values do fallible("lens.conditional andThen head", composedHead(m), m)
 
     checkAll(
-      "FallibleTraversal — Traversal.each[List, Int].failing",
-      new FallibleTraversalTests[List[Int], Int, String]:
-        val laws = new FallibleTraversalLaws[List[Int], Int, String]:
+      "ConditionalTraversal — Traversal.each[List, Int].conditional",
+      new ConditionalTraversalTests[List[Int], Int, String]:
+        val laws = new ConditionalTraversalLaws[List[Int], Int, String]:
           val traversal = eachFailing
       .fallibleTraversal,
     )
@@ -205,7 +205,7 @@ class OpticLawsSuite extends munit.DisciplineSuite:
     // Three read outcomes: lists of any quantities, a negative head being corrupt (does not read).
     locally {
       given signed: Arbitrary[List[Int]] = Arbitrary(Gen.listOf(Gen.choose(-20, 100)))
-      for m <- CondMode.values do
+      for m <- ConditionalMode.values do
         fallible("Optional.conditional checked head", checkedHead(m), m, corruptHead)
 
       given grids: Arbitrary[List[List[Int]]] =
@@ -213,11 +213,11 @@ class OpticLawsSuite extends munit.DisciplineSuite:
       // allOrNothing's `f` must map to values the write accepts (checked head refuses negatives):
       // the rule set builds `f` from this generator.
       given accepted: Arbitrary[Int] = Arbitrary(Gen.choose(0, 100))
-      for m <- CondMode.values do
+      for m <- ConditionalMode.values do
         checkAll(
-          s"FallibleTraversal — each.failing andThen checked head ($m)",
-          new FallibleTraversalTests[List[List[Int]], Int, String]:
-            val laws = new FallibleTraversalLaws[List[List[Int]], Int, String]:
+          s"ConditionalTraversal — each.conditional andThen checked head ($m)",
+          new ConditionalTraversalTests[List[List[Int]], Int, String]:
+            val laws = new ConditionalTraversalLaws[List[List[Int]], Int, String]:
               val traversal = eachCheckedHead(m)
               override def elementRefusals(g: List[List[Int]]) = Some(checkedHeadRefusals(m)(g))
           .fallibleTraversal,
@@ -231,14 +231,14 @@ class OpticLawsSuite extends munit.DisciplineSuite:
       fallible(
         "Prism.conditional port",
         port.morph[Affine],
-        CondMode.Strict,
+        ConditionalMode.Strict,
         port.getOption(_).isEmpty,
       )
     }
 
-    for m <- CondMode.values do
+    for m <- ConditionalMode.values do
       checkAll(
-        s"WriteCompose — lens.failing andThen head ($m)",
+        s"WriteCompose — lens.conditional andThen head ($m)",
         new WriteComposeTests[(String, List[Int]), List[Int], Int, String]:
           val laws = new WriteComposeLaws[(String, List[Int]), List[Int], Int, String]:
             val lens = listLens

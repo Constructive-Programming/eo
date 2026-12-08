@@ -7,7 +7,7 @@ import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.{Codec, Json}
 
 import circe.{codecPrism, JsonFailure, JsonPrism}
-import data.{CondMode, Conditional}
+import data.{ConditionalMode, Conditional}
 import optics.{Lens as EoLens, Traversal as EoTraversal}
 
 /** circe `Codec.AsObject` instances and EO circe optics for the canonical [[Order]] schema, shared
@@ -36,7 +36,8 @@ object DomainCirce:
     codecPrism[Order].field(_.customer).field(_.address).field(_.street)
 
   /** [[streetPrism]] passing a document without the street through instead of refusing it. */
-  val streetPrismLenient: JsonPrism[String] = streetPrism.withCondMode(CondMode.Lenient)
+  val streetPrismLenient: JsonPrism[String] =
+    streetPrism.withConditionalMode(ConditionalMode.Lenient)
 
   /** A write function that refuses every focus — the `eoStreetRejected` row. */
   val refuseStreet: String => Conditional[JsonFailure, String] =
@@ -49,9 +50,9 @@ object DomainCirce:
   val pricesFold =
     codecPrism[Order]
       .field(_.lines)
-      .andThen(EoTraversal.each[List, LineItem].failing[JsonFailure])
+      .andThen(EoTraversal.each[List, LineItem].conditional[JsonFailure])
       .andThen(
-        EoLens[LineItem, Double](_.price, (li, p) => li.copy(price = p)).failing[JsonFailure]
+        EoLens[LineItem, Double](_.price, (li, p) => li.copy(price = p)).conditional[JsonFailure]
       )
 
   /** `lines[*].name` write traversal, pre-built into the `Json => …` rewrite so the bench loop

@@ -178,13 +178,13 @@ with a `ForgetfulFold` instance.
 
 ```scala mdoc:silent
 import dev.constructive.eo.data.Conditional
-import dev.constructive.eo.optics.{CondOptional, Optional}
+import dev.constructive.eo.optics.{ConditionalOptional, Optional}
 
 def rename[T](t: T, label: String)(using CanWrite[T, String, String]): Conditional[String, T] =
   t.write[String, String](_ => label)
 
 case class Tag(label: String)
-given CondOptional[Tag, String, String] = Optional.conditional[Tag, String, String](
+given ConditionalOptional[Tag, String, String] = Optional.conditional[Tag, String, String](
   t => Right(t.label),
   (t, l) => if l.isEmpty then Conditional.reject("empty label") else t.copy(label = l),
 )

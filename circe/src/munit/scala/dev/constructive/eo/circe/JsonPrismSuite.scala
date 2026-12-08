@@ -1,9 +1,9 @@
 package dev.constructive.eo.circe
 
 import cats.data.Ior
-import dev.constructive.eo.data.{CondMode, Conditional}
-import dev.constructive.eo.laws.FallibleTraversalLaws
-import dev.constructive.eo.laws.discipline.{FallibleTraversalTests, FallibleWriteTests}
+import dev.constructive.eo.data.{Conditional, ConditionalMode}
+import dev.constructive.eo.laws.ConditionalTraversalLaws
+import dev.constructive.eo.laws.discipline.{ConditionalTraversalTests, ConditionalWriteTests}
 import io.circe.Json
 import io.circe.syntax.*
 import org.scalacheck.Prop.forAll
@@ -11,7 +11,7 @@ import org.scalacheck.{Arbitrary, Cogen, Gen}
 
 /** Behaviour spec for [[JsonPrism]] — the cursor-backed fallible optic from `Json` to a native
   * type, with field-drilling sugar — plus the fallible-write laws on circe optics, in both
-  * [[CondMode]]s. Runs on every platform.
+  * [[ConditionalMode]]s. Runs on every platform.
   *
   * '''2026-04-25 consolidation.''' Each property below subsumes a matched pair of hand-written
   * scenarios.
@@ -27,7 +27,7 @@ class JsonPrismSuite extends munit.DisciplineSuite:
 
   private def reject(f: JsonFailure): Conditional[JsonFailure, Json] = Conditional.reject(f)
 
-  // ---- Laws: FallibleWrite on prisms (both modes), FallibleTraversal -----------------------
+  // ---- Laws: ConditionalWrite on prisms (both modes), ConditionalTraversal -----------------------
 
   locally {
     // Person documents, plus documents the `name` / `fields` prisms miss (missing key, wrong
@@ -47,16 +47,16 @@ class JsonPrismSuite extends munit.DisciplineSuite:
     )
     given Cogen[NameAge] = Cogen[(String, Int)].contramap(nt => (nt.name, nt.age))
 
-    for m <- CondMode.values do
+    for m <- ConditionalMode.values do
       checkAll(
-        s"FallibleWrite — codecPrism[Person].field(_.name) ($m)",
-        new FallibleWriteTests[Json, String, JsonFailure]:
+        s"ConditionalWrite — codecPrism[Person].field(_.name) ($m)",
+        new ConditionalWriteTests[Json, String, JsonFailure]:
           val laws = fallibleLaws(codecPrism[Person](m).field(_.name), m)
         .fallibleWrite,
       )
       checkAll(
-        s"FallibleWrite — codecPrism[Person].fields(_.name, _.age) ($m)",
-        new FallibleWriteTests[Json, NameAge, JsonFailure]:
+        s"ConditionalWrite — codecPrism[Person].fields(_.name, _.age) ($m)",
+        new ConditionalWriteTests[Json, NameAge, JsonFailure]:
           val laws = fallibleLaws(codecPrism[Person](m).fields(_.name, _.age), m)
         .fallibleWrite,
       )
@@ -64,16 +64,16 @@ class JsonPrismSuite extends munit.DisciplineSuite:
 
   locally {
     given Arbitrary[Json] = Arbitrary(boxJson)
-    for m <- CondMode.values do
+    for m <- ConditionalMode.values do
       checkAll(
-        s"FallibleWrite — lossy codec, codecPrism[Box].field(_.ten) ($m)",
-        new FallibleWriteTests[Json, Ten, JsonFailure]:
+        s"ConditionalWrite — lossy codec, codecPrism[Box].field(_.ten) ($m)",
+        new ConditionalWriteTests[Json, Ten, JsonFailure]:
           val laws = fallibleLaws(codecPrism[Box](m).field(_.ten), m)
         .fallibleWrite,
       )
       checkAll(
-        s"FallibleWrite — asymmetric codec, codecPrism[Box].field(_.pos) ($m)",
-        new FallibleWriteTests[Json, Pos, JsonFailure]:
+        s"ConditionalWrite — asymmetric codec, codecPrism[Box].field(_.pos) ($m)",
+        new ConditionalWriteTests[Json, Pos, JsonFailure]:
           val laws = fallibleLaws(codecPrism[Box](m).field(_.pos), m)
         .fallibleWrite,
       )
@@ -92,11 +92,11 @@ class JsonPrismSuite extends munit.DisciplineSuite:
         .listOf(item)
         .map(is => Basket("o", Vector.empty).asJson.mapObject(_.add("items", Json.fromValues(is))))
     )
-    for m <- CondMode.values do
+    for m <- ConditionalMode.values do
       checkAll(
-        s"FallibleTraversal — codecPrism[Basket].items.each.name ($m)",
-        new FallibleTraversalTests[Json, String, JsonFailure]:
-          val laws = new FallibleTraversalLaws[Json, String, JsonFailure]:
+        s"ConditionalTraversal — codecPrism[Basket].items.each.name ($m)",
+        new ConditionalTraversalTests[Json, String, JsonFailure]:
+          val laws = new ConditionalTraversalLaws[Json, String, JsonFailure]:
             val traversal = codecPrism[Basket](m).items.each.name
         .fallibleTraversal,
       )
@@ -115,20 +115,20 @@ class JsonPrismSuite extends munit.DisciplineSuite:
       val f = (q: Person) => q.copy(name = q.name.toUpperCase)
       val expected = f(p).asJson
       val happyOk = codecPrism[Person].modify(f)(json) == expected &&
-        codecPrism[Person](CondMode.Lenient).modify(f)(json) == expected
+        codecPrism[Person](ConditionalMode.Lenient).modify(f)(json) == expected
 
       val notAPerson = Json.fromString("not a person")
       def decodeFailed(w: Conditional[JsonFailure, Json]) =
         w.toEither.left.toOption.map(_.toChain.toList) match
           case Some(List(_: JsonFailure.DecodeFailed)) => true
           case _                                       => false
-      val refusedOk = CondMode.values.forall { m =>
+      val refusedOk = ConditionalMode.values.forall { m =>
         val prism = codecPrism[Person](m)
         decodeFailed(prism.modify(identity[Person])(notAPerson)) &&
         decodeFailed(prism.place(p)(notAPerson))
       }
       val createOk =
-        CondMode.values.forall(m => codecPrism[Person](m).create(p)(notAPerson) == json)
+        ConditionalMode.values.forall(m => codecPrism[Person](m).create(p)(notAPerson) == json)
       val getBad = codecPrism[Person].get(notAPerson).isLeft
 
       happyOk && refusedOk && createOk && getBad
@@ -144,7 +144,7 @@ class JsonPrismSuite extends munit.DisciplineSuite:
     val corrupt = Json.obj("ten" -> Json.fromInt(10), "pos" -> Json.fromString("neg"))
     val fixed: Conditional[JsonFailure, Json] =
       Json.obj("ten" -> Json.fromInt(10), "pos" -> Json.fromInt(3))
-    for m <- CondMode.values do
+    for m <- ConditionalMode.values do
       val pos = codecPrism[Box](m).field(_.pos)
       for refused <- List(pos.modify(p => Pos(p.v + 1))(corrupt), pos.place(Pos(3))(corrupt)) do
         refused.toEither.left.map(_.toChain.toList) match
@@ -155,7 +155,7 @@ class JsonPrismSuite extends munit.DisciplineSuite:
       assertEquals(pos.raw.replace(Json.fromInt(3))(corrupt), fixed)
       assertEquals(pos.getOptionUnsafe(corrupt), None)
     val missing = Json.obj("ten" -> Json.fromInt(10))
-    val lenient = codecPrism[Box](CondMode.Lenient).field(_.pos)
+    val lenient = codecPrism[Box](ConditionalMode.Lenient).field(_.pos)
     assertEquals(lenient.modify(identity)(missing), missing)
     assertEquals(lenient.create(Pos(3))(missing), missing)
     assert(codecPrism[Box].field(_.pos).create(Pos(3))(missing).isRejected)
@@ -197,7 +197,7 @@ class JsonPrismSuite extends munit.DisciplineSuite:
     val missGetOk = nameL.get(missing) == Ior.Left(cats.data.Chain.one(pm))
     val missModOk = nameL.modify(_.toUpperCase)(missing) == reject(pm)
     val lenientMissOk =
-      nameL.withCondMode(CondMode.Lenient).modify(_.toUpperCase)(missing) == missing
+      nameL.withConditionalMode(ConditionalMode.Lenient).modify(_.toUpperCase)(missing) == missing
 
     correctModify && correctTransform && getOk && unsafeGetOk && siblingsOk && refusedOk &&
     missGetOk && missModOk && lenientMissOk && nameL.getOptionUnsafe(missing) == None
@@ -221,7 +221,7 @@ class JsonPrismSuite extends munit.DisciplineSuite:
       val strictMissOk = streetL.modify(_.toUpperCase)(stump) ==
         reject(JsonFailure.PathMissing(PathStep.Field("address")))
       val lenientMissOk =
-        streetL.withCondMode(CondMode.Lenient).modify(_.toUpperCase)(stump) == stump
+        streetL.withConditionalMode(ConditionalMode.Lenient).modify(_.toUpperCase)(stump) == stump
 
       happyOk && getOk && strictMissOk && lenientMissOk
     }
@@ -242,8 +242,8 @@ class JsonPrismSuite extends munit.DisciplineSuite:
     )
     assertEquals(codecPrism[Basket].items.at(1).getOptionUnsafe(basket.asJson), Some(Order("Y")))
     // The mode chosen at the root reaches every derived optic.
-    val lenientAt = codecPrism[Basket](CondMode.Lenient).items.at(5).name
-    assertEquals(lenientAt.condMode, CondMode.Lenient)
+    val lenientAt = codecPrism[Basket](ConditionalMode.Lenient).items.at(5).name
+    assertEquals(lenientAt.conditionalMode, ConditionalMode.Lenient)
     assertEquals(lenientAt.modify(_.toUpperCase)(basket.asJson), basket.asJson)
   }
 
@@ -278,7 +278,7 @@ class JsonPrismSuite extends munit.DisciplineSuite:
       reject(JsonFailure.PathMissing(PathStep.Field("items"))),
     )
     assertEquals(
-      codecPrism[Basket](CondMode.Lenient).items.each.name.modify(_.toUpperCase)(stump),
+      codecPrism[Basket](ConditionalMode.Lenient).items.each.name.modify(_.toUpperCase)(stump),
       stump,
     )
     val rootArr = Vector(Order("a"), Order("b"))
@@ -358,7 +358,9 @@ class JsonPrismSuite extends munit.DisciplineSuite:
         Left(List(nameMissing, ageMissing))
 
     val atomicityOk = nameAgeL.modify(nt => nt)(missingAge) == reject(ageMissing) &&
-      nameAgeL.withCondMode(CondMode.Lenient).modify(nt => nt)(missingAge) == missingAge
+      nameAgeL
+        .withConditionalMode(ConditionalMode.Lenient)
+        .modify(nt => nt)(missingAge) == missingAge
 
     // ---- selector order != declaration order ----
     val ageNameL = codecPrism[Person].fields(_.age, _.name)

@@ -6,8 +6,8 @@ import io.circe.syntax.*
   *
   * '''2026-04-25 consolidation.''' 12 → 4 named blocks. One block per class (JsonPrism /
   * JsonFieldsPrism / JsonTraversal) collapses 6 / 2 / 3 sub-specs into composite tests covering
-  * happy-path, the `ParseFailed` rejection (in either `CondMode`), and the silent reads' fallbacks.
-  * The Json-input pass-through test stays separate.
+  * happy-path, the `ParseFailed` rejection (in either `ConditionalMode`), and the silent reads'
+  * fallbacks. The Json-input pass-through test stays separate.
   */
 class StringInputSpec extends JsonSpecBase:
 
@@ -38,7 +38,9 @@ class StringInputSpec extends JsonSpecBase:
     val badOk =
       parseFailed(codecPrism[Person].field(_.name).modify(_.toUpperCase)("not json at all"))
     val lenientBadOk = parseFailed(
-      codecPrism[Person](CondMode.Lenient).field(_.name).modify(_.toUpperCase)("still not json")
+      codecPrism[Person](ConditionalMode.Lenient)
+        .field(_.name)
+        .modify(_.toUpperCase)("still not json")
     )
     val unsafeNoneOk = codecPrism[Person].field(_.name).getOptionUnsafe("not json") === None
 

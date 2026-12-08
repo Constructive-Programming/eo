@@ -3,27 +3,30 @@ package dev.constructive.eo
 import cats.data.NonEmptyChain
 import cats.syntax.all.*
 
-import data.{Affine, CondMode, Conditional, Rejection}
-import optics.CondOptional
+import data.{Affine, Conditional, ConditionalMode, Rejection}
+import optics.ConditionalOptional
 
-/** Behaviour of fallible writes (#117) beyond what `FallibleWriteLaws` states: chains of two
+/** Behaviour of fallible writes (#117) beyond what `ConditionalWriteLaws` states: chains of two
   * fallible optics through the fused and the generic `andThen`, the accumulating `Applicative`,
   * all-or-nothing traversal writes, and `CanWrite` inference.
   */
-class FallibleWriteSpec extends Specification:
+class ConditionalWriteSpec extends Specification:
 
   case class Street(name: String)
   case class Address(street: Option[Street])
 
-  val street: CondOptional[Address, Street, String] = Optional.conditional[Address, Street, String](
-    a => a.street.toRight(Conditional.reject("no street")),
-    (a, s) => if s.name.isEmpty then Conditional.reject("empty name") else a.copy(street = Some(s)),
-  )
+  val street: ConditionalOptional[Address, Street, String] =
+    Optional.conditional[Address, Street, String](
+      a => a.street.toRight(Conditional.reject("no street")),
+      (a, s) =>
+        if s.name.isEmpty then Conditional.reject("empty name") else a.copy(street = Some(s)),
+    )
 
-  val name: CondOptional[Street, String, String] = Optional.conditional[Street, String, String](
-    s => Right(s.name),
-    (s, n) => if n.length > 5 then Conditional.reject(s"too long: $n") else s.copy(name = n),
-  )
+  val name: ConditionalOptional[Street, String, String] =
+    Optional.conditional[Street, String, String](
+      s => Right(s.name),
+      (s, n) => if n.length > 5 then Conditional.reject(s"too long: $n") else s.copy(name = n),
+    )
 
   val hit = Address(Some(Street("elm")))
   val miss = Address(None)
@@ -60,8 +63,8 @@ class FallibleWriteSpec extends Specification:
     new Rejection(NonEmptyChain.one(1)) === new Rejection(NonEmptyChain.one(1))
   }
 
-  "Traversal.failing is all-or-nothing" >> {
-    val each = Traversal.each[List, Int].failing[String]
+  "Traversal.conditional is all-or-nothing" >> {
+    val each = Traversal.each[List, Int].conditional[String]
     val refuseOdd = (n: Int) => if n % 2 != 0 then Conditional.reject(s"odd: $n") else n * 10
     each.modify(refuseOdd)(List(2, 4)) === List(20, 40)
     each.modify(refuseOdd)(List(1, 2, 3)).toEither === Left(NonEmptyChain("odd: 1", "odd: 3"))
@@ -69,19 +72,19 @@ class FallibleWriteSpec extends Specification:
   }
 
   "CanWrite infers E" >> {
-    val nonEmpty: CondOptional[String, String, String] =
+    val nonEmpty: ConditionalOptional[String, String, String] =
       Optional.conditional[String, String, String](
         s => Right(s),
         (_, n) => if n.isEmpty then Conditional.reject("empty") else n,
       )
-    given CondOptional[String, String, String] = nonEmpty
+    given ConditionalOptional[String, String, String] = nonEmpty
     "abc".write[String, String](_ => "").isRejected === true
     "abc".write[String, String](_.reverse) === ("cba": Conditional[String, String])
   }
 
   // ---- Fallible build, and the three read outcomes through a chain -----------------------------
 
-  import FallibleFixtures.{checkedHead, port}
+  import ConditionalFixtures.{checkedHead, port}
 
   def no[T](e: String): Conditional[String, T] = Conditional.reject(e)
 
@@ -97,7 +100,7 @@ class FallibleWriteSpec extends Specification:
 
   "create: build with the prism, write with the optic that addresses the focus" >> {
     case class Server(port: String)
-    val field = Lens[Server, String](_.port, (s, p) => s.copy(port = p)).failing[String]
+    val field = Lens[Server, String](_.port, (s, p) => s.copy(port = p)).conditional[String]
     val typed = field.andThen(port)
     val corrupt = Server("junk")
     // The partial put refuses what it cannot read; the build-then-write overwrites it.
@@ -118,7 +121,7 @@ class FallibleWriteSpec extends Specification:
       },
       (g, r) => r :: g.tail,
     )
-    val inner = checkedHead(CondMode.Strict)
+    val inner = checkedHead(ConditionalMode.Strict)
     val fused = firstRow.andThen(inner)
     val generic = (firstRow: Bi[Grid, List[Int]]).andThen(inner: Bi[List[Int], Int])
     // (source, modify(_ + 1), replace(5))

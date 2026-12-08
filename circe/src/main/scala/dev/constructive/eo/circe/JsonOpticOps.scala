@@ -1,6 +1,6 @@
 package dev.constructive.eo.circe
 
-import dev.constructive.eo.data.{CondMode, Conditional}
+import dev.constructive.eo.data.{Conditional, ConditionalMode}
 import dev.constructive.eo.optics.Optic
 import io.circe.Json
 
@@ -8,7 +8,8 @@ import io.circe.Json
   * `Json | String`-accepting `modify` / `transform` / `place` / `transfer` / `create`, each
   * returning `Conditional[JsonFailure, Json]` — the rewritten document, or a
   * [[dev.constructive.eo.data.Rejection]] carrying every reason the write was refused. `String`
-  * input is parsed first (a parse failure is a `ParseFailed` rejection in either `CondMode`).
+  * input is parsed first (a parse failure is a `ParseFailed` rejection in either
+  * `ConditionalMode`).
   *
   * Concrete classes supply three per-Json hooks; the trait threads the parse step uniformly.
   */
@@ -17,7 +18,7 @@ private[circe] trait JsonOpticOps[A, F[_, _]]
       Dynamic:
 
   /** What a write that finds no focus returns: a rejection (`Strict`) or the input (`Lenient`). */
-  def condMode: CondMode
+  def conditionalMode: ConditionalMode
 
   // ---- Abstract members supplied by each optic ----------------------
 
@@ -30,7 +31,7 @@ private[circe] trait JsonOpticOps[A, F[_, _]]
 
   /** Decode each focus, apply `f`, re-encode in place. `f` may refuse by returning a rejection; a
     * plain `A => A` conforms. A refused or missing focus refuses the whole write (a miss only under
-    * `CondMode.Strict`; `Lenient` passes it through).
+    * `ConditionalMode.Strict`; `Lenient` passes it through).
     */
   def modify(
       f: A => Conditional[JsonFailure, A]
@@ -56,7 +57,7 @@ private[circe] trait JsonOpticOps[A, F[_, _]]
 
   /** Write the encoding of `a` at each focus's address, whatever is there: the old focus is never
     * decoded, so this also overwrites one that does not decode (and pays for no decode). The path
-    * must still be there — a missing one follows the [[condMode]]. Equal to
+    * must still be there — a missing one follows the [[conditionalMode]]. Equal to
     * `raw.replace(encode(a))`: build with the codec, write with the path.
     */
   def create(a: A): (Json | String) => Conditional[JsonFailure, Json] =

@@ -27,9 +27,9 @@ final class Rejection[+E](val failures: NonEmptyChain[E]):
   * conforms to `A => Conditional[E, A]`. Only a refusal allocates (the `Rejection` and its chain).
   *
   * A fallible optic carries `Conditional` in its result types — `Optional[S, Conditional[E, S], A,
-  * Conditional[E, A]]` (alias [[optics.CondOptional]]) — and keeps the ordinary [[Affine]] carrier:
-  * a strict miss is an `Affine.Miss` whose pass-through value is a `Rejection`, a refused write is
-  * a `rebuild` that returns one.
+  * Conditional[E, A]]` (alias [[optics.ConditionalOptional]]) — and keeps the ordinary [[Affine]]
+  * carrier: a strict miss is an `Affine.Miss` whose pass-through value is a `Rejection`, a refused
+  * write is a `rebuild` that returns one.
   *
   * '''Precondition.''' A `Rejection` is never a legitimate value of `T`: success and failure are
   * told apart by one type test.
@@ -58,7 +58,7 @@ object Conditional:
   ): Conditional[E, T] =
     b match
       case r: Rejection[E @unchecked] => r
-      case _                          => ok(b.asInstanceOf[B])
+      case v: B @unchecked            => ok(v)
 
   extension [E, T](w: Conditional[E, T])
 
@@ -66,7 +66,7 @@ object Conditional:
     inline def fold[C](inline onRejected: NonEmptyChain[E] => C, inline onOk: T => C): C =
       w match
         case r: Rejection[E @unchecked] => onRejected(r.failures)
-        case _                          => onOk(w.asInstanceOf[T])
+        case v: T @unchecked            => onOk(v)
 
     def isRejected: Boolean = w.isInstanceOf[Rejection[?]]
 
@@ -96,19 +96,20 @@ object Conditional:
       (fa, fb) match
         case (ra: Rejection[E @unchecked], rb: Rejection[E @unchecked]) =>
           new Rejection(ra.failures ++ rb.failures)
-        case (ra: Rejection[E @unchecked], _) => ra
-        case (_, rb: Rejection[E @unchecked]) => rb
-        case _                                => f(fa.asInstanceOf[A], fb.asInstanceOf[B])
+        case (ra: Rejection[E @unchecked], _)   => ra
+        case (_, rb: Rejection[E @unchecked])   => rb
+        case (a: A @unchecked, b: B @unchecked) => f(a, b)
 
     override def map[A, B](fa: Conditional[E, A])(f: A => B): Conditional[E, B] = fa.map(f)
 
-/** What a fallible optic ([[optics.CondOptional]]) does when its focus is absent from the source.
+/** What a fallible optic ([[optics.ConditionalOptional]]) does when its focus is absent from the
+  * source.
   *
   * Both modes keep the ordinary `Affine.Miss` arm and differ only in the value it passes through:
   * the source itself, or a [[Rejection]] saying why the focus was not found. A hit costs the same
   * in either mode.
   */
-enum CondMode:
+enum ConditionalMode:
 
   /** A miss is a rejection carrying the reason: a write that finds no focus is refused, so
     * `.modify` on a missing path reports it instead of returning the input.

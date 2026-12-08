@@ -7,7 +7,7 @@ Status: proposed, revised 2026-12-08. Maintainer decisions:
 2. Multi-focus writes are **all-or-nothing**: every refusal is collected, no partially written document.
 3. The `*Ior` write tier and circe's `*Unsafe` writes are **removed in 2.0**.
 4. circe, avro and jsoniter all support **strict and lenient miss handling**, chosen at construction
-   through a `CondMode` enum that defaults to `Strict`.
+   through a `ConditionalMode` enum that defaults to `Strict`.
 
 Inputs: issue #117, `docs/brainstorms/2026-06-10-failure-typed-build-biaffine.md`,
 `docs/research/2026-09-22-exception-audit.md`.
@@ -41,7 +41,7 @@ object Conditional:
   given applicative[E]: Applicative[Conditional[E, *]]                // accumulating (Validated-style), no Monad
 
 // core/.../optics/Optional.scala — a type alias, no new class
-type CondOptional[S, A, E] = Optional[S, Conditional[E, S], A, Conditional[E, A]]
+type ConditionalOptional[S, A, E] = Optional[S, Conditional[E, S], A, Conditional[E, A]]
 ```
 
 `B = Conditional[E, A]` is what makes chains work with the existing machinery: an inner fallible optic's
@@ -62,13 +62,13 @@ never `T`: a failing rebuild can only live in `T`. What was decided instead:
   `Schemes.elgotM` at one level: the coalgebra `S => M[Either[T, F[A]]]` fails, stops early with
   the answer, or yields a layer, and `M[Either[T, H]]` has the same three values as
   `Either[M[T], H]`. A stopped read keeps no address.
-- **A focus that does not read refuses in either mode.** `CondMode` governs absence only. This
+- **A focus that does not read refuses in either mode.** `ConditionalMode` governs absence only. This
   fixes the lenient `modify` that passed an undecodable circe focus through.
 - **`replace` / `place` are partial puts**: they write where the focus reads, and return the read's
   rejection elsewhere. Laws: `readFails` (the fixture names such sources) and
   `readFailureRefuses`; `placePlace` applies when the written source still reads.
 - **The source axis has two dimensions**: context-free or contextual, total or fallible. A codec is
-  fallible focus × fallible context-free build: `Prism.conditional` / `CondPrism` (`build: A =>
+  fallible focus × fallible context-free build: `Prism.conditional` / `ConditionalPrism` (`build: A =>
   Conditional[E, S]`). `Optional.conditional` is the contextual one.
 - **`create` is build-then-write**: `path.replace(codec.reverseGet(a))(s)`. The address lives in
   the path optic's `Hit`, one optic out. A format module's prism is path ∘ codec fused, and exposes
@@ -97,40 +97,40 @@ never `T`: a failing rebuild can only live in `T`. What was decided instead:
    as `Conditional.rebuildWith(m, b)(ok: (M, A) => Conditional[E, T])` (an `inline` type test), used by every
    module optic and by the constructor below.
 3. **Constructor** `Optional.conditional[S, A, E](getOrModify: S => Either[Conditional[E, S], A],
-   write: (S, A) => Conditional[E, S]): CondOptional[S, A, E]` — a `FromFunctions` instance whose write is
+   write: (S, A) => Conditional[E, S]): ConditionalOptional[S, A, E]` — a `FromFunctions` instance whose write is
    wrapped by `rebuildWith`.
 4. **Total → fallible lift** (`WriteCompose`), needed only because `B` differs (`A` vs `Conditional[E, A]`):
-   `.failing[E]` extensions on `GetReplaceLens`, `SimpleLens`, `MendTearPrism`, `BijectionIso`,
+   `.conditional[E]` extensions on `GetReplaceLens`, `SimpleLens`, `MendTearPrism`, `BijectionIso`,
    `Optional` and the traversal classes. Each re-uses the class's own read and wraps its write with
    `rebuildWith` — e.g. a lens becomes `Optional.fused(getOrModify = s => Right(get(s)), …,
    rebuild = (s, b) => b.fold(Rejection(_), a => replace(a)(s)))`. Then
-   `lens.failing[E].andThen(jsonPrism)` is an existing fused `Optional ∘ Optional` path.
-   For convenience, `andThen(inner: CondOptional[A, C, E])` overloads on those classes call
-   `.failing` implicitly (concrete members, so they can also be added in 2.x).
+   `lens.conditional[E].andThen(jsonPrism)` is an existing fused `Optional ∘ Optional` path.
+   For convenience, `andThen(inner: ConditionalOptional[A, C, E])` overloads on those classes call
+   `.conditional` implicitly (concrete members, so they can also be added in 2.x).
 5. `CanWrite[S, E, A] = CanModifyP[S, Conditional[E, S], A, Conditional[E, A]]` alias +
    `s.write[A, E](f)` extension.
-6. `CondMode` (below).
+6. `ConditionalMode` (below).
 
 Multi-focus all-or-nothing: the traversal's rebuild runs every focus's `B`, collects each
 `Rejection` with `Conditional.applicative`, and returns either the rebuilt `S` or the combined
 `Rejection` — never a partial `S`.
 
-Brainstorm forks: Q1 `from` unchanged; Q2 accumulate, all-or-nothing; Q3 `.failing` embeds every
+Brainstorm forks: Q1 `from` unchanged; Q2 accumulate, all-or-nothing; Q3 `.conditional` embeds every
 total and partial family; Q4 a fallible optic is any optic whose `T`/`B` are `Conditional` — the
 "fallible source" row of the lattice is filled without a new carrier; Q5 see §3.
 
-### `CondMode` — `core/.../data/CondMode.scala`
+### `ConditionalMode` — `core/.../data/ConditionalMode.scala`
 
-- `enum CondMode { case Strict, Lenient }` in core; the laws mention it.
+- `enum ConditionalMode { case Strict, Lenient }` in core; the laws mention it.
 - Picks what a module optic's `to` puts in `Miss`: `Lenient` → `Miss(s)`; `Strict` →
   `Miss(Rejection(reason))`. Same arm, same allocation count as today on the lenient path.
-- Stored as a `final val condMode` on every module optic, copied by derived optics (`.field`, `.at`,
+- Stored as a `final val conditionalMode` on every module optic, copied by derived optics (`.field`, `.at`,
   `.each`, `.fields`, `.raw`, `.inPlace`, `.record`, `.json` / `.avro`). Zero cost on a hit.
-- Root constructors take a trailing `mode: CondMode = CondMode.Strict`: `JsonPrism.path` /
+- Root constructors take a trailing `mode: ConditionalMode = ConditionalMode.Strict`: `JsonPrism.path` /
   `fromPath`, `JsoniterPrism` / `JsoniterTraversal` `.path` / `.fromPath` (through
   `JsoniterPathConstructors.build` and the `path` macro, as an ordinary argument). Parameterless
   constructors (`codecPrism[S]` in circe and avro, `JsonPrism[S]`, `JsoniterPrism[S]`) get an
-  overload taking `mode`. Every optic gets `.withCondMode(m)`.
+  overload taking `mode`. Every optic gets `.withConditionalMode(m)`.
 - circe: `JsonWalk` already reports a reason. avro: `AvroWalk.walkPathArr` already returns
   `Left(failure)`.
 - jsoniter, so Strict can tell absent from malformed: `JsonPathScanner.find` / `findAll` take
@@ -149,23 +149,23 @@ failure (replaces a caught stack trace). Write path: one extra type test on `b`.
 Rows: `OrderCirceBench` (`eoStreet` stays at its 2026-12-04 B/op; add `…StrictMiss`, `…LenientMiss`,
 `…Rejected`); `OrderJsoniterBench` / `JsoniterBench` (hit replace, traversal modify, Lenient miss
 stays 0 B, Strict miss, rejected); `OrderAvroBench` / `AvroEncodeRouteBench` (hit, Strict miss,
-rejected); `CompositionBench` (`lens.failing.andThen(jsonPrism)` vs hand-written: 0 B over the plain
+rejected); `CompositionBench` (`lens.conditional.andThen(jsonPrism)` vs hand-written: 0 B over the plain
 prism); `OptionalBench` guard row (total `Lens ∘ Optional` unchanged).
 
 ## 3. Laws
 
 No carrier laws needed (the carrier is `Affine`, already covered). New:
 
-- `FallibleWriteLaws[S, A, E]` over any Affine-carried fallible optic and a mode. No round trip is
+- `ConditionalWriteLaws[S, A, E]` over any Affine-carried fallible optic and a mode. No round trip is
   assumed (BiAffine: `decode(encode(a)) == a` may be false), so no law compares a value read back
   with the value written: `modifyIsReadThenPlace`, `placePlace` (last write wins),
   `canonicalAfterWrite`, `readValueAccepted`, `refusalPropagates`
   (`modify(_ => reject(e))(s)` on a hit is that rejection), `strictMissReports`,
   `lenientMissPassesThrough`, `getOrFailConsistent`. Overridable `write` / `place` let a module
   run the laws through its own fused writes.
-- `FallibleTraversalLaws`: success `t` ⇒ no refusal and `t` canonical (`modify(identity)(t) == t`);
+- `ConditionalTraversalLaws`: success `t` ⇒ no refusal and `t` canonical (`modify(identity)(t) == t`);
   any refused focus ⇒ rejection containing every refusal.
-- `WriteComposeLaws`: `(o.failing ∘ bi).replace(c)(s) == bi.replace(c)(o.get(s)).map(o.replace(_)(s))`.
+- `WriteComposeLaws`: `(o.conditional ∘ bi).replace(c)(s) == bi.replace(c)(o.get(s)).map(o.replace(_)(s))`.
 - Discipline wrappers in `laws/.../discipline/`.
 - Negative fixtures (`tests/src/testkit`, asserted in `UnlawfulFixturesSpec`): N1 silent pass-through
   on a refused encode; N2 partial multi-focus write; N3 rejects every write; N4 "Strict" optic
@@ -193,19 +193,19 @@ No carrier laws needed (the carrier is `Affine`, already covered). New:
 | `ConfluentWire.scala:64` | `SchemaById = Int => Either[Throwable, Schema]` + `SchemaById.catching` |
 
 Behaviour change: Strict default, so a generic `.modify` that finds no focus now returns a rejection
-instead of the input. `withCondMode(Lenient)` restores it. Pinned specs flip
+instead of the input. `withConditionalMode(Lenient)` restores it. Pinned specs flip
 (`AvroWriteCorrectnessSpec:111`, `JsoniterTraversalWriteSpec:77`); `OptionalTests` registrations on
-module optics move to `FallibleWriteTests` in the same PR.
+module optics move to `ConditionalWriteTests` in the same PR.
 
 ## 5. Phases (one PR each)
 
 1. **P0 spike**: `Conditional`'s `>: T` bound in `Optional[S, Conditional[E, S], A, Conditional[E, A]]`; `f: A => A`
    accepted by `.modify`; `CanWrite` infers `E`; fused `Optional ∘ Optional` and `ReadCompose` fire
    unchanged; one circe street-write end to end. Fallback: transparent alias (same bytecode).
-2. **P1 core + laws**: `Conditional`, `CondOptional` alias, `rebuildWith`, `Optional.conditional`, `.failing`,
-   `CanWrite`, `CondMode`, `Unfold` fix, laws, N1–N6.
+2. **P1 core + laws**: `Conditional`, `ConditionalOptional` alias, `rebuildWith`, `Optional.conditional`, `.conditional`,
+   `CanWrite`, `ConditionalMode`, `Unfold` fix, laws, N1–N6.
 3. **P2 circe**. 4. **P3 jsoniter** (scanner detail codes, `JsoniterFailure`, mode threading).
-5. **P4 avro**. 6. **P5** `andThen(CondOptional)` convenience overloads + `CompositionMatrixSpec` row.
+5. **P4 avro**. 6. **P5** `andThen(ConditionalOptional)` convenience overloads + `CompositionMatrixSpec` row.
 7. **P6** `SchemaById`. 8. **P7** docs and site (§7).
 
 Each phase updates the docs for what it changes, so every PR leaves `docs/mdoc` (0 errors) and
@@ -213,8 +213,8 @@ Each phase updates the docs for what it changes, so every PR leaves `docs/mdoc` 
 
 ## 7. Docs and site
 
-Scaladoc (in the phase that adds or changes the API): `Conditional`, `Rejection`, `CondOptional`,
-`Optional.conditional`, `.failing`, `CanWrite`, `CondMode`, each module optic's "Laws & preconditions"
+Scaladoc (in the phase that adds or changes the API): `Conditional`, `Rejection`, `ConditionalOptional`,
+`Optional.conditional`, `.conditional`, `CanWrite`, `ConditionalMode`, each module optic's "Laws & preconditions"
 (strict / lenient, a `Rejection` is never a focus), and the changed `AvroCodec.encode` /
 `SchemaById` / `Unfold` signatures. No scaladoc link to a private member.
 
@@ -223,12 +223,12 @@ Site pages:
 | Page | Change |
 |---|---|
 | `site/docs/concepts.md` | new section "Writes that can fail": `Conditional`, strict vs lenient misses, why the carrier is still `Affine` |
-| `site/docs/optics.md` | fallible row of the taxonomy (`CondOptional`, fallible traversal), regenerate the SVG (`site/tools/gen-taxonomy-svg.py`); drop any `*Ior` write mentions |
+| `site/docs/optics.md` | fallible row of the taxonomy (`ConditionalOptional`, fallible traversal), regenerate the SVG (`site/tools/gen-taxonomy-svg.py`); drop any `*Ior` write mentions |
 | `site/docs/capabilities.md` | `CanWrite` and `s.write(f)` |
 | `site/docs/extensibility.md` | writing a fallible optic: `Optional.conditional`, `rebuildWith`, the "a rejection is never a focus" rule |
-| `site/docs/integrations/circe.md` | `CondMode` section; `Conditional` results replace the `*Ior` / `*Unsafe` write tiers; read-side `Ior` unchanged |
-| `site/docs/integrations/jsoniter.md` | `CondMode` section (absent / wrong shape / malformed), `JsoniterFailure`, all-or-nothing traversal writes |
-| `site/docs/integrations/avro.md` | `CondMode`, `EncodeRefused`, `AvroCodec.encode` SPI change, vulcan bridge, `SchemaById` |
+| `site/docs/integrations/circe.md` | `ConditionalMode` section; `Conditional` results replace the `*Ior` / `*Unsafe` write tiers; read-side `Ior` unchanged |
+| `site/docs/integrations/jsoniter.md` | `ConditionalMode` section (absent / wrong shape / malformed), `JsoniterFailure`, all-or-nothing traversal writes |
+| `site/docs/integrations/avro.md` | `ConditionalMode`, `EncodeRefused`, `AvroCodec.encode` SPI change, vulcan bridge, `SchemaById` |
 | `site/docs/cookbook/navigating-structures.md`, `cookbook/decoupling.md`, `cookbook/README.md` | replace `*Ior` / `*Unsafe` write examples |
 | `site/docs/migration-from-monocle.md` | fallible writes have no Monocle equivalent: one short note |
 | `site/docs/benchmarks.md` | strict-miss / lenient-miss / rejected rows from §2 |
@@ -238,18 +238,18 @@ Site pages:
 Repo docs: close classes C, F and G in `docs/research/2026-09-22-exception-audit.md`; mark
 `docs/brainstorms/2026-06-10-failure-typed-build-biaffine.md` decided (link this plan); CLAUDE.md
 (core / circe / avro / jsoniter rows, "No exceptions as control flow" paragraph); CHANGELOG
-`[2.0.0]` — Added (`Conditional`, `CondOptional`, `CondMode`, `CanWrite`, `.failing`, laws), Changed
+`[2.0.0]` — Added (`Conditional`, `ConditionalOptional`, `ConditionalMode`, `CanWrite`, `.conditional`, laws), Changed
 BREAKING (module optics' `T` / `B`, Strict default, all-or-nothing traversal writes,
 `AvroCodec.encode`, `SchemaById`, `Unfold`), Removed (`*Ior` write tier, circe `*Unsafe`), each with
 its migration line; close #117.
 
 ## 6. Freeze list, cuts, risks
 
-Fixed in 2.0.0: `Conditional` / `Rejection` erasure and names; the `CondOptional` alias; module optics'
-`T` / `B`; `CondMode` location and constructor parameters; `AvroCodec.encode`, `SchemaById`,
-`Unfold`'s source type; removal of the `*Ior` write tier and circe `*Unsafe`; `CanWrite`; `.failing`.
+Fixed in 2.0.0: `Conditional` / `Rejection` erasure and names; the `ConditionalOptional` alias; module optics'
+`T` / `B`; `ConditionalMode` location and constructor parameters; `AvroCodec.encode`, `SchemaById`,
+`Unfold`'s source type; removal of the `*Ior` write tier and circe `*Unsafe`; `CanWrite`; `.conditional`.
 
-Additive in 2.x: `andThen(CondOptional)` convenience overloads (P5); joining error types (`E1 | E2`);
+Additive in 2.x: `andThen(ConditionalOptional)` convenience overloads (P5); joining error types (`E1 | E2`);
 `Modify` ∘ fallible; jsoniter `findAll` skipped-element reasons.
 
 Smallest useful slice: P0–P4.

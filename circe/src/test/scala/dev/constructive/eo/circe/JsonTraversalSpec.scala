@@ -19,8 +19,8 @@ class JsonTraversalSpec extends JsonSpecBase:
   private val names = codecPrism[Basket].items.each.name
 
   /** Build a basket whose items array holds `elems`, then run the per-element name traversal. */
-  private def runItemsModify(mode: CondMode, elems: Json*): Conditional[JsonFailure, Json] =
-    names.withCondMode(mode).modify(_.toUpperCase)(JsonSpecFixtures.basketRoot(elems))
+  private def runItemsModify(mode: ConditionalMode, elems: Json*): Conditional[JsonFailure, Json] =
+    names.withConditionalMode(mode).modify(_.toUpperCase)(JsonSpecFixtures.basketRoot(elems))
 
   /** The traversal seen as a plain `Optic`: `modify` then runs the carrier seam (`to` / `from`),
     * not the fused member.
@@ -69,7 +69,7 @@ class JsonTraversalSpec extends JsonSpecBase:
       Conditional.reject(JsonFailure.PathMissing(PathStep.Field("items")))
     val mOk = names.modify(_.toUpperCase)(stump) === missing
     val gaOk = names.getAll(stump).isLeft === true
-    val lenient = names.withCondMode(CondMode.Lenient)
+    val lenient = names.withConditionalMode(ConditionalMode.Lenient)
     val lenientOk = lenient.modify(_.toUpperCase)(stump) === stump
     // the carrier seam misses the prefix the same way in both modes
     val seamOk = (seam(names).modify(_.toUpperCase)(stump) === missing)
@@ -95,9 +95,9 @@ class JsonTraversalSpec extends JsonSpecBase:
   "JsonTraversal per-element failures: all-or-nothing strict, skip lenient, refusals collected" >> {
     val malformed = Json.fromString("oops")
     val elems = Seq(Order("x").asJson, malformed, Order("z").asJson)
-    val strictOk = runItemsModify(CondMode.Strict, elems*) ===
+    val strictOk = runItemsModify(ConditionalMode.Strict, elems*) ===
       Conditional.reject(JsonFailure.NotAnObject(PathStep.Field("name")))
-    val lenientOk = runItemsModify(CondMode.Lenient, elems*) ===
+    val lenientOk = runItemsModify(ConditionalMode.Lenient, elems*) ===
       JsonSpecFixtures.basketRoot(Vector(Order("X").asJson, malformed, Order("Z").asJson))
 
     val root = JsonSpecFixtures.basketRoot(elems)
@@ -108,7 +108,7 @@ class JsonTraversalSpec extends JsonSpecBase:
       case other => ko(s"expected Ior.Both, got $other")
 
     val multi = runItemsModify(
-      CondMode.Strict,
+      ConditionalMode.Strict,
       Json.fromString("oops"), // not an object
       Json.obj(), // object missing "name"
       Order("z").asJson, // succeeds
@@ -124,8 +124,13 @@ class JsonTraversalSpec extends JsonSpecBase:
     val refusing: String => Conditional[JsonFailure, String] =
       s => if s == "x" || s == "z" then Conditional.reject(veto) else s.toUpperCase
     val basket = Basket("Alice", Vector(Order("x"), Order("y"), Order("z"))).asJson
-    val refusedOk = Seq(CondMode.Strict, CondMode.Lenient).map { mode =>
-      names.withCondMode(mode).modify(refusing)(basket).toEither.left.map(_.toChain.toList) ===
+    val refusedOk = Seq(ConditionalMode.Strict, ConditionalMode.Lenient).map { mode =>
+      names
+        .withConditionalMode(mode)
+        .modify(refusing)(basket)
+        .toEither
+        .left
+        .map(_.toChain.toList) ===
         Left(List(veto, veto))
     }
 
@@ -133,8 +138,8 @@ class JsonTraversalSpec extends JsonSpecBase:
     // modify and place refuse it in either mode, create overwrites it.
     val corrupt = Json.obj("name" -> Json.fromInt(1))
     val withCorrupt = JsonSpecFixtures.basketRoot(Seq(Order("x").asJson, corrupt))
-    val unreadableOk = CondMode.values.toSeq.map { mode =>
-      val t = names.withCondMode(mode)
+    val unreadableOk = ConditionalMode.values.toSeq.map { mode =>
+      val t = names.withConditionalMode(mode)
       val refused = List(t.modify(_.toUpperCase)(withCorrupt), t.place("w")(withCorrupt)).map(
         _.toEither.left.toOption.map(_.toChain.toList) must beLike {
           case Some(List(_: JsonFailure.DecodeFailed)) => ok

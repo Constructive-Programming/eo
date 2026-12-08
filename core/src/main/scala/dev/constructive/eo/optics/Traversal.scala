@@ -92,7 +92,7 @@ abstract class Traversal[S, T, A, B] extends Optic[S, T, A, B, MultiFocus[PSVec]
     * focus order, and no `T` is built — never a partially written whole. Otherwise this traversal's
     * own rebuild runs on the same focus vector, so a successful write allocates nothing extra.
     */
-  def failing[E]: Traversal[S, Conditional[E, T], A, Conditional[E, B]] =
+  def conditional[E]: Traversal[S, Conditional[E, T], A, Conditional[E, B]] =
     new FailingTraversal[S, T, A, B, E](this)
 
   /** Fused same-carrier `Traversal.andThen(Traversal)` — same composition as the generic
@@ -356,8 +356,8 @@ final class TraverseTraversal[T[_]: Traverse, A, B] extends Traversal[T[A], T[B]
   override def foldMap[M](f: A => M)(ta: T[A])(using Monoid[M]): M =
     Traverse[T].foldMap(ta)(f)
 
-/** The concrete class behind [[Traversal.failing]]: `inner`'s reads, and a rebuild that refuses the
-  * whole write when any focus is a rejection.
+/** The concrete class behind [[Traversal.conditional]]: `inner`'s reads, and a rebuild that refuses
+  * the whole write when any focus is a rejection.
   */
 final class FailingTraversal[S, T, A, B, E](val inner: Traversal[S, T, A, B])
     extends Traversal[S, Conditional[E, T], A, Conditional[E, B]]:

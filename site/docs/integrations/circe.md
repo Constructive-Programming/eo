@@ -107,17 +107,17 @@ streetP.place("Broadway")(json).map(_.noSpacesSortKeys)
 streetP.transform(_.mapString(_.reverse))(json).map(_.noSpacesSortKeys)
 ```
 
-By default a missing path refuses the write (`CondMode.Strict`); a
+By default a missing path refuses the write (`ConditionalMode.Strict`); a
 lenient prism leaves the Json unchanged instead — see
 [Strict and lenient misses](#strict-and-lenient-misses):
 
 ```scala mdoc
 import io.circe.Json
-import dev.constructive.eo.data.CondMode
+import dev.constructive.eo.data.ConditionalMode
 
 val stump = Json.obj("name" -> Json.fromString("Alice"))
 streetP.modify(_.toUpperCase)(stump)
-streetP.withCondMode(CondMode.Lenient).modify(_.toUpperCase)(stump).map(_.noSpacesSortKeys)
+streetP.withConditionalMode(ConditionalMode.Lenient).modify(_.toUpperCase)(stump).map(_.noSpacesSortKeys)
 ```
 
 ## Array indexing
@@ -165,7 +165,7 @@ is one `Rejection` carrying every element's failure, and no
 partially rewritten document is ever returned. A missing prefix is
 a miss like any other (strict: refused; lenient: unchanged), and so
 is an element whose focus is missing or does not decode — under
-`CondMode.Lenient` that element is skipped and keeps its Json.
+`ConditionalMode.Lenient` that element is skipped and keeps its Json.
 `JsonTraversal` is an `Optic` on the `MultiFocus[PSVec]` carrier,
 so the generic `.all` / `.foldMap` / `.modify` work on it too.
 
@@ -267,7 +267,7 @@ Every write — `modify` / `transform` / `place` / `transfer` on
 `Conditional[JsonFailure, Json]`. A refusal is a `Rejection` whose
 `failures` is a `NonEmptyChain[JsonFailure]`; it is returned for:
 
-- a **miss** under `CondMode.Strict`: the walk's reason
+- a **miss** under `ConditionalMode.Strict`: the walk's reason
   (`PathMissing`, `NotAnObject`, `NotAnArray`, `IndexOutOfRange`). A
   `.fields` focus reports every missing field.
 - a **focus that does not decode** (`DecodeFailed`), in either
@@ -318,22 +318,22 @@ codecPrism[Basket].items.each.name.modify(_.toUpperCase)(brokenBasket)
 
 ### Strict and lenient misses
 
-`CondMode` picks what a write that finds no focus returns:
+`ConditionalMode` picks what a write that finds no focus returns:
 
 | Mode | A miss returns | Pick it when |
 |------|----------------|--------------|
-| `CondMode.Strict` (default) | a `Rejection` with the walk's reason | a missing field is a bug you want to hear about |
-| `CondMode.Lenient` | the input Json, unchanged | the field is optional and "no focus, no edit" is the intent |
+| `ConditionalMode.Strict` (default) | a `Rejection` with the walk's reason | a missing field is a bug you want to hear about |
+| `ConditionalMode.Lenient` | the input Json, unchanged | the field is optional and "no focus, no edit" is the intent |
 
 The mode is fixed when the root prism is built —
-`codecPrism[S]` is strict, `codecPrism[S](CondMode.Lenient)` (or
+`codecPrism[S]` is strict, `codecPrism[S](ConditionalMode.Lenient)` (or
 `JsonPrism[S](mode)`) picks it explicitly — and every optic derived
 from it (`.field`, `.at`, `.each`, `.fields`, `.raw`) keeps it.
-`.withCondMode(mode)` re-targets an existing optic. A hit costs the
+`.withConditionalMode(mode)` re-targets an existing optic. A hit costs the
 same in both modes, and a lenient miss allocates no rejection.
 
 ```scala mdoc
-val lenientNames = codecPrism[Basket](CondMode.Lenient).items.each.name
+val lenientNames = codecPrism[Basket](ConditionalMode.Lenient).items.each.name
 lenientNames.modify(_.toUpperCase)(brokenBasket).map(_.noSpacesSortKeys)
 ```
 
@@ -361,7 +361,7 @@ follows the mode for both.
 val corruptStreet = streetP.raw.replace(Json.fromInt(1))(json).getOrElse(json)
 
 streetP.place("Broadway")(corruptStreet)
-streetP.withCondMode(CondMode.Lenient).modify(_.toUpperCase)(corruptStreet)
+streetP.withConditionalMode(ConditionalMode.Lenient).modify(_.toUpperCase)(corruptStreet)
 streetP.create("Broadway")(corruptStreet).map(_.noSpacesSortKeys)
 ```
 
@@ -392,7 +392,7 @@ flowchart TD
   walk -- "at on non-array" --> notArr["NotAnArray"]
   walk -- "index out of range" --> idxOOR["IndexOutOfRange"]
   walk -- "decoder refused" --> decodeFail["DecodeFailed"]
-  notObj --> mode{CondMode}
+  notObj --> mode{ConditionalMode}
   pathMissing --> mode
   notArr --> mode
   idxOOR --> mode
@@ -433,7 +433,7 @@ upperName("not json at all").isRejected
 
 The parse cost is zero when the input is already a `Json`; it's one
 `io.circe.parser.parse` invocation when it's a `String`. An
-unparseable `String` is refused under both `CondMode`s: there is no
+unparseable `String` is refused under both `ConditionalMode`s: there is no
 input Json to pass through. (`getOptionUnsafe` / `getAllUnsafe` read
 it as `Json.Null`, which no focus matches.)
 
@@ -449,9 +449,9 @@ writes. Reads are unchanged.
 | `Ior.Both(chain, inputJson)` on a miss | strict: `Rejection(chain)`; lenient: the input Json. A focus that does not decode is `Rejection(DecodeFailed)` in both |
 | `place(a)` on a focus that may not decode | `create(a)` (no decode; `place` is now `modify(_ => a)`) |
 | `Ior.Both(chain, partialJson)` on a traversal | strict: `Rejection(every element's failures)`, no partial Json; lenient: the rewritten Json, unfocusable elements kept |
-| `modifyUnsafe(f)` / `transformUnsafe` / `placeUnsafe` / `transferUnsafe` | `codecPrism[S](CondMode.Lenient)…modify(f)` (or `.withCondMode(CondMode.Lenient)`), then `.getOrElse(input)` |
+| `modifyUnsafe(f)` / `transformUnsafe` / `placeUnsafe` / `transferUnsafe` | `codecPrism[S](ConditionalMode.Lenient)…modify(f)` (or `.withConditionalMode(ConditionalMode.Lenient)`), then `.getOrElse(input)` |
 | `Optic[Json, Json, A, A, Affine]` | `Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], Affine]` |
-| `lens.andThen(jsonPrism)` | `lens.failing[JsonFailure].andThen(jsonPrism)` |
+| `lens.andThen(jsonPrism)` | `lens.conditional[JsonFailure].andThen(jsonPrism)` |
 | `CanModify[T, A]` evidence from a `JsonPrism` | `CanWrite[T, JsonFailure, A]` (`t.write[A, JsonFailure](f)`) |
 
 ## Recursive edits — `Plated[Json]`
@@ -536,7 +536,7 @@ import dev.constructive.eo.*
 // only that a String street can be rewritten inside a T, by a
 // write that may be refused for a reason E. That generic T is what
 // buys you: unit-testing the logic with a plain case class + a
-// lens lifted by `.failing[E]`, and re-using the same function for
+// lens lifted by `.conditional[E]`, and re-using the same function for
 // the materialised model, the Json, or any other T with the
 // evidence.
 def widenStreet[T, E](t: T)(using CanWrite[T, E, String]): Conditional[E, T] =
@@ -554,7 +554,7 @@ json.write[String, JsonFailure](_.toUpperCase).map(_.noSpacesSortKeys)
 
 The same consumer serves the mode-1 materialised model unchanged —
 an [eo-generics lens](../generics.md) on the case class, lifted with
-`.failing[E]`, is equally valid evidence, which is also the natural
+`.conditional[E]`, is equally valid evidence, which is also the natural
 way to unit-test it.
 
 ## When to reach for which
@@ -567,7 +567,7 @@ way to unit-test it.
 | Read every element's focus                            | `codecPrism[…].items.each.…` + `getAll` |
 | Edit multiple fields atomically                       | `codecPrism[…].fields(_.a, _.b).modify(...)` |
 | Find out why a write did nothing                      | `.modify(...)` on a strict prism (the default) — read the `Rejection`'s failures |
-| Edit only where the field exists, silently            | `codecPrism[S](CondMode.Lenient)…modify(...)` |
+| Edit only where the field exists, silently            | `codecPrism[S](ConditionalMode.Lenient)…modify(...)` |
 | Edit the whole root record (and you have a Codec)     | `codecPrism[Person].modify(f)` |
 | Keep the wire Json as the model (no whole-document decode) | hold `Json` + `codecPrism`; consumers demand `CanGetOption` / `CanWrite` |
 

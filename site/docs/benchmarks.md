@@ -250,7 +250,7 @@ scale with the whole payload (17 KB/op at 8 line items, 908 KB/op at 512).
 `direct` `JsonObject` surgery is the fastest hand form (what `JsonPrism`
 mirrors); `hcursor` is competitive. There is one `eo` column: since 2.0 every
 write returns `Conditional[JsonFailure, Json]`, and a hit costs the same in
-`CondMode.Strict` and `CondMode.Lenient` — the mode only decides what a miss
+`ConditionalMode.Strict` and `ConditionalMode.Lenient` — the mode only decides what a miss
 returns. A write that does not land is cheap: a lenient miss allocates 72 B/op,
 a strict miss 104 B/op, and a focus that does not decode refuses in ~50 ns
 (232 B/op) without rebuilding anything.

@@ -5,19 +5,19 @@ package discipline
 import org.scalacheck.*
 import org.scalacheck.Prop.forAll
 
-/** Discipline `RuleSet` for [[FallibleWriteLaws]] — register it for each `CondMode` the optic
-  * supports, on a generator that produces hits, misses and — when the laws' `readFails` says the
-  * optic has them — foci that do not read (and, for `modifyIsReadThenPlace` to bite, functions
+/** Discipline `RuleSet` for [[ConditionalWriteLaws]] — register it for each `ConditionalMode` the
+  * optic supports, on a generator that produces hits, misses and — when the laws' `readFails` says
+  * the optic has them — foci that do not read (and, for `modifyIsReadThenPlace` to bite, functions
   * whose results the optic refuses).
   */
-abstract class FallibleWriteTests[S, A, E] extends org.typelevel.discipline.Laws:
+abstract class ConditionalWriteTests[S, A, E] extends org.typelevel.discipline.Laws:
   /** Laws under test. */
-  def laws: FallibleWriteLaws[S, A, E]
+  def laws: ConditionalWriteLaws[S, A, E]
 
-  /** The "FallibleWrite" rule set. */
+  /** The "ConditionalWrite" rule set. */
   def fallibleWrite(using Arbitrary[S], Arbitrary[A], Cogen[A], Arbitrary[E]): RuleSet =
     new SimpleRuleSet(
-      "FallibleWrite",
+      "ConditionalWrite",
       "modify is read then place" -> forAll(laws.modifyIsReadThenPlace),
       "place place" -> forAll((s: S, a: A, b: A) => laws.placePlace(s, a, b)),
       "canonical after write" -> forAll((s: S, a: A) => laws.canonicalAfterWrite(s, a)),
@@ -30,15 +30,15 @@ abstract class FallibleWriteTests[S, A, E] extends org.typelevel.discipline.Laws
       "read failure refuses" -> forAll(laws.readFailureRefuses),
     )
 
-/** Discipline `RuleSet` for [[FallibleTraversalLaws]]. */
-abstract class FallibleTraversalTests[S, A, E] extends org.typelevel.discipline.Laws:
+/** Discipline `RuleSet` for [[ConditionalTraversalLaws]]. */
+abstract class ConditionalTraversalTests[S, A, E] extends org.typelevel.discipline.Laws:
   /** Laws under test. */
-  def laws: FallibleTraversalLaws[S, A, E]
+  def laws: ConditionalTraversalLaws[S, A, E]
 
-  /** The "FallibleTraversal" rule set. */
+  /** The "ConditionalTraversal" rule set. */
   def fallibleTraversal(using Arbitrary[S], Arbitrary[A], Cogen[A], Arbitrary[E]): RuleSet =
     new SimpleRuleSet(
-      "FallibleTraversal",
+      "ConditionalTraversal",
       "all or nothing" -> forAll(laws.allOrNothing),
       "unreadable elements refuse" ->
         forAll((s: S, f: A => A) => laws.unreadableElementsRefuse(s, f)),

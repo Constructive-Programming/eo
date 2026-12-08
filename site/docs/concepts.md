@@ -254,7 +254,7 @@ optic is an ordinary `Optional` whose `T` and `B` are
 `Conditional[E, _]`:
 
 ```scala
-type CondOptional[S, A, E] = Optional[S, Conditional[E, S], A, Conditional[E, A]]
+type ConditionalOptional[S, A, E] = Optional[S, Conditional[E, S], A, Conditional[E, A]]
 ```
 
 `Conditional[E, T]` is either the written `T` itself or a `Rejection`
@@ -266,8 +266,8 @@ The carrier stays `Affine`, and both of its arms already fit:
 
 - a **miss** passes its `T` through. A *lenient* miss passes the
   source through, as any `Optional` does; a *strict* miss passes a
-  `Rejection` saying why the focus was not found. `CondMode.Strict`
-  / `CondMode.Lenient` name the two choices.
+  `Rejection` saying why the focus was not found. `ConditionalMode.Strict`
+  / `ConditionalMode.Lenient` name the two choices.
 - a **hit** rebuilds through `rebuild(m, b)`, which may return a
   `Rejection`. A focus `b` that is already a rejection (the caller's
   function or an inner optic refused) is returned unchanged
@@ -275,7 +275,7 @@ The carrier stays `Affine`, and both of its arms already fit:
 
 Because an inner fallible optic's `T` is exactly the outer's `B`,
 two fallible optics chain through the ordinary fused `andThen`. A
-total optic joins a chain with `.failing[E]`, which keeps its reads
+total optic joins a chain with `.conditional[E]`, which keeps its reads
 and lets its write pass a rejection through:
 
 ```scala mdoc:silent
@@ -289,7 +289,7 @@ val nonNegative = Optional.conditional[Int, Int, String](
   (_, n) => if n < 0 then Conditional.reject(s"negative stock: $n") else n,
 )
 
-val shelfStock = stockL.failing[String].andThen(nonNegative)
+val shelfStock = stockL.conditional[String].andThen(nonNegative)
 ```
 
 ```scala mdoc
@@ -297,7 +297,7 @@ shelfStock.modify(_ - 3)(Shelf(5))
 shelfStock.modify(_ - 9)(Shelf(5))
 ```
 
-A traversal's `.failing[E]` is all-or-nothing: if any focus is
+A traversal's `.conditional[E]` is all-or-nothing: if any focus is
 refused, the write is one `Rejection` carrying every refusal, and
 no partially written source is built.
 
@@ -311,7 +311,7 @@ carrier:
 | no focus (strict), or a focus that does not read | `Miss(rejection)` | that rejection |
 
 A focus that is there but does not read (corrupt data, a value the
-codec cannot decode) is a rejection in *either* mode: `CondMode`
+codec cannot decode) is a rejection in *either* mode: `ConditionalMode`
 governs absence only, so a lenient optic never passes corrupt data
 through.
 
@@ -337,7 +337,7 @@ port.reverseGet(70000)
 ```
 
 No round trip is assumed: a fallible optic's two directions need
-not invert each other, so the laws (`FallibleWriteLaws`) compare
+not invert each other, so the laws (`ConditionalWriteLaws`) compare
 written sources only, never a value read back with the value
 written.
 
@@ -349,7 +349,7 @@ source whose focus does not read they return the read's rejection:
 ```scala mdoc:silent
 case class Server(port: String)
 
-val portField = Lens[Server, String](_.port, (s, p) => s.copy(port = p)).failing[String]
+val portField = Lens[Server, String](_.port, (s, p) => s.copy(port = p)).conditional[String]
 val serverPort = portField.andThen(port)
 ```
 

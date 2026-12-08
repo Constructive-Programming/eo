@@ -11,26 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **core: fallible writes (#117).** `data.Conditional[E, T]` (the written `T` itself, or a
   `data.Rejection` carrying one or more failures; accumulating `Applicative`),
-  `optics.CondOptional[S, A, E]` (an `Optional` whose `T` / `B` are `Conditional`: still the `Affine`
+  `optics.ConditionalOptional[S, A, E]` (an `Optional` whose `T` / `B` are `Conditional`: still the `Affine`
   carrier, so fallible optics chain through the ordinary fused `andThen`), `Optional.conditional`,
-  `.failing[E]` on single-focus optics and `Optional` (a total optic joins a fallible chain),
-  `Traversal#failing[E]` (all-or-nothing: one rejection with every refusal, never a partial
-  write), `data.CondMode` (`Strict` / `Lenient`), and the `CanWrite[S, E, A]` capability with
-  `s.write[A, E](f)`. eo-laws adds `FallibleWriteLaws`, `FallibleTraversalLaws` and
-  `WriteComposeLaws` (with `discipline.FallibleWriteTests` / `FallibleTraversalTests` /
+  `.conditional[E]` on single-focus optics and `Optional` (a total optic joins a fallible chain),
+  `Traversal#conditional[E]` (all-or-nothing: one rejection with every refusal, never a partial
+  write), `data.ConditionalMode` (`Strict` / `Lenient`), and the `CanWrite[S, E, A]` capability with
+  `s.write[A, E](f)`. eo-laws adds `ConditionalWriteLaws`, `ConditionalTraversalLaws` and
+  `WriteComposeLaws` (with `discipline.ConditionalWriteTests` / `ConditionalTraversalTests` /
   `WriteComposeTests`). The laws assume no round trip — a codec need not satisfy
   `decode(encode(a)) == a` — so they compare written sources only: `modify` is read-then-`place`,
   the last `place` wins, a written source is canonical (re-writing what reads back is a no-op),
   plus refusal, miss-mode and read/write-agreement laws. A module whose fused writes differ from
   the carrier seam overrides the laws' `write` / `place`.
-  `Prism.conditional` builds an `optics.CondPrism[S, A, E]`: a partial read and a context-free build
+  `Prism.conditional` builds an `optics.ConditionalPrism[S, A, E]`: a partial read and a context-free build
   (`reverseGet`) that can refuse, the shape of a codec whose decode and encode may both fail. A
   read has three outcomes on the unchanged `Affine` / `Either` carriers: a hit, a miss that passes
   the source through, and a miss that is a rejection (a strict miss, or a focus that is there but
-  does not read). `FallibleWriteLaws.readFails` names the sources of the last kind and
+  does not read). `ConditionalWriteLaws.readFails` names the sources of the last kind and
   `readFailureRefuses` requires every write on them to refuse in either mode, so `replace` is a
   partial put; writing over a focus that does not read is build-then-write,
-  `path.replace(codec.reverseGet(a))`. `FallibleTraversalLaws` gains `unreadableElementsRefuse`.
+  `path.replace(codec.reverseGet(a))`. `ConditionalTraversalLaws` gains `unreadableElementsRefuse`.
 
 - **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
   with a `Basis[F, S]`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,
@@ -85,9 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not an `Optic` before). `modify` / `transform` / `place` / `transfer` (`Json | String` input)
   return `Conditional[JsonFailure, Json]` — the new document itself, or a `Rejection` with every
   failure — and `modify` takes `A => Conditional[JsonFailure, A]` (a plain `A => A` still fits).
-  Misses follow a `CondMode` fixed at construction and kept by every derived optic: `codecPrism[S]`
+  Misses follow a `ConditionalMode` fixed at construction and kept by every derived optic: `codecPrism[S]`
   / `JsonPrism[S]` are `Strict` (a missing focus refuses the write with the walk's
-  `JsonFailure`), `codecPrism[S](CondMode.Lenient)` / `JsonPrism[S](mode)` / `.withCondMode(mode)`
+  `JsonFailure`), `codecPrism[S](ConditionalMode.Lenient)` / `JsonPrism[S](mode)` / `.withConditionalMode(mode)`
   pass the input through. A focus that is there but does not decode refuses `modify` / `place` /
   `replace` with `DecodeFailed` in either mode. `place(a)` is a partial put (`modify(_ => a)`: it
   decodes the old focus); the new `create(a)` writes at the path without reading, so it also
@@ -95,10 +95,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failures, never a partially rewritten document. Reads (`get` / `getAll`, `Ior`) are unchanged.
   Migration: `Ior.Right(json)` → `json`; match on `.fold(failures => …, json => …)` or
   `.toEither` instead of `Ior.Both` / `Ior.Left`; compose a total optic in front with
-  `lens.failing[JsonFailure].andThen(jsonPrism)`; consume with `CanWrite[T, JsonFailure, A]`
+  `lens.conditional[JsonFailure].andThen(jsonPrism)`; consume with `CanWrite[T, JsonFailure, A]`
   instead of `CanModify[T, A]`. On `OrderCirceBench.eoStreet` a hit allocates as before.
-- **eo-laws: `FallibleWriteLaws.optic`** is any `Optic[S, Conditional[E, S], A, Conditional[E, A], Affine]`
-  (was `CondOptional`), so module optics such as `JsonPrism` run the laws directly.
+- **eo-laws: `ConditionalWriteLaws.optic`** is any `Optic[S, Conditional[E, S], A, Conditional[E, A], Affine]`
+  (was `ConditionalOptional`), so module optics such as `JsonPrism` run the laws directly.
 - **BREAKING — core: `Unfold` has no read side.** `Unfold[T, B, F]` is now
   `Optic[Nothing, T, Nothing, B, Forget[F]]`: read-side operations no longer type-check instead of
   degrading to `pure(())` (`Unfold.apply`) or throwing (`Unfold.algebra`). `Unfold.apply` no longer
@@ -189,7 +189,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING — eo-circe: the `Ior` write tier and the `*Unsafe` writes (#117).** `modifyUnsafe`,
   `transformUnsafe`, `placeUnsafe` and `transferUnsafe` are gone, as are the `Ior`-returning
   `modify` / `transform` / `place` / `transfer`. Migration: for the old silent pass-through, build
-  the optic with `CondMode.Lenient` and read the result with `.getOrElse(input)`; for diagnostics,
+  the optic with `ConditionalMode.Lenient` and read the result with `.getOrElse(input)`; for diagnostics,
   read the strict `Rejection`'s failures. `getOptionUnsafe` / `getAllUnsafe` (reads) stay.
 
 ### Fixed

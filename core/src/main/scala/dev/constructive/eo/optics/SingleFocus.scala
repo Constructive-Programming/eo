@@ -25,11 +25,11 @@ trait SingleFocus[S, T, A, B, F[_, _], -C[_[_]]]
     Traversal.composed(br.to(this), inner)
 
   /** This optic as a fallible one: lifted onto the `Affine` carrier through its `Composer`, with
-    * `Conditional[E, _]` result types, so it composes with [[CondOptional]]s through the ordinary
-    * `Optional.andThen`. Reads are unchanged; the write refuses a focus that is already a
+    * `Conditional[E, _]` result types, so it composes with [[ConditionalOptional]]s through the
+    * ordinary `Optional.andThen`. Reads are unchanged; the write refuses a focus that is already a
     * rejection.
     */
-  def failing[E](using
+  def conditional[E](using
       br: Composer[F, Affine]
   ): Optional[S, Conditional[E, T], A, Conditional[E, B]] =
     new Optional.Lifted[S, T, A, B, E](br.to(this))

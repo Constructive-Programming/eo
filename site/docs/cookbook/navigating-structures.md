@@ -398,8 +398,8 @@ decode per level; eo's cursor walk does not.
 
 `modify` returns `Conditional[JsonFailure, Json]` — the new document
 itself, or a `Rejection` naming the step that refused (a missing
-path is refused under the default `CondMode.Strict`; build the prism
-with `CondMode.Lenient` to pass such documents through unchanged).
+path is refused under the default `ConditionalMode.Strict`; build the prism
+with `ConditionalMode.Lenient` to pass such documents through unchanged).
 The [circe integration's failure flow](../integrations/circe.md#failure-flow)
 covers routing it.
 
@@ -429,7 +429,7 @@ everyItemName.modify(_.toUpperCase)(basket.asJson).map(_.noSpacesSortKeys)
 
 The array write is all-or-nothing: elements that fail to decode
 are collected into one `Rejection` and no partial document is
-returned (under `CondMode.Lenient` they are skipped instead) — the
+returned (under `ConditionalMode.Lenient` they are skipped instead) — the
 [circe integration's failure flow](../integrations/circe.md#failure-flow)
 shows how to route the failures.
 

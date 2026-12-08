@@ -3,12 +3,12 @@ package dev.constructive.eo
 import cats.{Functor, Representable}
 
 import optics.{AffineFold, PickFold}
-import FallibleFixtures.*
-import data.{Affine, CondMode, Conditional, ModifyF, MultiFocus, PSVec}
+import ConditionalFixtures.*
+import data.{Affine, Conditional, ConditionalMode, ModifyF, MultiFocus, PSVec}
 import laws.{
   AffineFoldLaws,
-  FallibleTraversalLaws,
-  FallibleWriteLaws,
+  ConditionalTraversalLaws,
+  ConditionalWriteLaws,
   LensLaws,
   OptionalLaws,
   TargetingLaws,
@@ -179,125 +179,131 @@ class UnlawfulFixturesSpec extends Specification:
 
   // ---- #117: fallible writes, N1–N13 ----------------------------------------------------------
   //
-  // Each fixture breaks one clause of FallibleWriteLaws / FallibleTraversalLaws and must fail it,
+  // Each fixture breaks one clause of ConditionalWriteLaws / ConditionalTraversalLaws and must fail it,
   // while the lawful `head` fixture passes the same law on the same input.
 
-  private def fallibleLaws(o: FallibleList, m: CondMode) =
-    new FallibleWriteLaws[List[Int], Int, String]:
+  private def fallibleLaws(o: ConditionalList, m: ConditionalMode) =
+    new ConditionalWriteLaws[List[Int], Int, String]:
       val optic = o
       val mode = m
 
   /** `law` fails on `bad` and holds for the lawful [[head]] in the same mode. */
   private def failsWhereHeadHolds(
-      bad: FallibleList,
-      m: CondMode = CondMode.Strict,
-  )(law: FallibleWriteLaws[List[Int], Int, String] => Boolean) =
+      bad: ConditionalList,
+      m: ConditionalMode = ConditionalMode.Strict,
+  )(law: ConditionalWriteLaws[List[Int], Int, String] => Boolean) =
     (law(fallibleLaws(bad, m)) must beFalse).and(law(fallibleLaws(head(m), m)) must beTrue)
 
-  "FallibleWriteLaws.placePlace rejects a refused write that silently keeps the focus (N1)" >> {
+  "ConditionalWriteLaws.placePlace rejects a refused write that silently keeps the focus (N1)" >> {
     // place(5) then place(-1) keeps 5; place(-1) on the original keeps 1.
     failsWhereHeadHolds(n1SilentPassThrough)(_.placePlace(List(1), 5, -1))
   }
 
-  "FallibleTraversalLaws.allOrNothing rejects a partial multi-focus write (N2)" >> {
+  "ConditionalTraversalLaws.allOrNothing rejects a partial multi-focus write (N2)" >> {
     type Each =
       Optic[List[Int], Conditional[String, List[Int]], Int, Conditional[String, Int], MultiFocus[
         PSVec
       ]]
     def laws(t: Each) =
-      new FallibleTraversalLaws[List[Int], Int, String]:
+      new ConditionalTraversalLaws[List[Int], Int, String]:
         val traversal = t
     val refuseOdd = (a: Int) => Option.when(a % 2 != 0)(s"odd: $a")
     (laws(n2PartialTraversal).allOrNothing(List(1, 2, 3), _ * 10, refuseOdd) must beFalse)
       .and(laws(eachFailing).allOrNothing(List(1, 2, 3), _ * 10, refuseOdd) must beTrue)
   }
 
-  "FallibleWriteLaws.readValueAccepted rejects an optic that refuses every write (N3)" >> {
+  "ConditionalWriteLaws.readValueAccepted rejects an optic that refuses every write (N3)" >> {
     failsWhereHeadHolds(n3RejectsEverything)(_.readValueAccepted(List(1)))
   }
 
-  "FallibleWriteLaws.strictMissReports rejects a Strict optic passing a miss through (N4)" >> {
+  "ConditionalWriteLaws.strictMissReports rejects a Strict optic passing a miss through (N4)" >> {
     failsWhereHeadHolds(n4StrictPassesThrough)(_.strictMissReports(Nil, identity))
   }
 
-  "FallibleWriteLaws.lenientMissPassesThrough rejects a Lenient optic rejecting or inventing (N5)" >> {
-    val law = (_: FallibleWriteLaws[List[Int], Int, String]).lenientMissPassesThrough(Nil, identity)
-    failsWhereHeadHolds(n5LenientRejects, CondMode.Lenient)(law)
-      .and(failsWhereHeadHolds(n5LenientInvents, CondMode.Lenient)(law))
+  "ConditionalWriteLaws.lenientMissPassesThrough rejects a Lenient optic rejecting or inventing (N5)" >> {
+    val law =
+      (_: ConditionalWriteLaws[List[Int], Int, String]).lenientMissPassesThrough(Nil, identity)
+    failsWhereHeadHolds(n5LenientRejects, ConditionalMode.Lenient)(law)
+      .and(failsWhereHeadHolds(n5LenientInvents, ConditionalMode.Lenient)(law))
   }
 
-  "FallibleWriteLaws.refusalPropagates rejects a write that ignores a refusal (N6)" >> {
+  "ConditionalWriteLaws.refusalPropagates rejects a write that ignores a refusal (N6)" >> {
     failsWhereHeadHolds(n6IgnoresRefusal)(_.refusalPropagates(List(1), "e"))
   }
 
-  "FallibleWriteLaws.getOrFailConsistent rejects a write that disagrees with the read on a miss (N7)" >> {
+  "ConditionalWriteLaws.getOrFailConsistent rejects a write that disagrees with the read on a miss (N7)" >> {
     failsWhereHeadHolds(n7MissDisagrees)(_.getOrFailConsistent(Nil, identity))
   }
 
-  "FallibleWriteLaws.placePlace rejects a verdict that depends on the replaced focus (N8)" >> {
+  "ConditionalWriteLaws.placePlace rejects a verdict that depends on the replaced focus (N8)" >> {
     // place(5) then place(3) is refused (a decrease); place(3) on the original succeeds.
     failsWhereHeadHolds(n8NoDecrease)(_.placePlace(List(1), 5, 3))
   }
 
-  "FallibleWriteLaws.modifyIsReadThenPlace rejects a modify that skips the write's checks (N9)" >> {
-    val skips = new FallibleWriteLaws[List[Int], Int, String]:
-      val optic = head(CondMode.Strict)
-      val mode = CondMode.Strict
+  "ConditionalWriteLaws.modifyIsReadThenPlace rejects a modify that skips the write's checks (N9)" >> {
+    val skips = new ConditionalWriteLaws[List[Int], Int, String]:
+      val optic = head(ConditionalMode.Strict)
+      val mode = ConditionalMode.Strict
       override def write(f: Int => Conditional[String, Int])(s: List[Int]) =
         n9ModifySkipsValidation(f)(s)
     (skips.modifyIsReadThenPlace(List(1), _ => -1, _ => None) must beFalse)
       .and(
-        fallibleLaws(head(CondMode.Strict), CondMode.Strict)
+        fallibleLaws(head(ConditionalMode.Strict), ConditionalMode.Strict)
           .modifyIsReadThenPlace(List(1), _ => -1, _ => None) must beTrue
       )
   }
 
-  "FallibleWriteLaws.placePlace and canonicalAfterWrite reject a write that inserts (N10)" >> {
+  "ConditionalWriteLaws.placePlace and canonicalAfterWrite reject a write that inserts (N10)" >> {
     failsWhereHeadHolds(n10Inserts)(_.placePlace(List(1), 5, 6))
       .and(failsWhereHeadHolds(n10Inserts)(_.canonicalAfterWrite(List(1), 5)))
   }
 
   /** The lawful [[checkedHead]] laws: a negative head does not read. */
-  private class CheckedLaws(val mode: CondMode) extends FallibleWriteLaws[List[Int], Int, String]:
-    val optic: FallibleList = checkedHead(mode)
+  private class CheckedLaws(val mode: ConditionalMode)
+      extends ConditionalWriteLaws[List[Int], Int, String]:
+    val optic: ConditionalList = checkedHead(mode)
     override def readFails(s: List[Int]): Boolean = corruptHead(s)
 
-  "FallibleWriteLaws.readFailureRefuses rejects a Lenient modify passing corrupt data (N11)" >> {
-    val passes = new CheckedLaws(CondMode.Lenient):
+  "ConditionalWriteLaws.readFailureRefuses rejects a Lenient modify passing corrupt data (N11)" >> {
+    val passes = new CheckedLaws(ConditionalMode.Lenient):
       override def write(f: Int => Conditional[String, Int])(s: List[Int]) =
         n11LenientPassesUnreadable(f)(s)
-    val lawful = new CheckedLaws(CondMode.Lenient)
+    val lawful = new CheckedLaws(ConditionalMode.Lenient)
     (passes.readFailureRefuses(List(-1), identity, 5) must beFalse)
       .and(passes.getOrFailConsistent(List(-1), identity) must beFalse)
       .and(lawful.readFailureRefuses(List(-1), identity, 5) must beTrue)
       .and(lawful.getOrFailConsistent(List(-1), identity) must beTrue)
   }
 
-  "FallibleWriteLaws.readFailureRefuses rejects a place that overwrites what it cannot read (N12)" >> {
-    val overwrites = new CheckedLaws(CondMode.Strict):
+  "ConditionalWriteLaws.readFailureRefuses rejects a place that overwrites what it cannot read (N12)" >> {
+    val overwrites = new CheckedLaws(ConditionalMode.Strict):
       override def place(a: Int)(s: List[Int]) = n12PlaceOverwritesUnreadable(a)(s)
     (overwrites.readFailureRefuses(List(-1), identity, 5) must beFalse)
-      .and(new CheckedLaws(CondMode.Strict).readFailureRefuses(List(-1), identity, 5) must beTrue)
+      .and(
+        new CheckedLaws(ConditionalMode.Strict)
+          .readFailureRefuses(List(-1), identity, 5) must beTrue
+      )
   }
 
-  "FallibleWriteLaws.getOrFailConsistent rejects a hit on a focus declared unreadable" >> {
+  "ConditionalWriteLaws.getOrFailConsistent rejects a hit on a focus declared unreadable" >> {
     // `head` reads a negative head as a hit; the fixture says such a head does not read.
-    val readsCorrupt = new FallibleWriteLaws[List[Int], Int, String]:
-      val optic: FallibleList = head(CondMode.Strict)
-      val mode = CondMode.Strict
+    val readsCorrupt = new ConditionalWriteLaws[List[Int], Int, String]:
+      val optic: ConditionalList = head(ConditionalMode.Strict)
+      val mode = ConditionalMode.Strict
       override def readFails(s: List[Int]) = corruptHead(s)
     readsCorrupt.getOrFailConsistent(List(-1), identity) must beFalse
   }
 
-  "FallibleTraversalLaws.unreadableElementsRefuse rejects a traversal skipping an unreadable element (N13)" >> {
-    def laws(t: FallibleGrid) =
-      new FallibleTraversalLaws[List[List[Int]], Int, String]:
+  "ConditionalTraversalLaws.unreadableElementsRefuse rejects a traversal skipping an unreadable element (N13)" >> {
+    def laws(t: ConditionalGrid) =
+      new ConditionalTraversalLaws[List[List[Int]], Int, String]:
         val traversal = t
         override def elementRefusals(g: List[List[Int]]) =
-          Some(checkedHeadRefusals(CondMode.Lenient)(g))
+          Some(checkedHeadRefusals(ConditionalMode.Lenient)(g))
     val grid = List(List(-1, 2), List(3))
     (laws(n13SkipsUnreadableElements).unreadableElementsRefuse(grid, _ + 1) must beFalse)
       .and(
-        laws(eachCheckedHead(CondMode.Lenient)).unreadableElementsRefuse(grid, _ + 1) must beTrue
+        laws(eachCheckedHead(ConditionalMode.Lenient))
+          .unreadableElementsRefuse(grid, _ + 1) must beTrue
       )
   }

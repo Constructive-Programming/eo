@@ -70,14 +70,14 @@ How to read it:
   carrier); `Modify` is the whole contextual row — it *is* the
   contextual write half of Lens / Optional / `each`, never observing
   the focus shape it lands on; fallible build is a build that may
-  refuse (a `CondPrism`'s `reverseGet`). Build-side composition projects **down** onto this layer
+  refuse (a `ConditionalPrism`'s `reverseGet`). Build-side composition projects **down** onto this layer
   (`iso ∘ review` → Review, `review ∘ unfold` → Unfold,
   `lens ∘ modify` → Modify).
 - The **fallible-source row** is the tier where the rebuild itself
   can refuse: *fallible write* (a total read, a smart-constructor
-  replace that can reject — `lens.failing[E]` composed with a
+  replace that can reject — `lens.conditional[E]` composed with a
   fallible optic), **BiAffine** (fallible in both focus and source)
-  and *fallible each* (`Traversal#failing[E]`: all-or-nothing, one
+  and *fallible each* (`Traversal#conditional[E]`: all-or-nothing, one
   rejection with every refusal). None of them is a new carrier. A
   carrier wraps the focus, never the rebuilt source, so a failing
   rebuild lives in the result type — `T = Conditional[E, S]`, the new
@@ -86,11 +86,11 @@ How to read it:
 
   The drawing folds one distinction away: fallibility is independent
   of context, so BiAffine comes in both source natures.
-  `Prism.conditional` gives a `CondPrism` — a partial read and a
+  `Prism.conditional` gives a `ConditionalPrism` — a partial read and a
   context-free *build* that can refuse, the shape of a codec whose
   decode and encode may both fail; its `reverseGet` is the *fallible
   build* of the bottom layer. `Optional.conditional` gives a
-  `CondOptional`, whose refusing write needs the source. See
+  `ConditionalOptional`, whose refusing write needs the source. See
   [Writes that can fail](concepts.md#writes-that-can-fail).
 
 `Affine` is the carrier shared by `Optional` (read and write) and

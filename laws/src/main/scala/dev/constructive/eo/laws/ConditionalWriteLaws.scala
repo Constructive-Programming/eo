@@ -1,13 +1,20 @@
 package dev.constructive.eo
 package laws
 
-import _root_.dev.constructive.eo.data.{Affine, CondMode, Conditional, MultiFocus, PSVec, Rejection}
+import _root_.dev.constructive.eo.data.{
+  Affine,
+  Conditional,
+  ConditionalMode,
+  MultiFocus,
+  PSVec,
+  Rejection
+}
 
-import optics.{CondOptional, Optic, PLens}
+import optics.{ConditionalOptional, Optic, PLens}
 
 /** Law equations for a fallible single-focus optic — any `Affine`-carried optic whose writes return
-  * `Conditional[E, S]`: the new source or a rejection (a [[optics.CondOptional]], or a module optic
-  * such as eo-circe's `JsonPrism`) — together with the `CondMode` it declares.
+  * `Conditional[E, S]`: the new source or a rejection (a [[optics.ConditionalOptional]], or a
+  * module optic such as eo-circe's `JsonPrism`) — together with the `ConditionalMode` it declares.
   *
   * '''No round trip is assumed.''' Both directions of a fallible optic may fail and may lose
   * information: a codec need not satisfy `decode(encode(a)) == a`, and decoding then re-encoding
@@ -30,8 +37,8 @@ import optics.{CondOptional, Optic, PLens}
   *     finds no focus; a `Lenient` one returns the source unchanged.
   *   - [[getOrFailConsistent]] — the read and the write agree on a miss.
   *   - [[readFailureRefuses]] — a focus that is there but does not read ([[readFails]]) refuses
-  *     every write with the read's failure, in either mode: `CondMode` governs absence only, so
-  *     corrupt data never passes through silently, and `place` is a partial put (it writes only
+  *     every write with the read's failure, in either mode: `ConditionalMode` governs absence only,
+  *     so corrupt data never passes through silently, and `place` is a partial put (it writes only
   *     where the focus reads).
   *
   * A read has three outcomes, all on the `Affine` carrier: a hit, a miss that passes the source
@@ -45,12 +52,12 @@ import optics.{CondOptional, Optic, PLens}
   *
   * Equality is `==` on `S` and on `Conditional` (a `Rejection` compares its failures).
   */
-trait FallibleWriteLaws[S, A, E]:
+trait ConditionalWriteLaws[S, A, E]:
   /** The optic under test, as its bare `Optic` supertype: reads and misses go through its seam. */
   def optic: Optic[S, Conditional[E, S], A, Conditional[E, A], Affine]
 
   /** The miss handling the optic declares. */
-  def mode: CondMode
+  def mode: ConditionalMode
 
   /** The optic's modify; defaults to the carrier seam. */
   def write(f: A => Conditional[E, A])(s: S): Conditional[E, S] = optic.modify(f)(s)
@@ -88,11 +95,13 @@ trait FallibleWriteLaws[S, A, E]:
 
   /** `Strict`: a write that finds no focus is refused. */
   def strictMissReports(s: S, f: A => A): Boolean =
-    mode != CondMode.Strict || optic.getOption(s).isDefined || write(f)(s).isRejected
+    mode != ConditionalMode.Strict || optic.getOption(s).isDefined || write(f)(s).isRejected
 
   /** `Lenient`: a write that finds no focus returns the source unchanged. */
   def lenientMissPassesThrough(s: S, f: A => A): Boolean =
-    mode != CondMode.Lenient || optic.getOption(s).isDefined || readFails(s) || write(f)(s) == s
+    mode != ConditionalMode.Lenient || optic.getOption(s).isDefined || readFails(s) || write(f)(
+      s
+    ) == s
 
   /** Where the focus does not read, `write(f)(s)` is a rejection whatever the mode, and
     * `place(a)(s)` is that same rejection.
@@ -114,21 +123,22 @@ trait FallibleWriteLaws[S, A, E]:
       .fold(
         miss =>
           write(f)(s) == miss && (
-            if mode == CondMode.Strict || readFails(s) then (miss: Any).isInstanceOf[Rejection[?]]
+            if mode == ConditionalMode.Strict || readFails(s) then
+              (miss: Any).isInstanceOf[Rejection[?]]
             else miss == s
           ),
         (_, a) => optic.getOption(s).contains(a) && !readFails(s),
       )
 
-/** Law equation for an all-or-nothing fallible traversal (`Traversal.failing`, eo-circe's
+/** Law equation for an all-or-nothing fallible traversal (`Traversal.conditional`, eo-circe's
   * `JsonTraversal`): a write whose foci may be refused either rewrites every focus or is one
   * rejection carrying every refusal — never a partially written source. A source may also carry
   * refusals of its own (an unreadable element, a strict miss): those are what `modify(identity)`
-  * refuses with, and every write refuses with them too. Like [[FallibleWriteLaws]] it assumes no
+  * refuses with, and every write refuses with them too. Like [[ConditionalWriteLaws]] it assumes no
   * round trip: a successful write is checked for being canonical, not for reading back `f`'s
   * values.
   */
-trait FallibleTraversalLaws[S, A, E]:
+trait ConditionalTraversalLaws[S, A, E]:
   /** The traversal under test. */
   def traversal: Optic[S, Conditional[E, S], A, Conditional[E, A], MultiFocus[PSVec]]
 
@@ -172,19 +182,19 @@ trait FallibleTraversalLaws[S, A, E]:
         .fold(es => es.toChain.toList == expected, _ => expected.isEmpty)
     }
 
-/** Law equation for lifting a total lens into a fallible chain (`.failing`): composing the lifted
-  * lens with a fallible optic writes through the inner optic at the lens's focus, then puts the
-  * result back with the lens — or reports the inner optic's rejection.
+/** Law equation for lifting a total lens into a fallible chain (`.conditional`): composing the
+  * lifted lens with a fallible optic writes through the inner optic at the lens's focus, then puts
+  * the result back with the lens — or reports the inner optic's rejection.
   */
 trait WriteComposeLaws[S, A, C, E]:
   /** The total outer lens. */
   def lens: PLens[S, S, A, A]
 
   /** The fallible inner optic. */
-  def inner: CondOptional[A, C, E]
+  def inner: ConditionalOptional[A, C, E]
 
-  /** `(lens.failing ∘ inner).replace(c)(s) == inner.replace(c)(lens.get(s)).map(lens.replace(_)(s))`.
+  /** `(lens.conditional ∘ inner).replace(c)(s) == inner.replace(c)(lens.get(s)).map(lens.replace(_)(s))`.
     */
   def composeReplace(s: S, c: C): Boolean =
-    lens.failing[E].andThen(inner).replace(c)(s) ==
+    lens.conditional[E].andThen(inner).replace(c)(s) ==
       inner.replace(c)(lens.get(s)).map(lens.replace(_)(s))

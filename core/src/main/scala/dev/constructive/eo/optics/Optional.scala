@@ -11,7 +11,7 @@ import data.{Affine, Conditional, Snd}
   * inner fallible optic's result type is the outer's write type, so two fallible optics chain
   * through the ordinary fused `Optional` compositions.
   */
-type CondOptional[S, A, E] = Optional[S, Conditional[E, S], A, Conditional[E, A]]
+type ConditionalOptional[S, A, E] = Optional[S, Conditional[E, S], A, Conditional[E, A]]
 
 /** Constructor for `Optional` — the conditionally-present single-focus optic, backed by `Affine`.
   * "An `Optional[S, A]`" is prose shorthand for `Optic[S, S, A, A, Affine]` — there is NO
@@ -52,24 +52,24 @@ object Optional:
   ): Optional[S, T, A, B] =
     new Optional.FromFunctions[S, T, A, B](getOrModify, (s, b) => reverseGet((s, b)))
 
-  /** Construct a fallible Optional ([[CondOptional]]): `getOrModify` reads (`Left` = the miss's
-    * pass-through, the source itself when lenient or a rejection when strict) and `write` builds,
-    * possibly refusing. A focus that is already a rejection is never written: it is returned as is
-    * ([[data.Conditional.rebuildWith]]).
+  /** Construct a fallible Optional ([[ConditionalOptional]]): `getOrModify` reads (`Left` = the
+    * miss's pass-through, the source itself when lenient or a rejection when strict) and `write`
+    * builds, possibly refusing. A focus that is already a rejection is never written: it is
+    * returned as is ([[data.Conditional.rebuildWith]]).
     *
     * @group Constructors
     */
   def conditional[S, A, E](
       getOrModify: S => Either[Conditional[E, S], A],
       write: (S, A) => Conditional[E, S],
-  ): CondOptional[S, A, E] =
+  ): ConditionalOptional[S, A, E] =
     new Optional.FromFunctions[S, Conditional[E, S], A, Conditional[E, A]](
       getOrModify,
       (s, b) => Conditional.rebuildWith(b)(a => write(s, a)),
     )
 
-  /** Any Affine-carrier optic seen as a fallible one ([[SingleFocus.failing]],
-    * [[Optional.failing]]): reads unchanged, a miss passes its `T` through (now a
+  /** Any Affine-carrier optic seen as a fallible one ([[SingleFocus.conditional]],
+    * [[Optional.conditional]]): reads unchanged, a miss passes its `T` through (now a
     * `Conditional[E, T]`), and the write refuses a focus that is already a rejection. `to` re-uses
     * `o`'s carrier value as is — Affine's leftover is `(T, M)` for every shipped Affine optic and
     * `T <: Conditional[E, T]` erases to the same object — so the lift allocates nothing on the
@@ -284,10 +284,11 @@ sealed abstract class Optional[S, T, A, B]
 
   def getOption(s: S): Option[A] = getOrModify(s).toOption
 
-  /** This optional as a fallible one ([[CondOptional]]-shaped): same reads, a write refuses a focus
-    * that is already a rejection. Compose it with fallible optics through the ordinary `andThen`.
+  /** This optional as a fallible one ([[ConditionalOptional]]-shaped): same reads, a write refuses
+    * a focus that is already a rejection. Compose it with fallible optics through the ordinary
+    * `andThen`.
     */
-  def failing[E]: Optional[S, Conditional[E, T], A, Conditional[E, B]] =
+  def conditional[E]: Optional[S, Conditional[E, T], A, Conditional[E, B]] =
     new Optional.Lifted[S, T, A, B, E](this)
 
   /** One outer read: how every fused composition with this optic outside starts. `inline`, with

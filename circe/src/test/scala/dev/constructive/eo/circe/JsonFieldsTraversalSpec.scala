@@ -23,7 +23,7 @@ class JsonFieldsTraversalSpec extends JsonSpecBase:
   import JsonFieldsTraversalSpec.given
 
   /** The multi-field traversal under test: every order's `(name, price)`. */
-  private def namePrices(mode: CondMode = CondMode.Strict) =
+  private def namePrices(mode: ConditionalMode = ConditionalMode.Strict) =
     codecPrism[Basket](mode).items.each.fields(_.name, _.price)
 
   /** Upper-case the name, double the price. */
@@ -36,7 +36,7 @@ class JsonFieldsTraversalSpec extends JsonSpecBase:
   private def runFieldsModify(
       elems: Seq[Json],
       f: NamePrice => NamePrice = identity,
-      mode: CondMode = CondMode.Strict,
+      mode: ConditionalMode = ConditionalMode.Strict,
   ): Conditional[JsonFailure, Json] =
     namePrices(mode).modify(f)(JsonSpecFixtures.basketRoot(elems))
 
@@ -99,7 +99,7 @@ class JsonFieldsTraversalSpec extends JsonSpecBase:
     val elems = Seq(good, brokenElem, Order("z", 3.0, qty = 3).asJson)
     val strictOk = runFieldsModify(elems, shout) ===
       Conditional.reject(JsonFailure.PathMissing(PathStep.Field("price")))
-    val lenientOk = runFieldsModify(elems, shout, CondMode.Lenient).toEither.toOption match
+    val lenientOk = runFieldsModify(elems, shout, ConditionalMode.Lenient).toEither.toOption match
       case Some(out) =>
         val outArr = out.hcursor.downField("items").focus.flatMap(_.asArray)
         (out.hcursor.downField("items").downN(0).downField("name").as[String] === Right("X"))

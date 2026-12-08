@@ -3,8 +3,8 @@ package dev.constructive.eo
 import data.Conditional
 
 /** Capability: the `A` focus inside an `S` can be rewritten by a write that may be refused — the
-  * consuming surface of a fallible optic ([[optics.CondOptional]]). Derived from [[CanModifyP]], so
-  * any fallible optic in scope provides it.
+  * consuming surface of a fallible optic ([[optics.ConditionalOptional]]). Derived from
+  * [[CanModifyP]], so any fallible optic in scope provides it.
   */
 type CanWrite[S, E, A] = CanModifyP[S, Conditional[E, S], A, Conditional[E, A]]
 

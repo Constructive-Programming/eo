@@ -1,6 +1,6 @@
 package dev.constructive.eo
 
-import dev.constructive.eo.data.{CondMode, PSVec}
+import dev.constructive.eo.data.{ConditionalMode, PSVec}
 import dev.constructive.eo.optics.Plated
 import io.circe.{Decoder, Encoder, Json, JsonObject}
 
@@ -24,10 +24,11 @@ import io.circe.{Decoder, Encoder, Json, JsonObject}
   * rewrites.
   *
   * Writes return `Conditional[JsonFailure, Json]`: the new document, or a `Rejection` carrying
-  * every reason the write was refused. A missing focus is a refusal under `CondMode.Strict` (the
-  * default) and a pass-through under `CondMode.Lenient` (`codecPrism[S](CondMode.Lenient)` or
-  * `.withCondMode`). Reads return `Ior[Chain[JsonFailure], _]` (`get` / `getAll`) or are silent
-  * (`getOptionUnsafe` / `getAllUnsafe`).
+  * every reason the write was refused. A missing focus is a refusal under `ConditionalMode.Strict`
+  * (the default) and a pass-through under `ConditionalMode.Lenient`
+  * (`codecPrism[S](ConditionalMode.Lenient)` or `.withConditionalMode`). Reads return
+  * `Ior[Chain[JsonFailure], _]` (`get` / `getAll`) or are silent (`getOptionUnsafe` /
+  * `getAllUnsafe`).
   *
   * Coming from circe-optics `JsonPath` or raw cursors: this is the compile-time-checked equivalent
   * — `codecPrism[Person].address.street` ≈ `root.address.street.string` ≈ an `hcursor.downField`
@@ -35,13 +36,13 @@ import io.circe.{Decoder, Encoder, Json, JsonObject}
   */
 package object circe:
 
-  /** Root-level Prism from Json to a native type `S`, with `CondMode.Strict`. Alias for
+  /** Root-level Prism from Json to a native type `S`, with `ConditionalMode.Strict`. Alias for
     * `JsonPrism.apply` that reads more naturally when composed with `.field`.
     */
   def codecPrism[S: Encoder: Decoder]: JsonPrism[S] = JsonPrism[S]
 
   /** Root-level Prism from Json to a native type `S` with the given miss handling. */
-  def codecPrism[S: Encoder: Decoder](mode: CondMode): JsonPrism[S] = JsonPrism[S](mode)
+  def codecPrism[S: Encoder: Decoder](mode: ConditionalMode): JsonPrism[S] = JsonPrism[S](mode)
 
   /** A [[dev.constructive.eo.optics.Plated]] over the JSON tree itself — the immediate children of
     * a node are an array's elements or an object's field values (a primitive has none). With it,

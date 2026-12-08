@@ -36,8 +36,10 @@ trait JsonSpecBase extends Specification:
   type Json = io.circe.Json
   val Json: io.circe.Json.type = io.circe.Json
 
-  type CondMode = dev.constructive.eo.data.CondMode
-  val CondMode: dev.constructive.eo.data.CondMode.type = dev.constructive.eo.data.CondMode
+  type ConditionalMode = dev.constructive.eo.data.ConditionalMode
+
+  val ConditionalMode: dev.constructive.eo.data.ConditionalMode.type =
+    dev.constructive.eo.data.ConditionalMode
 
   type Conditional[+E, +T] = dev.constructive.eo.data.Conditional[E, T]
   val Conditional: dev.constructive.eo.data.Conditional.type = dev.constructive.eo.data.Conditional

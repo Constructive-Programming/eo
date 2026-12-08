@@ -18,13 +18,13 @@ import data.Conditional
   *   - `eo*` — the EO `JsonPrism` / `JsonTraversal` `modify`, returning
   *     `Conditional[JsonFailure, Json]` (the document itself on success). The street focus adds
   *     three failure rows: `eoStreetStrictMiss` (the street is absent: a `Rejection` with the
-  *     walk's reason), `eoStreetLenientMiss` (same document, `CondMode.Lenient`: the input passes
-  *     through) and `eoStreetRejected` (a hit whose write function refuses). The whole-focus writes
-  *     are paired: `eoStreetPlace` (a partial put: decodes the old street, then writes) against
-  *     `eoStreetCreate` (writes at the path, decoding nothing). Two more cover a street that does
-  *     not decode (present but not a string): `eoStreetUnreadable` (a lenient `modify` refuses with
-  *     `DecodeFailed` — it used to pass the document through) and `eoStreetCreateUnreadable`
-  *     (`create` overwrites it).
+  *     walk's reason), `eoStreetLenientMiss` (same document, `ConditionalMode.Lenient`: the input
+  *     passes through) and `eoStreetRejected` (a hit whose write function refuses). The whole-focus
+  *     writes are paired: `eoStreetPlace` (a partial put: decodes the old street, then writes)
+  *     against `eoStreetCreate` (writes at the path, decoding nothing). Two more cover a street
+  *     that does not decode (present but not a string): `eoStreetUnreadable` (a lenient `modify`
+  *     refuses with `DecodeFailed` — it used to pass the document through) and
+  *     `eoStreetCreateUnreadable` (`create` overwrites it).
   *   - `naive*` — decode the whole `Order`, rebuild via `copy`, re-encode (what you'd write without
   *     optics).
   *   - `hcursor*` — circe's `HCursor` navigation. `.top` replays the zipper to rebuild the root, so

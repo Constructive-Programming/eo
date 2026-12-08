@@ -15,8 +15,8 @@ import org.specs2.mutable.Specification
   * scenario's three cases are now a single composite Result.
   *
   * '''2026-12 fallible writes (#117).''' Circe optics write `Conditional[JsonFailure, _]`, so a
-  * total outer lens joins them through `.failing[JsonFailure]` (its write becomes fallible too) —
-  * the ordinary fused `Optional ∘ Optional` composition from there.
+  * total outer lens joins them through `.conditional[JsonFailure]` (its write becomes fallible too)
+  * — the ordinary fused `Optional ∘ Optional` composition from there.
   */
 class CrossCarrierCompositionSpec extends Specification:
 
@@ -39,9 +39,9 @@ class CrossCarrierCompositionSpec extends Specification:
     val personFields: JOptic[NameAge] = codecPrism[Person].fields(_.name, _.age)
     val adultName: PickFold[NameAge, String] =
       AffineFold(nt => Option.when(nt.age >= 18)(nt.name))
-    // A total lens joins a fallible optic through `.failing`: the composite's write is fallible.
+    // A total lens joins a fallible optic through `.conditional`: the composite's write is fallible.
     def adultOf(b: Box): Option[String] =
-      box.failing[JsonFailure].andThen(personFields).getOption(b).flatMap(adultName.getOption)
+      box.conditional[JsonFailure].andThen(personFields).getOption(b).flatMap(adultName.getOption)
 
     val adultBox = Box(Person("Alice", 30, Address("Main St", 1)).asJson)
     val minorBox = Box(Person("Bob", 12, Address("Oak Ave", 2)).asJson)
@@ -52,7 +52,7 @@ class CrossCarrierCompositionSpec extends Specification:
 
     // ---- (2) single-field ----
     val inner2: JOptic[String] = codecPrism[Person].field(_.name)
-    val envelopeName = envelopePayload.failing[JsonFailure].andThen(inner2)
+    val envelopeName = envelopePayload.conditional[JsonFailure].andThen(inner2)
 
     val validEnv = Envelope("env", Person("Alice", 30, Address("Main St", 1)).asJson)
     val emptyEnv = Envelope("env", Json.obj())
@@ -73,7 +73,7 @@ class CrossCarrierCompositionSpec extends Specification:
       NameAge,
       Conditional[JsonFailure, NameAge],
       Affine,
-    ] = outerGen.failing[JsonFailure].andThen(inner3)
+    ] = outerGen.conditional[JsonFailure].andThen(inner3)
 
     val bump: NameAge => NameAge = p => (name = p.name.toUpperCase, age = p.age + 1)
     val out: Envelope = envelopeNameAge.modify(bump)(validEnv).toEither.toOption.get
@@ -99,7 +99,7 @@ class CrossCarrierCompositionSpec extends Specification:
     s1.and(s2).and(s3)
   }
 
-  // covers: manual composition outer.failing.modify(trav.modify(f)) writes every element,
+  // covers: manual composition outer.conditional.modify(trav.modify(f)) writes every element,
   // a refused element write refuses the composed write, diagnostic case: traversal.modify
   // directly reports the element failure
   "(4) generics lens → JsonTraversal: manual composition (write + refusal + diagnostic)" >> {
@@ -111,7 +111,7 @@ class CrossCarrierCompositionSpec extends Specification:
     val expected = basket.copy(items = basket.items.map(o => o.copy(name = o.name.toUpperCase)))
 
     val writeOk =
-      outer.failing[JsonFailure].modify(trav.modify(_.toUpperCase))(env).map(_.payload) ===
+      outer.conditional[JsonFailure].modify(trav.modify(_.toUpperCase))(env).map(_.payload) ===
         expected.asJson
 
     val brokenArr = Json.arr(Json.fromString("oops"), Order("y").asJson)
@@ -119,7 +119,7 @@ class CrossCarrierCompositionSpec extends Specification:
       Json.obj("owner" -> Json.fromString("Alice"), "items" -> brokenArr)
     val notAnObject = Conditional.reject(JsonFailure.NotAnObject(PathStep.Field("name")))
     val refusedOk = outer
-      .failing[JsonFailure]
+      .conditional[JsonFailure]
       .modify(trav.modify(_.toUpperCase))(env.copy(payload = brokenBasket)) === notAnObject
     val diagOk = trav.modify(_.toUpperCase)(brokenBasket) === notAnObject
 
@@ -136,7 +136,7 @@ class CrossCarrierCompositionSpec extends Specification:
     val env = Envelope("env", mbasket.asJson)
 
     val writeOk = outer
-      .failing[JsonFailure]
+      .conditional[JsonFailure]
       .modify(fieldsT.modify(nt => (name = nt.name.toUpperCase, price = nt.price * 2)))(env)
       .map(_.payload) === mbasket
       .copy(items = Vector(MItem("X", 2.0, 1), MItem("Y", 4.0, 2)))

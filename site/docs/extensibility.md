@@ -77,7 +77,7 @@ directly via `Json.asObject` and `JsonObject.add`, bypassing
 ```scala
 final class JsonPrism[A] private[circe] (
     private[circe] val focus: JsonFocus[A],   // Leaf (flat path) or Fields (parent path + codecs)
-    final val condMode: CondMode,             // Strict: a miss is a Rejection; Lenient: pass-through
+    final val conditionalMode: ConditionalMode,             // Strict: a miss is a Rejection; Lenient: pass-through
 ) extends JsonOpticOps[A, Affine]:            // the public modify / transform / place surface
   // JsonOpticOps[A, F] extends Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], F]
   // and Dynamic (the `.field` selector sugar).
@@ -98,7 +98,7 @@ Look at what's picked here and what's not.
   [Writes that can fail](concepts.md#writes-that-can-fail).
 - **Composition.** JsonPrism composes with every other optic
   family through the existing `Affine` composers. A Lens chain over
-  native Scala values joins it with `.failing[JsonFailure]` and
+  native Scala values joins it with `.conditional[JsonFailure]` and
   `.andThen`; the cross-carrier machinery handles the rest, without
   a single line of new `Composer` code in `eo-circe`.
 - **Storage.** A `JsonFocus[A]` — either a `Leaf` (a flat
@@ -181,7 +181,7 @@ recipe on the multi-focus carrier.
 final class JsonTraversal[A] private[circe] (
     private[circe] val prefix: Array[PathStep],   // root → array, walked once
     private[circe] val focus:  JsonFocus[A],       // per-element (Leaf or Fields)
-    final val condMode: CondMode,
+    final val conditionalMode: ConditionalMode,
 ) extends JsonOpticOps[A, MultiFocus[PSVec]]:      // same write surface as JsonPrism
 ```
 

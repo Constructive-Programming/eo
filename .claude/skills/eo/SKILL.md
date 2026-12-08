@@ -105,7 +105,7 @@ streetP.modify(_.toUpperCase)(json)     // Conditional[JsonFailure, Json]
 multi-field NamedTuple, `.each` for arrays (all-or-nothing writes).
 Writes return `Conditional[JsonFailure, Json]`: the new Json, or a
 `Rejection` with every failure. A miss is refused by default
-(`CondMode.Strict`); `codecPrism[S](CondMode.Lenient)` / `.withCondMode`
+(`ConditionalMode.Strict`); `codecPrism[S](ConditionalMode.Lenient)` / `.withConditionalMode`
 passes it through. Reads (`get` / `getAll`) return `Ior`.
 
 ### A5. JSON byte-buffer edit (no AST)
