@@ -239,7 +239,7 @@ Decision 1 (re-use `Affine`) is superseded for codec optics. Two read states cou
 field is missing" from "the field is there but does not decode". A `Lenient` circe prism therefore
 passed an undecodable focus through `modify` unchanged, so corrupt data looked like success.
 
-`data.BiAffine[A, B]` (in `data/BiAffine.scala`) is its own sealed carrier with three cases:
+`data.BiAffine[A, B]` is its own sealed carrier (in `data/Affine.scala`, beside `Affine`) with three cases; `Affine.Miss` and `Affine.Hit` are cases of both sealed hierarchies, `BiAffine.Unreadable` of `BiAffine` only:
 
 | case | meaning | `modify(f)` | `place(b)` / `replace(b)` | `getOption` |
 |:-----|:--------|:------------|:--------------------------|:------------|
@@ -247,10 +247,12 @@ passed an undecodable focus through `modify` unchanged, so corrupt data looked l
 | `Unreadable(snd, fst)` | the address exists, the focus does not read | the read failure (`fst`), in both modes | rebuilt from `snd` with `b` | `None` |
 | `Hit(snd, b)` | a readable focus | rebuilt with `f(b)` | rebuilt with `b` | `Some(b)` |
 
-- `Affine` is unchanged and is NOT a subtype of `BiAffine`. `Composer[Affine, BiAffine]` raises an
-  `Affine` optic into a new `BiAffine` one (same leftover `X`; `to` maps miss to miss and hit to hit,
-  `from` maps them back and an unreadable focus to the source's miss), modelled on
-  `Affine.either2affine`. Lenses and prisms reach `BiAffine` through `Affine` (`tuple2bi`,
+- `Affine` is NOT a subtype of `BiAffine`; only the two leaf classes are shared.
+  `Composer[Affine, BiAffine]` raises an `Affine` optic into a new `BiAffine` one with the same
+  leftover `X`: `to` hands the source's miss / hit on as is and `from` hands them back as is, so
+  neither direction allocates. Its `from` is never given an `Unreadable` (the raised optic never
+  reads one, and every caller of `from` passes only values derived from that optic's own `to`);
+  that branch is an unreachable-invariant guard. Lenses and prisms reach `BiAffine` through `Affine` (`tuple2bi`,
   `either2bi`). There is no `Composer[BiAffine, Affine]`: a carrier is raised, never lowered.
 - No `asInstanceOf` between the two carriers; `BiAffine.assoc` and `Affine.assoc` are separate
   instances.

@@ -1,7 +1,7 @@
 package dev.constructive.eo.circe
 
 import cats.data.{Chain, Ior, NonEmptyChain}
-import dev.constructive.eo.data.{BiAffine, MissMode, Written}
+import dev.constructive.eo.data.{Affine, BiAffine, MissMode, Written}
 import io.circe.*
 
 import JsonWalk.{getOrElse, settle, WalkResult}
@@ -45,7 +45,7 @@ sealed abstract private[circe] class JsonFocus[A]:
           writer,
           Written.reject(JsonFailure.DecodeFailed(terminalStep, df)),
         )
-      case Right(a) => new BiAffine.Hit[JsonFocus.Seam[A], A](writer, a)
+      case Right(a) => new Affine.Hit[JsonFocus.Seam[A], A](writer, a)
 
   /** The terminal frame of a fused write: decode `cur`, apply `f` (which may refuse), re-encode
     * through `encode`. A decode failure or a refusal aborts the walk, so no partial rebuild is
@@ -66,7 +66,7 @@ sealed abstract private[circe] class JsonFocus[A]:
     JsonFocus.Seam[A],
     A,
   ] =
-    new BiAffine.Miss[JsonFocus.Seam[A]](
+    new Affine.Miss[JsonFocus.Seam[A]](
       if mode == MissMode.Strict then Written.reject(failure) else json
     )
 
@@ -214,7 +214,7 @@ private[circe] object JsonFocus:
         case Right(obj)    =>
           readFields(obj) match
             case Left(failures) =>
-              new BiAffine.Miss[Seam[A]](
+              new Affine.Miss[Seam[A]](
                 if mode == MissMode.Strict then Written.rejectAll(failures) else json
               )
             case Right(sub) =>

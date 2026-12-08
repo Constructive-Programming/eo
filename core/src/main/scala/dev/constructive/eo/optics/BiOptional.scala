@@ -26,13 +26,13 @@ object BiOptional:
   type Write[S, A, E] = (S, A) => Written[E, S]
 
   /** The focus `a` read from `s`. */
-  def hit[S, A, E](s: S, a: A): Read[S, A, E] = new BiAffine.Hit[(Written[E, S], S), A](s, a)
+  def hit[S, A, E](s: S, a: A): Read[S, A, E] = new Affine.Hit[(Written[E, S], S), A](s, a)
 
   /** No focus: `passThrough` is what every write returns — the source when lenient, a rejection
     * when strict.
     */
   def miss[S, E](passThrough: Written[E, S]): Read[S, Nothing, E] =
-    new BiAffine.Miss[(Written[E, S], S)](passThrough)
+    new Affine.Miss[(Written[E, S], S)](passThrough)
 
   /** The focus is addressed in `s` but does not read: a `modify` refuses with `failure`, a
     * `replace` still writes.
@@ -103,8 +103,8 @@ private[optics] object FallibleOptional:
       restore = restore,
       keep = s =>
         o.to(s) match
-          case h: Affine.Hit[o.X, A] => new BiAffine.Hit[K, A](h.snd, h.b)
-          case m: Affine.Miss[o.X]   => new BiAffine.Miss[K](o.from(m)),
+          case h: Affine.Hit[o.X, A] => new Affine.Hit[K, A](h.snd, h.b)
+          case m: Affine.Miss[o.X]   => new Affine.Miss[K](o.from(m)),
     )
 
   /** A fused composition: every operation supplied by [[FallibleOptional.andThen]], each tearing
@@ -190,15 +190,15 @@ sealed abstract class FallibleOptional[S, T, A, B]
     new FallibleOptional.Fused[S, T, C, D, M2](
       keep = s =>
         to(s) match
-          case m: BiAffine.Miss[X]       => new BiAffine.Miss[(T, M2)](m.fst)
+          case m: Affine.Miss[X]         => new Affine.Miss[(T, M2)](m.fst)
           case u: BiAffine.Unreadable[X] => new BiAffine.Unreadable[(T, M2)](u, u.fst)
-          case h: BiAffine.Hit[X, A]     =>
+          case h: Affine.Hit[X, A]       =>
             inner.to(h.b) match
-              case im: BiAffine.Miss[inner.X] => new BiAffine.Miss[(T, M2)](rebuild(h.snd, im.fst))
+              case im: Affine.Miss[inner.X] => new Affine.Miss[(T, M2)](rebuild(h.snd, im.fst))
               case iu: BiAffine.Unreadable[inner.X] =>
                 new BiAffine.Unreadable[(T, M2)]((h.snd, iu.snd), rebuild(h.snd, iu.fst))
-              case ih: BiAffine.Hit[inner.X, C] =>
-                new BiAffine.Hit[(T, M2), C]((h.snd, ih.snd), ih.b),
+              case ih: Affine.Hit[inner.X, C] =>
+                new Affine.Hit[(T, M2), C]((h.snd, ih.snd), ih.b),
       restore = (m, d) =>
         m match
           case u: BiAffine.Unreadable[X @unchecked] => u.fst

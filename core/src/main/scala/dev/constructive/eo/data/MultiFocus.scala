@@ -817,7 +817,7 @@ object MultiFocusK:
   private inline def biElement[S, T, A, B](o: Optic[S, T, A, B, BiAffine], x: BiAffine[o.X, A])(
       inline b: B
   ): T =
-    x.cases(o.from(_), o.from(_), h => o.from(new BiAffine.Hit[o.X, B](h.snd, b)))
+    x.cases(o.from(_), o.from(_), h => o.from(new Affine.Hit[o.X, B](h.snd, b)))
 
   /** Fallible optional → MultiFocus[F]. `X` is the element's own read (miss, unreadable or hit), so
     * nothing is re-wrapped and an unreadable element keeps its address and read failure: a hit

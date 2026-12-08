@@ -94,30 +94,68 @@ class FallibleWriteSpec extends Specification:
       (g, r) => r :: g.tail,
     )
 
+  type Grid = List[List[Int]]
+  def no(e: String): Written[String, Grid] = Written.reject(e)
+  val long = List(List(1, 2, 3, 4))
+
+  // (source, modify(_ + 1), replace(5))
+  val table: List[(Grid, Written[String, Grid], Written[String, Grid])] = List(
+    (Nil, no("no row"), no("no row")),
+    (long, no("row too long"), no("row too long")),
+    (List(Nil), no("empty"), no("empty")),
+    (List(List(-1, 2)), no("corrupt: -1"), List(List(5, 2))),
+    (List(List(1, 2)), List(List(2, 2)), List(List(5, 2))),
+  )
+
+  val strictHead: Bi[List[Int], Int] = FallibleFixtures.checkedHead(MissMode.Strict)
+  def seamPlace(chain: Bi[Grid, Int], s: Grid) = chain.from(chain.to(s).placed(5))
+
+  // `affine2bi.from` treats an `Unreadable` as unreachable, which rests on `BiAffine.assoc`
+  // handing an outer optic's `from` only the `Unreadable` values that outer's own `to` produced.
+  // The generic chain's outer records both sides to check it.
   "composition: miss, unreadable and hit on either side, fused and generic" >> {
+    val produced, foreign = collection.mutable.ArrayBuffer.empty[AnyRef]
+    val outer: Bi[Grid, List[Int]] = firstRow
+    val spy = new Bi[Grid, List[Int]]:
+      type X = outer.X
+      def to(g: Grid): BiAffine[X, List[Int]] =
+        val x = outer.to(g)
+        x match
+          case u: BiAffine.Unreadable[?] => produced += u
+          case _                         => ()
+        x
+      def from(xb: BiAffine[X, Written[String, List[Int]]]): Written[String, Grid] =
+        xb match
+          case u: BiAffine.Unreadable[?] if !produced.exists(_ eq u) => foreign += u
+          case _                                                     => ()
+        outer.from(xb)
     val fused = firstRow.andThen(FallibleFixtures.checkedHead(MissMode.Strict))
-    val generic: Bi[List[List[Int]], Int] =
-      (firstRow: Bi[List[List[Int]], List[Int]])
-        .andThen(FallibleFixtures.checkedHead(MissMode.Strict): Bi[List[Int], Int])
-    def no(e: String): Written[String, List[List[Int]]] = Written.reject(e)
-    val long = List(List(1, 2, 3, 4))
-    // (source, modify(_ + 1), replace(5))
-    val table = List(
-      (Nil, no("no row"), no("no row")),
-      (long, no("row too long"), no("row too long")),
-      (List(Nil), no("empty"), no("empty")),
-      (List(List(-1, 2)), no("corrupt: -1"), List(List(5, 2)): Written[String, List[List[Int]]]),
-      (List(List(1, 2)), List(List(2, 2)): Written[String, List[List[Int]]], List(List(5, 2))),
-    )
-    def seamPlace(s: List[List[Int]]) = generic.from(generic.to(s).placed(5))
+    val generic = spy.andThen(strictHead)
     table
       .map { (s, modified, placed) =>
         (fused.modify(_ + 1)(s) === modified)
           .and(fused.replace(5)(s) === placed)
           .and(generic.modify(_ + 1)(s) === modified)
-          .and(seamPlace(s) === placed)
+          .and(seamPlace(generic, s) === placed)
           .and(fused.getOption(s) === generic.getOption(s))
       }
+      .reduce(_ and _)
+      .and(produced.size === 3) // the long row, read by modify, the seam and getOption
+      .and(foreign.isEmpty === true)
+  }
+
+  "a raised Affine outer composed with an unreadable inner never reaches the guard" >> {
+    val rowA: Af[Grid, List[Int]] =
+      Optional[Grid, Written[String, Grid], List[Int], Written[String, List[Int]]](
+        g => g.headOption.toRight(Written.reject("no row")),
+        (g, r) => Written.rebuildWith(r)(_ :: g.tail),
+      )
+    val chain = rowA.andThen(strictHead)
+    table
+      .filterNot(_._1 == long)
+      .map((s, modified, placed) =>
+        (chain.modify(_ + 1)(s) === modified).and(seamPlace(chain, s) === placed)
+      )
       .reduce(_ and _)
   }
 

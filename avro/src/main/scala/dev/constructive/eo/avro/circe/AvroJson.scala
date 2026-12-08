@@ -12,7 +12,7 @@ import dev.constructive.eo.avro.{
   AvroTraversal
 }
 import dev.constructive.eo.circe.JsonPrism
-import dev.constructive.eo.data.{Affine, BiAffine, MultiFocus, PSVec}
+import dev.constructive.eo.data.{Affine, MultiFocus, PSVec}
 import dev.constructive.eo.optics.{Getter, MendTearPrism, Optic, Prism}
 import io.circe.Json
 import java.nio.ByteBuffer
@@ -551,7 +551,7 @@ final private class JsonAvroFace(
 
   def to(json: Json): Affine[X, AvroBytes] =
     rawPrism.to(json) match
-      case h: BiAffine.Hit[rawPrism.X, Json] =>
+      case h: Affine.Hit[rawPrism.X, Json] =>
         AvroJson.jsonToValue(h.b, schema, AbsentField.Refuse) match
           case Some(value) =>
             new Affine.Hit[X, AvroBytes]((h.b, h.snd), AvroBinaryCursor.writeDatum(value, schema))
