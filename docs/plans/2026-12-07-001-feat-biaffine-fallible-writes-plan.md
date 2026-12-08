@@ -3,7 +3,8 @@
 Status: proposed, revised 2026-12-08. Maintainer decisions:
 
 1. Fallible writes ("BiAffine") **re-use the `Affine` carrier and the `Optional` family** instead of
-   adding a parallel carrier: no new arms, instances, composers or fused paths.
+   adding a parallel carrier: no new arms, instances, composers or fused paths. **Superseded for
+   codec optics on 2026-12-08: see section 8.**
 2. Multi-focus writes are **all-or-nothing**: every refusal is collected, no partially written document.
 3. The `*Ior` write tier and circe's `*Unsafe` writes are **removed in 2.0**.
 4. circe, avro and jsoniter all support **strict and lenient miss handling**, chosen at construction
@@ -231,3 +232,33 @@ Smallest useful slice: P0–P4.
 Risks: inference through `Written` (P0); a `Rejection` must never be a legitimate focus (document per
 module); Strict default breaks silent pass-through users (CHANGELOG); jsoniter scanner must not slow
 hits; avro has no Native build (Native law coverage via circe and jsoniter).
+
+## 8. Decision 2026-12-08: a third read state, the `BiAffine` carrier
+
+Decision 1 (re-use `Affine`) is superseded for codec optics. Two read states could not tell "the
+field is missing" from "the field is there but does not decode". A `Lenient` circe prism therefore
+passed an undecodable focus through `modify` unchanged, so corrupt data looked like success.
+
+`data.BiAffine[A, B]` adds a third case beside `Affine.Miss` and `Affine.Hit`:
+
+| case | meaning | `modify(f)` | `place(b)` / `replace(b)` | `getOption` |
+|:-----|:--------|:------------|:--------------------------|:------------|
+| `Miss(fst)` | no focus at that address | pass-through per `MissMode` | pass-through per `MissMode` | `None` |
+| `Unreadable(snd, fst)` | the address exists, the focus does not read | the read failure (`fst`), in both modes | rebuilt from `snd` with `b` | `None` |
+| `Hit(snd, b)` | a readable focus | rebuilt with `f(b)` | rebuilt with `b` | `Some(b)` |
+
+- `Affine` is a subtype of `BiAffine`, so `Composer[Affine, BiAffine]` is free (a cast) and the
+  existing `Optional` family is unchanged.
+- `optics.FallibleOptional` is the single-focus optic over `BiAffine`; `BiOptional[S, A, E]` is its
+  `Written` alias, built by `BiOptional(read, write)`. `.failing` lifts any Affine-carried optic.
+- Composition: outer miss gives miss; outer unreadable gives unreadable, whose `place` refuses with
+  the outer read failure; outer hit with inner miss gives miss (written back through the outer);
+  outer hit with inner unreadable gives unreadable, whose `place` writes through both seams.
+- `BiAffine.assoc` is the one associativity instance; `Affine.assoc` is the same instance re-typed.
+- Multi-focus lifts treat an unreadable element as a miss that passes its failure through, so a
+  traversal `modify` refuses it and a traversal `place` cannot overwrite it.
+- Laws: `getOrFailConsistent` covers unreadable sources; new `unreadableModifyRefuses` and
+  `unreadablePlaceOverwrites`; negative fixtures N11 (lenient pass-through of an unreadable focus,
+  the circe bug) and N12 (place refuses an unreadable focus).
+- eo-circe: `JsonPrism` / `JsonTraversal` are `BiAffine`-carried. jsoniter and avro stay on
+  `Affine` for now.

@@ -11,8 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **core: fallible writes (#117).** `data.Written[E, T]` (the written `T` itself, or a
   `data.Rejection` carrying one or more failures; accumulating `Applicative`),
-  `optics.BiOptional[S, A, E]` (an `Optional` whose `T` / `B` are `Written`: still the `Affine`
-  carrier, so fallible optics chain through the ordinary fused `andThen`), `Optional.fallible`,
+  the `data.BiAffine` carrier (`Affine` plus a third case, `BiAffine.Unreadable`: the focus is
+  addressed but does not read; `Affine` is a subtype, so every `Affine` optic lifts for free),
+  `optics.FallibleOptional` / `optics.BiOptional[S, A, E]` (the fallible single-focus optic over
+  `BiAffine`, built with `BiOptional(read, write)` from a three-way read — `BiOptional.hit` /
+  `miss` / `unreadable` — and a `(S, A) => Written[E, S]` write; `modify` on an unreadable focus
+  refuses with the read failure, `replace` overwrites it; fused `andThen`), `Optional.fallible`,
   `.failing[E]` on single-focus optics and `Optional` (a total optic joins a fallible chain),
   `Traversal#failing[E]` (all-or-nothing: one rejection with every refusal, never a partial
   write), `data.MissMode` (`Strict` / `Lenient`), and the `CanWrite[S, E, A]` capability with
@@ -21,7 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `WriteComposeTests`). The laws assume no round trip — a codec need not satisfy
   `decode(encode(a)) == a` — so they compare written sources only: `modify` is read-then-`place`,
   the last `place` wins, a written source is canonical (re-writing what reads back is a no-op),
-  plus refusal, miss-mode and read/write-agreement laws. A module whose fused writes differ from
+  plus refusal, miss-mode and read/write-agreement laws, and for an unreadable focus
+  `unreadableModifyRefuses` / `unreadablePlaceOverwrites` (negative fixtures N11 / N12). A module whose fused writes differ from
   the carrier seam overrides the laws' `write` / `place`.
 
 - **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
@@ -85,8 +90,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Migration: `Ior.Right(json)` → `json`; match on `.fold(failures => …, json => …)` or
   `.toEither` instead of `Ior.Both` / `Ior.Left`; compose a total optic in front with
   `lens.failing[JsonFailure].andThen(jsonPrism)`; consume with `CanWrite[T, JsonFailure, A]`
-  instead of `CanModify[T, A]`. On `OrderCirceBench.eoStreet` a hit allocates as before.
-- **eo-laws: `FallibleWriteLaws.optic`** is any `Optic[S, Written[E, S], A, Written[E, A], Affine]`
+  instead of `CanModify[T, A]`. A focus that is present but does not decode is now
+  `BiAffine.Unreadable` (the carrier is `BiAffine`, not `Affine`): `modify` refuses it with
+  `DecodeFailed` in BOTH modes — a `Lenient` prism no longer passes undecodable data through
+  unchanged — while `place` overwrites it; a navigation miss is still governed by `MissMode`.
+  Migration for the old lenient behaviour: `prism.modify(f)(json).getOrElse(json)`.
+  On `OrderCirceBench.eoStreet` a hit allocates as before.
+- **eo-laws: `FallibleWriteLaws.optic`** is any `Optic[S, Written[E, S], A, Written[E, A], BiAffine]`
   (was `BiOptional`), so module optics such as `JsonPrism` run the laws directly.
 - **BREAKING — core: `Unfold` has no read side.** `Unfold[T, B, F]` is now
   `Optic[Nothing, T, Nothing, B, Forget[F]]`: read-side operations no longer type-check instead of

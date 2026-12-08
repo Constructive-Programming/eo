@@ -246,13 +246,12 @@ Unit-context composition normalization remains open.
 ## Writes that can fail
 
 Some writes can be refused: an encoder rejects a value, a path is
-missing from the document, a validation fails. eo puts the failure
-in the optic's result types, not in a new carrier. A fallible
-optic is an ordinary `Optional` whose `T` and `B` are
-`Written[E, _]`:
+missing from the document, a validation fails, the stored value is
+corrupt. eo puts the failure in the optic's result types: a fallible
+optic's `T` and `B` are `Written[E, _]`:
 
 ```scala
-type BiOptional[S, A, E] = Optional[S, Written[E, S], A, Written[E, A]]
+type BiOptional[S, A, E] = FallibleOptional[S, Written[E, S], A, Written[E, A]]
 ```
 
 `Written[E, T]` is either the written `T` itself or a `Rejection`
@@ -260,25 +259,60 @@ carrying one or more failures `E`. A successful write returns its
 value unboxed (`T` is a subtype of `Written[E, T]`), so a plain
 `A => A` is a valid write function and only a refusal allocates.
 
-The carrier stays `Affine`, and both of its arms already fit:
+The carrier is `BiAffine`: `Affine`'s two cases plus a third. A read
+lands in one of three states:
 
-- a **miss** passes its `T` through. A *lenient* miss passes the
-  source through, as any `Optional` does; a *strict* miss passes a
-  `Rejection` saying why the focus was not found. `MissMode.Strict`
-  / `MissMode.Lenient` name the two choices.
-- a **hit** rebuilds through `rebuild(m, b)`, which may return a
-  `Rejection`. A focus `b` that is already a rejection (the caller's
-  function or an inner optic refused) is returned unchanged
-  (`Written.rebuildWith`).
+- **missing** (`Affine.Miss`): there is no focus. The miss passes
+  its `T` through. A *lenient* miss passes the source through, as
+  any `Optional` does; a *strict* miss passes a `Rejection` saying
+  why the focus was not found. `MissMode.Strict` /
+  `MissMode.Lenient` name the two choices, and they govern absence
+  only.
+- **unreadable** (`BiAffine.Unreadable`): the focus is there but its
+  value does not read (a codec cannot decode it). A `modify` has
+  nothing to run its function on, so it refuses with the read
+  failure, in either mode: corrupt data never passes through
+  silently. A whole-focus `replace` does not need the old value, so
+  it overwrites it.
+- **readable** (`Affine.Hit`): the write rebuilds through
+  `rebuild(m, b)`, which may return a `Rejection`. A focus `b` that
+  is already a rejection (the caller's function or an inner optic
+  refused) is returned unchanged (`Written.rebuildWith`).
 
-Because an inner fallible optic's `T` is exactly the outer's `B`,
-two fallible optics chain through the ordinary fused `andThen`. A
-total optic joins a chain with `.failing[E]`, which keeps its reads
-and lets its write pass a rejection through:
+`Affine` is a subtype of `BiAffine`, so an ordinary optional lifts
+into a fallible chain for free. `BiOptional(read, write)` builds a
+fallible optic from a three-way read; `Optional.fallible` takes a
+two-way one (never unreadable):
 
 ```scala mdoc:silent
 import dev.constructive.eo.data.Written
+import dev.constructive.eo.optics.BiOptional
 
+// The head of a list of stock counts; a negative count is corrupt.
+val firstStock = BiOptional[List[Int], Int, String](
+  {
+    case Nil                   => BiOptional.miss(Written.reject("no shelves"))
+    case l @ (n :: _) if n < 0 => BiOptional.unreadable(l, s"corrupt count: $n")
+    case l @ (n :: _)          => BiOptional.hit(l, n)
+  },
+  (l, n) => if n < 0 then Written.reject(s"negative stock: $n") else n :: l.tail,
+)
+```
+
+```scala mdoc
+firstStock.modify(_ + 1)(List(4, 7))
+firstStock.modify(_ + 1)(List(-2, 7))
+firstStock.replace(0)(List(-2, 7))
+```
+
+Because an inner fallible optic's `T` is exactly the outer's `B`,
+two fallible optics chain through a fused `andThen` (an outer
+unreadable focus makes the chain unreadable, and its `replace`
+refuses: there is no inner value to write into). A total optic joins
+a chain with `.failing[E]`, which keeps its reads
+and lets its write pass a rejection through:
+
+```scala mdoc:silent
 case class Shelf(stock: Int)
 
 val stockL = Lens[Shelf, Int](_.stock, (s, n) => s.copy(stock = n))

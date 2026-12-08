@@ -164,8 +164,10 @@ An empty array leaves the Json unchanged. Writes are
 is one `Rejection` carrying every element's failure, and no
 partially rewritten document is ever returned. A missing prefix is
 a miss like any other (strict: refused; lenient: unchanged), and so
-is an element whose focus is missing or does not decode — under
-`MissMode.Lenient` that element is skipped and keeps its Json.
+is an element whose focus is missing — under `MissMode.Lenient` that
+element is skipped and keeps its Json. An element whose focus is
+there but does not decode is [unreadable](#unreadable-foci): a
+`modify` refuses it in either mode, a `place` overwrites it.
 `JsonTraversal` is an `Optic` on the `MultiFocus[PSVec]` carrier,
 so the generic `.all` / `.foldMap` / `.modify` work on it too.
 
@@ -268,9 +270,10 @@ Every write — `modify` / `transform` / `place` / `transfer` on
 `failures` is a `NonEmptyChain[JsonFailure]`; it is returned for:
 
 - a **miss** under `MissMode.Strict`: the walk's reason
-  (`PathMissing`, `NotAnObject`, `NotAnArray`, `IndexOutOfRange`) or
-  a focus that does not decode (`DecodeFailed`). A `.fields` focus
-  reports every missing field.
+  (`PathMissing`, `NotAnObject`, `NotAnArray`, `IndexOutOfRange`). A
+  `.fields` focus reports every missing field.
+- an **unreadable focus** (the focus is there but does not decode):
+  `DecodeFailed`, from a `modify`, in either mode.
 - a **refusal from your function**: `modify` takes
   `A => Written[JsonFailure, A]`, so a plain `A => A` works and
   `Written.reject(failure)` refuses that focus.
@@ -316,7 +319,9 @@ codecPrism[Basket].items.each.name.modify(_.toUpperCase)(brokenBasket)
 
 ### Strict and lenient misses
 
-`MissMode` picks what a write that finds no focus returns:
+`MissMode` picks what a write that finds no focus returns. It
+governs absence only: a focus that is there but does not decode is
+[unreadable](#unreadable-foci), whatever the mode.
 
 | Mode | A miss returns | Pick it when |
 |------|----------------|--------------|
@@ -338,6 +343,37 @@ lenientNames.modify(_.toUpperCase)(brokenBasket).map(_.noSpacesSortKeys)
 Under `Lenient`, the element that is not an `Order` keeps its Json
 and the others are rewritten — the traversal's "no focus, no edit".
 A refusal from your function is still a refusal in either mode.
+
+### Unreadable foci
+
+A read has three outcomes, not two: the focus is **missing** (the
+path is not in the document), **unreadable** (the path is there,
+but its value does not decode as `A`) or **readable**. The optics
+sit on the `BiAffine` carrier, whose `Unreadable` case keeps the
+decode failure and the writer for that place in the document:
+
+- `modify` refuses an unreadable focus with `DecodeFailed`, in both
+  modes. Your function has no value to run on, and passing the
+  document through would hide corrupt data.
+- `place` / `transfer` / the generic `.replace` overwrite it: they
+  never decode the old focus.
+- the reads report it: `getOption` / `getOptionUnsafe` are `None`,
+  `get` is an `Ior.Left` with the `DecodeFailed`.
+
+```scala mdoc
+val corruptStreet = json.hcursor
+  .downField("address").downField("street").set(Json.fromInt(7)).top.get
+val lenientStreet = streetP.withMissMode(MissMode.Lenient)
+
+lenientStreet.modify(_.toUpperCase)(corruptStreet).isRejected
+lenientStreet.place("Elm St")(corruptStreet).map(_.noSpacesSortKeys)
+```
+
+**Changed in 2.0.** Until this change a focus that did not decode
+was a *miss*: under `MissMode.Lenient` a `modify` returned the
+document unchanged and reported nothing. It now refuses. To keep
+skipping undecodable values, handle the rejection
+(`.getOrElse(input)`), or `place` a fresh value to repair them.
 
 ### Reads keep their `Ior`
 
@@ -365,12 +401,12 @@ flowchart TD
   walk -- "field absent" --> pathMissing["PathMissing"]
   walk -- "at on non-array" --> notArr["NotAnArray"]
   walk -- "index out of range" --> idxOOR["IndexOutOfRange"]
-  walk -- "decoder refused" --> decodeFail["DecodeFailed"]
+  walk -- "decoder refused (modify)" --> decodeFail["DecodeFailed"]
+  decodeFail --> rejected
   notObj --> mode{MissMode}
   pathMissing --> mode
   notArr --> mode
   idxOOR --> mode
-  decodeFail --> mode
   mode -- Strict --> rejected
   mode -- Lenient --> unchanged(["input Json"])
   walk -- "focus found" --> f{"your function"}
@@ -421,9 +457,10 @@ writes. Reads are unchanged.
 | `modify(f): (Json \| String) => Ior[Chain[JsonFailure], Json]` | `modify(f): (Json \| String) => Written[JsonFailure, Json]` (also `transform`, `place`, `transfer`) |
 | `Ior.Right(json)` | `json` itself |
 | `Ior.Both(chain, inputJson)` on a miss | strict: `Rejection(chain)`; lenient: the input Json |
+| `Ior.Both(DecodeFailed, inputJson)`: the focus did not decode | `Rejection(DecodeFailed)` in both modes (`modify`); `place` overwrites |
 | `Ior.Both(chain, partialJson)` on a traversal | strict: `Rejection(every element's failures)`, no partial Json; lenient: the rewritten Json, unfocusable elements kept |
 | `modifyUnsafe(f)` / `transformUnsafe` / `placeUnsafe` / `transferUnsafe` | `codecPrism[S](MissMode.Lenient)…modify(f)` (or `.withMissMode(MissMode.Lenient)`), then `.getOrElse(input)` |
-| `Optic[Json, Json, A, A, Affine]` | `Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], Affine]` |
+| `Optic[Json, Json, A, A, Affine]` | `Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], BiAffine]` |
 | `lens.andThen(jsonPrism)` | `lens.failing[JsonFailure].andThen(jsonPrism)` |
 | `CanModify[T, A]` evidence from a `JsonPrism` | `CanWrite[T, JsonFailure, A]` (`t.write[A, JsonFailure](f)`) |
 
