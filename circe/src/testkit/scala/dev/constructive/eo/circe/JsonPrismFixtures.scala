@@ -1,6 +1,6 @@
 package dev.constructive.eo.circe
 
-import dev.constructive.eo.data.{MissMode, Written}
+import dev.constructive.eo.data.{BiAffine, MissMode, Written}
 import dev.constructive.eo.laws.FallibleWriteLaws
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.syntax.*
@@ -60,7 +60,7 @@ object JsonPrismFixtures:
     */
   def fallibleLaws[A](p: JsonPrism[A], m: MissMode): FallibleWriteLaws[Json, A, JsonFailure] =
     new FallibleWriteLaws[Json, A, JsonFailure]:
-      val optic = p
+      val optic = p.morph[BiAffine]
       val mode = m
       override def write(f: A => Written[JsonFailure, A])(s: Json) = p.modify(f)(s)
       override def place(a: A)(s: Json) = p.place(a)(s)

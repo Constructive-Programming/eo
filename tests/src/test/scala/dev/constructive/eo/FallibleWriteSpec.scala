@@ -3,7 +3,7 @@ package dev.constructive.eo
 import cats.data.NonEmptyChain
 import cats.syntax.all.*
 
-import data.{Affine, Rejection, Written}
+import data.{BiAffine, MissMode, Rejection, Written}
 import optics.BiOptional
 
 /** Behaviour of fallible writes (#117) beyond what `FallibleWriteLaws` states: chains of two
@@ -41,12 +41,52 @@ class FallibleWriteSpec extends Specification:
     chain.getOption(hit) === Some("elm")
   }
 
-  "the generic Optic andThen (Affine assoc) agrees" >> {
-    type Bi[S, A] = Optic[S, Written[String, S], A, Written[String, A], Affine]
+  type Bi[S, A] = Optic[S, Written[String, S], A, Written[String, A], BiAffine]
+
+  "the generic Optic andThen (BiAffine assoc) agrees" >> {
     val generic: Bi[Address, String] =
       (street: Bi[Address, Street]).andThen(name: Bi[Street, String])
     generic.modify(_ + "!")(hit) === Address(Some(Street("elm!")))
     generic.modify(_ + "!!!!")(hit).isRejected === true
+  }
+
+  // The composition table: outer = the first row of a grid (a row longer than 3 is unreadable),
+  // inner = that row's checked head (a negative head is unreadable).
+  val firstRow: BiOptional[List[List[Int]], List[Int], String] =
+    BiOptional[List[List[Int]], List[Int], String](
+      {
+        case Nil                          => BiOptional.miss(Written.reject("no row"))
+        case g @ (r :: _) if r.length > 3 => BiOptional.unreadable(g, "row too long")
+        case g @ (r :: _)                 => BiOptional.hit(g, r)
+      },
+      (g, r) => r :: g.tail,
+    )
+
+  "composition: miss, unreadable and hit on either side, fused and generic" >> {
+    val fused = firstRow.andThen(FallibleFixtures.checkedHead(MissMode.Strict))
+    val generic: Bi[List[List[Int]], Int] =
+      (firstRow: Bi[List[List[Int]], List[Int]])
+        .andThen(FallibleFixtures.checkedHead(MissMode.Strict): Bi[List[Int], Int])
+    def no(e: String): Written[String, List[List[Int]]] = Written.reject(e)
+    val long = List(List(1, 2, 3, 4))
+    // (source, modify(_ + 1), replace(5))
+    val table = List(
+      (Nil, no("no row"), no("no row")),
+      (long, no("row too long"), no("row too long")),
+      (List(Nil), no("empty"), no("empty")),
+      (List(List(-1, 2)), no("corrupt: -1"), List(List(5, 2)): Written[String, List[List[Int]]]),
+      (List(List(1, 2)), List(List(2, 2)): Written[String, List[List[Int]]], List(List(5, 2))),
+    )
+    def seamPlace(s: List[List[Int]]) = generic.from(generic.to(s).placed(5))
+    table
+      .map { (s, modified, placed) =>
+        (fused.modify(_ + 1)(s) === modified)
+          .and(fused.replace(5)(s) === placed)
+          .and(generic.modify(_ + 1)(s) === modified)
+          .and(seamPlace(s) === placed)
+          .and(fused.getOption(s) === generic.getOption(s))
+      }
+      .reduce(_ and _)
   }
 
   "the Applicative accumulates every rejection" >> {

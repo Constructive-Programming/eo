@@ -1,6 +1,6 @@
 package dev.constructive.eo
 
-import data.{Affine, MissMode, MultiFocus, PSVec, Written}
+import data.{Affine, BiAffine, MissMode, MultiFocus, PSVec, Written}
 import optics.{BiOptional, Iso, Lens, Optic, Optional, PLens, Prism, Traversal}
 
 /** Fallible-write fixtures shared by the munit law suite and the specs2 negative-fixture spec.
@@ -14,7 +14,7 @@ object FallibleFixtures:
 
   /** A fallible single-focus optic on a list of quantities, as the laws see it. */
   type FallibleList =
-    Optic[List[Int], Written[String, List[Int]], Int, Written[String, Int], Affine]
+    Optic[List[Int], Written[String, List[Int]], Int, Written[String, Int], BiAffine]
 
   private def refuseNegative(l: List[Int], h: Int): Written[String, List[Int]] =
     if h < 0 then Written.reject(s"negative: $h") else h :: l.tail
@@ -27,6 +27,37 @@ object FallibleFixtures:
           .toRight(if mode == MissMode.Strict then Written.reject("empty") else l),
       refuseNegative,
     )
+
+  /** Head of a list where a negative head is corrupt data: a three-way read (missing, unreadable,
+    * readable) built with [[BiOptional.apply]]. A write of a negative value is refused; a `replace`
+    * overwrites a corrupt head.
+    */
+  def checkedHead(mode: MissMode): BiOptional[List[Int], Int, String] =
+    checkedHeadWith(mode, refuseNegative)
+
+  private def checkedHeadWith(
+      mode: MissMode,
+      write: (List[Int], Int) => Written[String, List[Int]],
+  ): BiOptional[List[Int], Int, String] =
+    BiOptional[List[Int], Int, String](
+      {
+        case Nil =>
+          BiOptional.miss(if mode == MissMode.Strict then Written.reject("empty") else Nil)
+        case l @ (h :: _) if h < 0 => BiOptional.unreadable(l, s"corrupt: $h")
+        case l @ (h :: _)          => BiOptional.hit(l, h)
+      },
+      write,
+    )
+
+  /** Every inner list's [[checkedHead]], all-or-nothing: an outer `Traversal.failing` composed with
+    * the fallible optic, so an element can be missing or unreadable.
+    */
+  def eachCheckedHead(
+      mode: MissMode
+  ): Optic[List[List[Int]], Written[String, List[List[Int]]], Int, Written[String, Int], MultiFocus[
+    PSVec
+  ]] =
+    Traversal.each[List, List[Int]].failing[String].andThen(checkedHead(mode))
 
   /** A total head-of-pair Optional lifted with `.failing`: never refuses, lenient on a miss. */
   val liftedHead: BiOptional[List[Int], Int, String] =
@@ -102,23 +133,23 @@ object FallibleFixtures:
     Optional.fallible[List[Int], Int, String](l => l.headOption.toRight(List(0)), refuseNegative)
 
   /** N6: ignores a refusal — when the function refuses, it returns the source unchanged. */
-  val n6IgnoresRefusal: BiOptional[List[Int], Int, String] =
+  val n6IgnoresRefusal: FallibleList =
     Optional[List[Int], Written[String, List[Int]], Int, Written[String, Int]](
       l => l.headOption.toRight(Written.reject("empty")),
       { case (l, b) => b.fold(_ => l, h => h :: l.tail) },
-    )
+    ).morph[BiAffine]
 
   /** N7: the read reports one failure on a miss, the write another. */
   val n7MissDisagrees: FallibleList =
     new FallibleList:
       type X = (Written[String, List[Int]], List[Int])
-      def to(l: List[Int]): Affine[X, Int] = l match
+      def to(l: List[Int]): BiAffine[X, Int] = l match
         case h :: _ => new Affine.Hit[X, Int](l, h)
         case Nil    => new Affine.Miss[X](Written.reject("empty"))
-      def from(xb: Affine[X, Written[String, Int]]): Written[String, List[Int]] = xb match
-        case _: Affine.Miss[X]                      => Written.reject("missing")
+      def from(xb: BiAffine[X, Written[String, Int]]): Written[String, List[Int]] = xb match
         case h: Affine.Hit[X, Written[String, Int]] =>
           Written.rebuildWith(h.b)(a => refuseNegative(h.snd, a))
+        case _ => Written.reject("missing")
 
   /** N8: the verdict depends on the focus being replaced — a write may not lower the head. */
   val n8NoDecrease: BiOptional[List[Int], Int, String] =
@@ -142,4 +173,24 @@ object FallibleFixtures:
     Optional.fallible[List[Int], Int, String](
       l => l.headOption.toRight(Written.reject("empty")),
       (l, h) => if h < 0 then Written.reject(s"negative: $h") else h :: l,
+    )
+
+  /** N11: the circe bug — a `Lenient` fused modify that passes an unreadable (corrupt) head through
+    * unchanged instead of refusing it. A module-style override of the laws' `write` over
+    * [[checkedHead]], not an optic.
+    */
+  def n11LenientPassesUnreadable(f: Int => Written[String, Int])(
+      l: List[Int]
+  ): Written[String, List[Int]] =
+    l match
+      case h :: _ if h >= 0 => Written.rebuildWith(f(h))(refuseNegative(l, _))
+      case _                => l
+
+  /** N12: a whole-focus write that refuses an unreadable focus with its read failure — it reads the
+    * old focus instead of overwriting it.
+    */
+  val n12PlaceRefusesUnreadable: BiOptional[List[Int], Int, String] =
+    checkedHeadWith(
+      MissMode.Strict,
+      (l, h) => if l.head < 0 then Written.reject(s"corrupt: ${l.head}") else refuseNegative(l, h),
     )

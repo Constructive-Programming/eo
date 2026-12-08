@@ -1,6 +1,6 @@
 package dev.constructive.eo.circe
 
-import dev.constructive.eo.data.{Affine, Written}
+import dev.constructive.eo.data.{Affine, BiAffine, Written}
 import dev.constructive.eo.generics.lens
 import dev.constructive.eo.optics.{AffineFold, Lens, Optic, PickFold}
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
@@ -72,7 +72,7 @@ class CrossCarrierCompositionSpec extends Specification:
       Written[JsonFailure, Envelope],
       NameAge,
       Written[JsonFailure, NameAge],
-      Affine,
+      BiAffine,
     ] = outerGen.failing[JsonFailure].andThen(inner3)
 
     val bump: NameAge => NameAge = p => (name = p.name.toUpperCase, age = p.age + 1)

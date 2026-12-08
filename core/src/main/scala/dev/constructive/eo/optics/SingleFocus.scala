@@ -24,13 +24,15 @@ trait SingleFocus[S, T, A, B, F[_, _], -C[_[_]]]
   ): Traversal[S, T, C0, D] =
     Traversal.composed(br.to(this), inner)
 
-  /** This optic as a fallible one: lifted onto the `Affine` carrier through its `Composer`, with
-    * `Written[E, _]` result types, so it composes with [[BiOptional]]s through the ordinary
-    * `Optional.andThen`. Reads are unchanged; the write refuses a focus that is already a
-    * rejection.
+  /** This optic as a fallible one: lifted onto the `Affine` carrier through its `Composer` and seen
+    * as a [[FallibleOptional]] (over [[data.BiAffine]]), with `Written[E, _]` result types, so it
+    * composes with [[BiOptional]]s through the fused [[FallibleOptional.andThen]]. Reads are
+    * unchanged (never unreadable); the write refuses a focus that is already a rejection.
     */
-  def failing[E](using br: Composer[F, Affine]): Optional[S, Written[E, T], A, Written[E, B]] =
-    new Optional.Lifted[S, T, A, B, E](br.to(this))
+  def failing[E](using
+      br: Composer[F, Affine]
+  ): FallibleOptional[S, Written[E, T], A, Written[E, B]] =
+    FallibleOptional.lift[S, T, A, B, E](br.to(this))
 
   /** Fused `andThen(Modify)`: the composite writer is this optic's own `modify` around the inner
     * writer — a [[Modify]], with no `ModifyF` carrier round-trip (the generic writable ∘ `Modify`

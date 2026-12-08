@@ -5,7 +5,8 @@ package data
   *
   * Both modes keep the ordinary `Affine.Miss` arm and differ only in the value it passes through:
   * the source itself, or a [[Rejection]] saying why the focus was not found. A hit costs the same
-  * in either mode.
+  * in either mode. The mode governs ABSENCE only: a focus that is there but does not read
+  * ([[BiAffine.Unreadable]]) refuses a `modify` with its read failure in both modes.
   */
 enum MissMode:
 

@@ -26,10 +26,11 @@ final class Rejection[+E](val failures: NonEmptyChain[E]):
   * a `Written[E, T]`, so a successful write returns its value unchanged and a plain `A => A`
   * conforms to `A => Written[E, A]`. Only a refusal allocates (the `Rejection` and its chain).
   *
-  * A fallible optic carries `Written` in its result types — `Optional[S, Written[E, S], A,
-  * Written[E, A]]` (alias [[optics.BiOptional]]) — and keeps the ordinary [[Affine]] carrier: a
-  * strict miss is an `Affine.Miss` whose pass-through value is a `Rejection`, a refused write is a
-  * `rebuild` that returns one.
+  * A fallible optic carries `Written` in its result types — `FallibleOptional[S, Written[E, S], A,
+  * Written[E, A]]` (alias [[optics.BiOptional]]) over the [[BiAffine]] carrier: a strict miss is an
+  * `Affine.Miss` whose pass-through value is a `Rejection`, an unreadable focus a
+  * `BiAffine.Unreadable` whose read failure is one, and a refused write a `rebuild` that returns
+  * one.
   *
   * '''Precondition.''' A `Rejection` is never a legitimate value of `T`: success and failure are
   * told apart by one type test.
