@@ -224,8 +224,8 @@ class UnlawfulFixturesSpec extends Specification:
       .and(failsWhereHeadHolds(n5LenientInvents, MissMode.Lenient)(law))
   }
 
-  "FallibleWriteLaws.rejectionPropagates rejects a rebuild that drops a rejection (N6)" >> {
-    failsWhereHeadHolds(n6DropsRejection)(_.rejectionPropagates(List(1), "e"))
+  "FallibleWriteLaws.refusalPropagates rejects a write that ignores a refusal (N6)" >> {
+    failsWhereHeadHolds(n6IgnoresRefusal)(_.refusalPropagates(List(1), "e"))
   }
 
   "FallibleWriteLaws.getOrFailConsistent rejects a write that disagrees with the read on a miss (N7)" >> {

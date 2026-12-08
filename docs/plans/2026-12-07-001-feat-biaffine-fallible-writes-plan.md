@@ -131,8 +131,8 @@ prism); `OptionalBench` guard row (total `Lens ∘ Optional` unchanged).
 No carrier laws needed (the carrier is `Affine`, already covered). New:
 
 - `FallibleWriteLaws[S, A, E]` over `BiOptional[S, A, E]` and a mode: `appliesOrReports`,
-  `strictMissReports`, `lenientMissPassesThrough`, `identityAccepted`, `rejectionPropagates`
-  (`replace(reject(e))(s)` on a hit is that rejection), `composeModify`, `getOrFailConsistent`.
+  `strictMissReports`, `lenientMissPassesThrough`, `identityAccepted`, `refusalPropagates`
+  (`modify(_ => reject(e))(s)` on a hit is that rejection), `composeModify`, `getOrFailConsistent`.
 - `FallibleTraversalLaws`: success `t` ⇒ `all(t) == all(s).map(f)`; any refused focus ⇒ rejection
   containing every refusal.
 - `WriteComposeLaws`: `(o.failing ∘ bi).replace(c)(s) == bi.replace(c)(o.get(s)).map(o.replace(_)(s))`.

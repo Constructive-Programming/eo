@@ -15,8 +15,8 @@ import optics.{BiOptional, Optic, PLens}
   *     finds no focus; a `Lenient` one returns the source unchanged.
   *   - [[identityAccepted]] — writing back the focus just read succeeds and gives back the source,
   *     so an optic cannot refuse every write.
-  *   - [[rejectionPropagates]] — a focus that is already a rejection (an inner write or the caller
-  *     refused) is the result as is: the optic never writes it.
+  *   - [[refusalPropagates]] — when the caller's function refuses, the write refuses with exactly
+  *     that failure: the optic never writes a refused value, and never adds or drops a failure.
   *   - [[getOrFailConsistent]] — the read and the write agree on a miss: the read's miss value (a
   *     rejection when `Strict`, the source when `Lenient`) is exactly what any write returns.
   *   - [[composeModify]] — once a first modify succeeds, a second one equals one modify by the
@@ -50,9 +50,11 @@ trait FallibleWriteLaws[S, A, E]:
   def identityAccepted(s: S): Boolean =
     !hit(s) || optic.modify(identity[A])(s) == s
 
-  /** On a hit, replacing the focus with a rejection returns that rejection. */
-  def rejectionPropagates(s: S, e: E): Boolean =
-    !hit(s) || optic.replace(Written.reject(e))(s) == Written.reject(e)
+  /** On a hit, a function that refuses makes the write refuse with the same failure:
+    * `modify(_ => reject(e))(s) == reject(e)`.
+    */
+  def refusalPropagates(s: S, e: E): Boolean =
+    !hit(s) || optic.modify(_ => Written.reject(e))(s) == Written.reject(e)
 
   /** The read side of a fallible optic (`getOrFail`): the focus, or the miss's pass-through value.
     * On a miss that value is what every write returns, and it is a rejection when `Strict` and the

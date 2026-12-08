@@ -22,7 +22,7 @@ abstract class FallibleWriteTests[S, A, E] extends org.typelevel.discipline.Laws
       "lenient miss passes through" ->
         forAll((s: S, f: A => A) => laws.lenientMissPassesThrough(s, f)),
       "identity accepted" -> forAll((s: S) => laws.identityAccepted(s)),
-      "rejection propagates" -> forAll((s: S, e: E) => laws.rejectionPropagates(s, e)),
+      "refusal propagates" -> forAll((s: S, e: E) => laws.refusalPropagates(s, e)),
       "getOrFail consistent" -> forAll((s: S, f: A => A) => laws.getOrFailConsistent(s, f)),
       "compose modify" -> forAll((s: S, f: A => A, g: A => A) => laws.composeModify(s, f, g)),
     )

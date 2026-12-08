@@ -99,8 +99,8 @@ object FallibleFixtures:
   val n5LenientInvents: BiOptional[List[Int], Int, String] =
     Optional.fallible[List[Int], Int, String](l => l.headOption.toRight(List(0)), refuseNegative)
 
-  /** N6: a rebuild that drops an incoming rejection and writes the source back anyway. */
-  val n6DropsRejection: BiOptional[List[Int], Int, String] =
+  /** N6: ignores a refusal — when the function refuses, it returns the source unchanged. */
+  val n6IgnoresRefusal: BiOptional[List[Int], Int, String] =
     Optional[List[Int], Written[String, List[Int]], Int, Written[String, Int]](
       l => l.headOption.toRight(Written.reject("empty")),
       { case (l, b) => b.fold(_ => l, h => h :: l.tail) },
