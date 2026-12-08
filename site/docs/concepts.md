@@ -243,6 +243,62 @@ uses its own `andThen`, not a same-carrier `AssociativeFunctor`.
 No generic classical-family Glass bridges are installed, and
 Unit-context composition normalization remains open.
 
+## Writes that can fail
+
+Some writes can be refused: an encoder rejects a value, a path is
+missing from the document, a validation fails. eo puts the failure
+in the optic's result types, not in a new carrier. A fallible
+optic is an ordinary `Optional` whose `T` and `B` are
+`Written[E, _]`:
+
+```scala
+type BiOptional[S, A, E] = Optional[S, Written[E, S], A, Written[E, A]]
+```
+
+`Written[E, T]` is either the written `T` itself or a `Rejection`
+carrying one or more failures `E`. A successful write returns its
+value unboxed (`T` is a subtype of `Written[E, T]`), so a plain
+`A => A` is a valid write function and only a refusal allocates.
+
+The carrier stays `Affine`, and both of its arms already fit:
+
+- a **miss** passes its `T` through. A *lenient* miss passes the
+  source through, as any `Optional` does; a *strict* miss passes a
+  `Rejection` saying why the focus was not found. `MissMode.Strict`
+  / `MissMode.Lenient` name the two choices.
+- a **hit** rebuilds through `rebuild(m, b)`, which may return a
+  `Rejection`. A focus `b` that is already a rejection (the caller's
+  function or an inner optic refused) is returned unchanged
+  (`Written.rebuildWith`).
+
+Because an inner fallible optic's `T` is exactly the outer's `B`,
+two fallible optics chain through the ordinary fused `andThen`. A
+total optic joins a chain with `.failing[E]`, which keeps its reads
+and lets its write pass a rejection through:
+
+```scala mdoc:silent
+import dev.constructive.eo.data.Written
+
+case class Shelf(stock: Int)
+
+val stockL = Lens[Shelf, Int](_.stock, (s, n) => s.copy(stock = n))
+val nonNegative = Optional.fallible[Int, Int, String](
+  n => Right(n),
+  (_, n) => if n < 0 then Written.reject(s"negative stock: $n") else n,
+)
+
+val shelfStock = stockL.failing[String].andThen(nonNegative)
+```
+
+```scala mdoc
+shelfStock.modify(_ - 3)(Shelf(5))
+shelfStock.modify(_ - 9)(Shelf(5))
+```
+
+A traversal's `.failing[E]` is all-or-nothing: if any focus is
+refused, the write is one `Rejection` carrying every refusal, and
+no partially written source is built.
+
 ## Why the existential encoding suits an eager language
 
 The profunctor encoding and the existential encoding describe the

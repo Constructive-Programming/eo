@@ -3,8 +3,10 @@ package dev.constructive.eo
 import cats.instances.list.given
 import org.scalacheck.{Arbitrary, Gen}
 
-import data.{Affine, Direct}
+import data.{Affine, Direct, MissMode}
 import laws.{
+  FallibleTraversalLaws,
+  FallibleWriteLaws,
   GetterLaws,
   IsoLaws,
   LensLaws,
@@ -14,8 +16,11 @@ import laws.{
   ReadTargetingLaws,
   TargetingLaws,
   TraversalLaws,
+  WriteComposeLaws,
 }
 import laws.discipline.{
+  FallibleTraversalTests,
+  FallibleWriteTests,
   GetterTests,
   IsoTests,
   LensTests,
@@ -25,7 +30,10 @@ import laws.discipline.{
   ReadTargetingTests,
   TargetingTests,
   TraversalTests,
+  WriteComposeTests,
 }
+import optics.BiOptional
+import FallibleFixtures.*
 import OpticFixtures.*
 
 /** The base optic families against the discipline laws, on the hand-built optics of
@@ -157,3 +165,41 @@ class OpticLawsSuite extends munit.DisciplineSuite:
         val refGet = (s: (Int, String)) => Some(s._1)
     .readTargeting,
   )
+
+  // ----- Fallible writes: lists of non-negative quantities, a negative write is refused -----
+
+  locally {
+    given Arbitrary[List[Int]] = Arbitrary(Gen.listOf(Gen.choose(0, 100)))
+
+    def fallible(name: String, o: BiOptional[List[Int], Int, String], m: MissMode): Unit =
+      checkAll(
+        s"FallibleWrite — $name ($m)",
+        new FallibleWriteTests[List[Int], Int, String]:
+          val laws = new FallibleWriteLaws[List[Int], Int, String]:
+            val optic = o
+            val mode = m
+        .fallibleWrite,
+      )
+
+    fallible("Optional.fallible head", head(MissMode.Strict), MissMode.Strict)
+    fallible("Optional.fallible head", head(MissMode.Lenient), MissMode.Lenient)
+    fallible("Optional.failing head", liftedHead, MissMode.Lenient)
+
+    checkAll(
+      "FallibleTraversal — Traversal.each[List, Int].failing",
+      new FallibleTraversalTests[List[Int], Int, String]:
+        val laws = new FallibleTraversalLaws[List[Int], Int, String]:
+          val traversal = eachFailing
+      .fallibleTraversal,
+    )
+
+    for m <- MissMode.values do
+      checkAll(
+        s"WriteCompose — lens.failing andThen head ($m)",
+        new WriteComposeTests[(String, List[Int]), List[Int], Int, String]:
+          val laws = new WriteComposeLaws[(String, List[Int]), List[Int], Int, String]:
+            val lens = listLens
+            val inner = head(m)
+        .writeCompose,
+      )
+  }

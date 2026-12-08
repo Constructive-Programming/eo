@@ -2,9 +2,17 @@ package dev.constructive.eo
 
 import cats.{Functor, Representable}
 
-import optics.{AffineFold, PickFold}
-import data.{Affine, ModifyF}
-import laws.{AffineFoldLaws, LensLaws, OptionalLaws, TargetingLaws}
+import optics.{AffineFold, BiOptional, PickFold}
+import FallibleFixtures.*
+import data.{Affine, MissMode, ModifyF, MultiFocus, PSVec, Written}
+import laws.{
+  AffineFoldLaws,
+  FallibleTraversalLaws,
+  FallibleWriteLaws,
+  LensLaws,
+  OptionalLaws,
+  TargetingLaws,
+}
 import laws.data.ModifyFLaws
 
 /** Negative fixtures: deliberately UNLAWFUL instances asserted to FAIL specific laws.
@@ -167,4 +175,74 @@ class UnlawfulFixturesSpec extends Specification:
     (targeting.readTargets(sample) must beFalse)
       .and(targeting.writeTargets(sample, 7) must beFalse)
       .and(targeting.modifyTargets(sample, _ * 2) must beFalse)
+  }
+
+  // ---- #117: fallible writes, N1–N6 -----------------------------------------------------------
+  //
+  // Each fixture breaks one clause of FallibleWriteLaws / FallibleTraversalLaws and must fail it,
+  // while the lawful `head` fixture passes the same law on the same input.
+
+  private def fallibleLaws(o: BiOptional[List[Int], Int, String], m: MissMode) =
+    new FallibleWriteLaws[List[Int], Int, String]:
+      val optic = o
+      val mode = m
+
+  "FallibleWriteLaws.appliesOrReports rejects a silent pass-through on a refused write (N1)" >> {
+    (fallibleLaws(n1SilentPassThrough, MissMode.Strict).appliesOrReports(List(1), _ => -1)
+      must beFalse)
+      .and(
+        fallibleLaws(head(MissMode.Strict), MissMode.Strict).appliesOrReports(List(1), _ => -1)
+          must beTrue
+      )
+  }
+
+  "FallibleTraversalLaws.allOrNothing rejects a partial multi-focus write (N2)" >> {
+    type Each = Optic[List[Int], Written[String, List[Int]], Int, Written[String, Int], MultiFocus[
+      PSVec
+    ]]
+    def laws(t: Each) =
+      new FallibleTraversalLaws[List[Int], Int, String]:
+        val traversal = t
+    val refuseOdd = (a: Int) => Option.when(a % 2 != 0)(s"odd: $a")
+    (laws(n2PartialTraversal).allOrNothing(List(1, 2, 3), _ * 10, refuseOdd) must beFalse)
+      .and(laws(eachFailing).allOrNothing(List(1, 2, 3), _ * 10, refuseOdd) must beTrue)
+  }
+
+  "FallibleWriteLaws.identityAccepted rejects an optic that refuses every write (N3)" >> {
+    (fallibleLaws(n3RejectsEverything, MissMode.Strict).identityAccepted(List(1)) must beFalse)
+      .and(
+        fallibleLaws(head(MissMode.Strict), MissMode.Strict).identityAccepted(List(1))
+          must beTrue
+      )
+  }
+
+  "FallibleWriteLaws.strictMissReports rejects a Strict optic passing a miss through (N4)" >> {
+    (fallibleLaws(n4StrictPassesThrough, MissMode.Strict).strictMissReports(Nil, identity)
+      must beFalse)
+      .and(
+        fallibleLaws(head(MissMode.Strict), MissMode.Strict).strictMissReports(Nil, identity)
+          must beTrue
+      )
+  }
+
+  "FallibleWriteLaws.lenientMissPassesThrough rejects a Lenient optic rejecting or inventing (N5)" >> {
+    (fallibleLaws(n5LenientRejects, MissMode.Lenient).lenientMissPassesThrough(Nil, identity)
+      must beFalse)
+      .and(
+        fallibleLaws(n5LenientInvents, MissMode.Lenient).lenientMissPassesThrough(Nil, identity)
+          must beFalse
+      )
+      .and(
+        fallibleLaws(head(MissMode.Lenient), MissMode.Lenient)
+          .lenientMissPassesThrough(Nil, identity) must beTrue
+      )
+  }
+
+  "FallibleWriteLaws.rejectionPropagates rejects a rebuild that drops a rejection (N6)" >> {
+    (fallibleLaws(n6DropsRejection, MissMode.Strict).rejectionPropagates(List(1), "e")
+      must beFalse)
+      .and(
+        fallibleLaws(head(MissMode.Strict), MissMode.Strict).rejectionPropagates(List(1), "e")
+          must beTrue
+      )
   }

@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **core: fallible writes (#117).** `data.Written[E, T]` (the written `T` itself, or a
+  `data.Rejection` carrying one or more failures; accumulating `Applicative`),
+  `optics.BiOptional[S, A, E]` (an `Optional` whose `T` / `B` are `Written`: still the `Affine`
+  carrier, so fallible optics chain through the ordinary fused `andThen`), `Optional.fallible`,
+  `.failing[E]` on single-focus optics and `Optional` (a total optic joins a fallible chain),
+  `Traversal#failing[E]` (all-or-nothing: one rejection with every refusal, never a partial
+  write), `data.MissMode` (`Strict` / `Lenient`), and the `CanWrite[S, E, A]` capability with
+  `s.write[A, E](f)`. eo-laws adds `FallibleWriteLaws`, `FallibleTraversalLaws` and
+  `WriteComposeLaws` (with `discipline.FallibleWriteTests` / `FallibleTraversalTests` /
+  `WriteComposeTests`).
+
 - **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
   with a `Basis[F, S]`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,
   `futu` (`Coattr`), `elgot`, and the effectful `cataM` / `paraM` / `histoM` / `hyloM` / `anaM` /
@@ -55,6 +66,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Plated.fromChildren` takes `S => Children[S]`. (#169, #170, #172)
 
 ### Changed
+
+- **BREAKING — core: `Unfold` has no read side.** `Unfold[T, B, F]` is now
+  `Optic[Nothing, T, Nothing, B, Forget[F]]`: read-side operations no longer type-check instead of
+  degrading to `pure(())` (`Unfold.apply`) or throwing (`Unfold.algebra`). `Unfold.apply` no longer
+  needs `Applicative[F]`. eo-laws drops `UnfoldLaws.vestigialSingleton` and
+  `UnfoldTests.unfoldApplicative`; migration: register `.unfold`.
 
 - **core: `.modify` through `Traversal.each[PSVec]` no longer runs `traverse` at `Id`.**
   `PSVec.pSVecTraverse` overrides `map` with `pSVecFunctor`'s array map — the write path

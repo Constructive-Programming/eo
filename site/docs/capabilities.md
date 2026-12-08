@@ -1,7 +1,7 @@
 # Capabilities
 
 The capability traits — `CanGet`, `CanGetOption`, `CanReverseGet`, `CanModify`, `CanFold`,
-`CanPut`, `CanModifyF`, `CanPlace`, `CanTransform` — are the **consuming
+`CanPut`, `CanModifyF`, `CanPlace`, `CanTransform`, `CanWrite` — are the **consuming
 surface** of eo, living at the top of the package hierarchy (`dev.constructive.eo`)
 because they are how most code should *reference* optics:
 
@@ -103,6 +103,7 @@ reschedule("retro", Duration.ofMinutes(30))(standup)
 | `CanModifyF[S, A, C]` | `s.modifyF[A](f)` | `s.modifyFP[T, A, B](f)` |
 | `CanPlace[T, B]` | `t.place[B](b)`, `t.transfer[B](f)` | — |
 | `CanTransform[T, D, B]` | `t.transform[B](f)` | `t.transformP[D, B](f)` |
+| `CanWrite[S, E, A]` | `s.write[A, E](f)` | — |
 
 ## The capability × family matrix
 
@@ -166,6 +167,33 @@ effect that is only a `Functor`, while a prism asks for an `Applicative`.
 `CanFold.foci` returns the plain `List[A]` of visited foci, in traversal order. On a raw
 `Optic` the same operation is spelled `all` — an alias of `foci`, available on any carrier
 with a `ForgetfulFold` instance.
+
+### Writes that can fail: `CanWrite`
+
+`CanWrite[S, E, A]` is the capability of a fallible optic (see
+[Writes that can fail](concepts.md#writes-that-can-fail)): an alias of
+`CanModifyP[S, Written[E, S], A, Written[E, A]]`, so any fallible optic in scope provides it.
+`s.write[A, E](f)` returns the new `S`, or the `Rejection` saying why the write was refused;
+`f` may itself refuse by returning `Written.reject(e)`.
+
+```scala mdoc:silent
+import dev.constructive.eo.data.Written
+import dev.constructive.eo.optics.{BiOptional, Optional}
+
+def rename[T](t: T, label: String)(using CanWrite[T, String, String]): Written[String, T] =
+  t.write[String, String](_ => label)
+
+case class Tag(label: String)
+given BiOptional[Tag, String, String] = Optional.fallible[Tag, String, String](
+  t => Right(t.label),
+  (t, l) => if l.isEmpty then Written.reject("empty label") else t.copy(label = l),
+)
+```
+
+```scala mdoc
+rename(Tag("draft"), "final")
+rename(Tag("draft"), "")
+```
 
 ## Coherence: one optic given per `(S, A)`
 

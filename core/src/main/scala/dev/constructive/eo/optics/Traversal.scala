@@ -1,12 +1,14 @@
 package dev.constructive.eo
 package optics
 
+import scala.annotation.tailrec
 import scala.collection.immutable.ArraySeq
 
+import cats.data.{Chain, NonEmptyChain}
 import cats.{Applicative, Bitraverse, Eval, Monoid, MonoidK, Traverse}
 
 import compose.Composer
-import data.{MultiFocus, MultiFocusK, PSVec}
+import data.{MultiFocus, MultiFocusK, PSVec, Written}
 
 /** Concrete family class for `Traversal` — the many-focus optic on the `MultiFocus[PSVec]` carrier.
   * Every constructor in the [[Traversal$]] companion (and [[Each]]) returns this type, so "a
@@ -83,6 +85,15 @@ abstract class Traversal[S, T, A, B] extends Optic[S, T, A, B, MultiFocus[PSVec]
     */
   def exists(p: A => Boolean)(s: S): Boolean =
     foldMap(p)(s)(using Monoid.instance[Boolean](false, _ || _))
+
+  /** This traversal as an all-or-nothing fallible one: same reads, and a write whose foci may be
+    * refused (`f: A => Written[E, B]`, or a plain `A => B`). The rebuild checks every focus: if any
+    * is a [[data.Rejection]], the result is one rejection carrying every focus's failures in focus
+    * order, and no `T` is built — never a partially written whole. Otherwise this traversal's own
+    * rebuild runs on the same focus vector, so a successful write allocates nothing extra.
+    */
+  def failing[E]: Traversal[S, Written[E, T], A, Written[E, B]] =
+    new FailingTraversal[S, T, A, B, E](this)
 
   /** Fused same-carrier `Traversal.andThen(Traversal)` — same composition as the generic
     * `Optic.andThen` (the `mfAssocPSVec` kernel), re-homed under the concrete [[Traversal]] class
@@ -344,3 +355,25 @@ final class TraverseTraversal[T[_]: Traverse, A, B] extends Traversal[T[A], T[B]
   // calls. Same focus order as `to` by construction (both follow Traverse[T]).
   override def foldMap[M](f: A => M)(ta: T[A])(using Monoid[M]): M =
     Traverse[T].foldMap(ta)(f)
+
+/** The concrete class behind [[Traversal.failing]]: `inner`'s reads, and a rebuild that refuses the
+  * whole write when any focus is a rejection.
+  */
+final class FailingTraversal[S, T, A, B, E](val inner: Traversal[S, T, A, B])
+    extends Traversal[S, Written[E, T], A, Written[E, B]]:
+  type X = inner.X
+
+  def to(s: S): MultiFocus[PSVec][X, A] = inner.to(s)
+
+  def from(xb: MultiFocus[PSVec][X, Written[E, B]]): Written[E, T] =
+    val foci = xb.foci
+    // One type test per focus; the failures chain is built only once a rejection is seen.
+    @tailrec def failures(i: Int, acc: Chain[E]): Chain[E] =
+      if i == foci.length then acc
+      else failures(i + 1, foci(i).fold(es => acc ++ es.toChain, _ => acc))
+    NonEmptyChain.fromChain(failures(0, Chain.nil)) match
+      case Some(es) => Written.rejectAll(es)
+      // No focus is a rejection, so every focus is a `B`: the vector is reused as is.
+      case None => inner.from(xb.asInstanceOf[MultiFocus[PSVec][X, B]])
+
+  override def foldMap[M](f: A => M)(s: S)(using Monoid[M]): M = inner.foldMap(f)(s)
