@@ -68,7 +68,7 @@ trait FallibleWriteLaws[S, A, E]:
     val o = optic
     o.from(o.to(s).placed[Written[E, A]](a))
 
-  private def isMiss(s: S): Boolean = optic.to(s).isInstanceOf[Affine.Miss[?]]
+  private def isMiss(s: S): Boolean = optic.to(s).isInstanceOf[BiAffine.Miss[?]]
 
   /** The read failure (the optic's pass-through value), when the focus is unreadable. */
   private def unreadable(s: S): Option[Any] = optic.to(s) match
@@ -113,12 +113,12 @@ trait FallibleWriteLaws[S, A, E]:
     */
   def getOrFailConsistent(s: S, f: A => A): Boolean =
     optic.to(s) match
-      case m: Affine.Miss[?] =>
+      case m: BiAffine.Miss[?] =>
         write(f)(s) == m.fst && (mode match
           case MissMode.Strict  => m.fst.isInstanceOf[Rejection[?]]
           case MissMode.Lenient => m.fst == s)
       case u: BiAffine.Unreadable[?] => write(f)(s) == u.fst && optic.getOption(s).isEmpty
-      case h: Affine.Hit[?, A]       => optic.getOption(s).contains(h.b)
+      case h: BiAffine.Hit[?, A]     => optic.getOption(s).contains(h.b)
 
   /** On an unreadable focus, `write(f)(s)` is a rejection whatever the mode. */
   def unreadableModifyRefuses(s: S, f: A => A): Boolean =

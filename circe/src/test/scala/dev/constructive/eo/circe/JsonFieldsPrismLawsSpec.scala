@@ -165,12 +165,11 @@ object JsonFieldsPrismLawsSpec:
     * focus reads as a miss passing its failure through (the generators here produce none).
     */
   def settled[A](p: JsonPrism[A]): Optic[Json, Json, A, A, Affine] =
+    val v = BiAffine.unreadableAsMiss(p)
     new Optic[Json, Json, A, A, Affine]:
-      type X = p.X
-      def to(s: Json): Affine[X, A] = p.to(s) match
-        case a: Affine[X, A] @unchecked => a
-        case u: BiAffine.Unreadable[X]  => new Affine.Miss[X](u.fst)
-      def from(x: Affine[X, A]): Json = p.from(x).getOrElse(Json.Null)
+      type X = v.X
+      def to(s: Json): Affine[X, A] = v.to(s)
+      def from(x: Affine[X, A]): Json = v.from(x).getOrElse(Json.Null)
 
   // `Address` / `Person` come from `JsonSpecFixtures`; `Pair` and the
   // NamedTuple aliases stay here.

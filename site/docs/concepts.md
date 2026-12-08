@@ -259,10 +259,10 @@ carrying one or more failures `E`. A successful write returns its
 value unboxed (`T` is a subtype of `Written[E, T]`), so a plain
 `A => A` is a valid write function and only a refusal allocates.
 
-The carrier is `BiAffine`: `Affine`'s two cases plus a third. A read
+The carrier is `BiAffine`, with three cases. A read
 lands in one of three states:
 
-- **missing** (`Affine.Miss`): there is no focus. The miss passes
+- **missing** (`BiAffine.Miss`): there is no focus. The miss passes
   its `T` through. A *lenient* miss passes the source through, as
   any `Optional` does; a *strict* miss passes a `Rejection` saying
   why the focus was not found. `MissMode.Strict` /
@@ -274,13 +274,15 @@ lands in one of three states:
   failure, in either mode: corrupt data never passes through
   silently. A whole-focus `replace` does not need the old value, so
   it overwrites it.
-- **readable** (`Affine.Hit`): the write rebuilds through
+- **readable** (`BiAffine.Hit`): the write rebuilds through
   `rebuild(m, b)`, which may return a `Rejection`. A focus `b` that
   is already a rejection (the caller's function or an inner optic
   refused) is returned unchanged (`Written.rebuildWith`).
 
-`Affine` is a subtype of `BiAffine`, so an ordinary optional lifts
-into a fallible chain for free. `BiOptional(read, write)` builds a
+`BiAffine` is its own carrier, with its own `Miss`, `Hit` and
+`Unreadable` cases. An ordinary optional is raised into it, never the
+other way round: `.failing` (or the `Composer[Affine, BiAffine]` behind
+`andThen`) builds a new optic that is never unreadable. `BiOptional(read, write)` builds a
 fallible optic from a three-way read; `Optional.fallible` takes a
 two-way one (never unreadable):
 

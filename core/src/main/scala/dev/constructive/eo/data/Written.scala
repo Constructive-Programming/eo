@@ -28,7 +28,7 @@ final class Rejection[+E](val failures: NonEmptyChain[E]):
   *
   * A fallible optic carries `Written` in its result types — `FallibleOptional[S, Written[E, S], A,
   * Written[E, A]]` (alias [[optics.BiOptional]]) over the [[BiAffine]] carrier: a strict miss is an
-  * `Affine.Miss` whose pass-through value is a `Rejection`, an unreadable focus a
+  * `BiAffine.Miss` whose pass-through value is a `Rejection`, an unreadable focus a
   * `BiAffine.Unreadable` whose read failure is one, and a refused write a `rebuild` that returns
   * one.
   *

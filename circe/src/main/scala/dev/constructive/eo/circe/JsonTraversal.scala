@@ -110,7 +110,7 @@ final class JsonTraversal[A] private[circe] (
         MultiFocus((missed, null), PSVec.empty[A])
       case Right(arr) =>
         val seams = arr.iterator.map(focus.to(_, missMode)).toArray
-        val foci = seams.collect { case h: Affine.Hit[JsonFocus.Seam[A], A] => h.b: Any }
+        val foci = seams.collect { case h: BiAffine.Hit[JsonFocus.Seam[A], A] => h.b: Any }
         MultiFocus((json, seams), PSVec.unsafeWrap[A](foci))
 
   /** All-or-nothing rebuild: every element's new JSON (its writer applied to the next focus) or its
@@ -131,9 +131,9 @@ final class JsonTraversal[A] private[circe] (
           if i == seams.length then out
           else
             seams(i) match
-              case h: Affine.Hit[JsonFocus.Seam[A], A] =>
+              case h: BiAffine.Hit[JsonFocus.Seam[A], A] =>
                 rebuild(i + 1, k + 1, out :+ Written.rebuildWith(foci(k))(h.snd))
-              case m: Affine.Miss[JsonFocus.Seam[A]]         => rebuild(i + 1, k, out :+ m.fst)
+              case m: BiAffine.Miss[JsonFocus.Seam[A]]       => rebuild(i + 1, k, out :+ m.fst)
               case u: BiAffine.Unreadable[JsonFocus.Seam[A]] => rebuild(i + 1, k, out :+ u.fst)
         // The prefix resolved in `to`, so this splice cannot miss.
         Written.rebuildWith(allOrNothing(rebuild(0, 0, Vector.empty))) { arr =>

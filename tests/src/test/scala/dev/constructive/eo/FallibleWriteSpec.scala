@@ -3,7 +3,7 @@ package dev.constructive.eo
 import cats.data.NonEmptyChain
 import cats.syntax.all.*
 
-import data.{BiAffine, MissMode, Rejection, Written}
+import data.{Affine, BiAffine, MissMode, Rejection, Written}
 import optics.BiOptional
 
 /** Behaviour of fallible writes (#117) beyond what `FallibleWriteLaws` states: chains of two
@@ -48,6 +48,38 @@ class FallibleWriteSpec extends Specification:
       (street: Bi[Address, Street]).andThen(name: Bi[Street, String])
     generic.modify(_ + "!")(hit) === Address(Some(Street("elm!")))
     generic.modify(_ + "!!!!")(hit).isRejected === true
+  }
+
+  // Affine-carried optics with Written result types: never unreadable.
+  type Af[S, A] = Optic[S, Written[String, S], A, Written[String, A], Affine]
+
+  val streetA: Af[Address, Street] =
+    Optional[Address, Written[String, Address], Street, Written[String, Street]](
+      a => a.street.toRight(Written.reject("no street")),
+      (a, s) => Written.rebuildWith(s)(v => a.copy(street = Some(v))),
+    )
+
+  val nameA: Af[Street, String] =
+    Optional[Street, Written[String, Street], String, Written[String, String]](
+      s => Right(s.name),
+      (s, n) => Written.rebuildWith(n)(v => s.copy(name = v)),
+    )
+
+  "mixed carriers: an Affine optic is raised into BiAffine on either side of andThen" >> {
+    val outerAffine: Bi[Address, String] = streetA.andThen(name: Bi[Street, String])
+    val innerAffine: Bi[Address, String] = (street: Bi[Address, Street]).andThen(nameA)
+    val raised: Bi[Address, Street] = streetA.morph[BiAffine]
+    (outerAffine.modify(_ + "!")(hit) === Address(Some(Street("elm!"))))
+      .and(
+        outerAffine.modify(_ + "!!!!")(hit).toEither === Left(
+          NonEmptyChain.one("too long: elm!!!!")
+        )
+      )
+      .and(outerAffine.modify(_ + "!")(miss).toEither === Left(NonEmptyChain.one("no street")))
+      .and(innerAffine.modify(_.toUpperCase)(hit) === Address(Some(Street("ELM"))))
+      .and(innerAffine.getOption(miss) === None)
+      .and(raised.replace(Street("oak"))(hit) === Address(Some(Street("oak"))))
+      .and(raised.getOption(miss) === None)
   }
 
   // The composition table: outer = the first row of a grid (a row longer than 3 is unreadable),

@@ -26,13 +26,13 @@ object BiOptional:
   type Write[S, A, E] = (S, A) => Written[E, S]
 
   /** The focus `a` read from `s`. */
-  def hit[S, A, E](s: S, a: A): Read[S, A, E] = new Affine.Hit[(Written[E, S], S), A](s, a)
+  def hit[S, A, E](s: S, a: A): Read[S, A, E] = new BiAffine.Hit[(Written[E, S], S), A](s, a)
 
   /** No focus: `passThrough` is what every write returns — the source when lenient, a rejection
     * when strict.
     */
   def miss[S, E](passThrough: Written[E, S]): Read[S, Nothing, E] =
-    new Affine.Miss[(Written[E, S], S)](passThrough)
+    new BiAffine.Miss[(Written[E, S], S)](passThrough)
 
   /** The focus is addressed in `s` but does not read: a `modify` refuses with `failure`, a
     * `replace` still writes.
@@ -82,16 +82,29 @@ private[optics] object FallibleOptional:
     def rebuild(m: M0, b: B): T = restore(m, b)
 
   /** Any Affine-carrier optic seen as a fallible one ([[SingleFocus.failing]],
-    * [[Optional.failing]]): reads unchanged (never unreadable), a miss passes its `T` through (now
-    * a `Written[E, T]`), and the write refuses a focus that is already a rejection. `to` re-uses
-    * `o`'s carrier value as is — `T <: Written[E, T]` and `Affine <: BiAffine` — so the lift
-    * allocates nothing on the read.
+    * [[Optional.failing]]): reads unchanged (never unreadable), a miss passes `o`'s own `T` through
+    * (`o.from` of the miss, now a `Written[E, T]`), and the write refuses a focus that is already a
+    * rejection. The intermediate is `o`'s hit context. `modify` / `replace` read `o` directly, so
+    * they allocate what `o` does; `to` re-wraps `o`'s carrier value in a [[data.BiAffine]] one.
     */
   def lift[S, T, A, B, E](o: Optic[S, T, A, B, Affine]) =
-    new Seam[S, Written[E, T], A, Written[E, B], Any](
-      s => o.to(s).asInstanceOf[BiAffine[(Written[E, T], Any), A]],
-      (m, b) =>
-        Written.rebuildWith(b)(v => o.from(new Affine.Hit[o.X, B](m.asInstanceOf[Snd[o.X]], v))),
+    type K = (Written[E, T], Snd[o.X])
+    def restore(m: Snd[o.X], b: Written[E, B]): Written[E, T] =
+      Written.rebuildWith(b)(v => o.from(new Affine.Hit[o.X, B](m, v)))
+    new Fused[S, Written[E, T], A, Written[E, B], Snd[o.X]](
+      write = (s, f) =>
+        o.to(s) match
+          case m: Affine.Miss[o.X]   => o.from(m)
+          case h: Affine.Hit[o.X, A] => restore(h.snd, f(h.b)),
+      put = (s, b) =>
+        o.to(s) match
+          case h: Affine.Hit[o.X, A] => restore(h.snd, b)
+          case m: Affine.Miss[o.X]   => o.from(m),
+      restore = restore,
+      keep = s =>
+        o.to(s) match
+          case h: Affine.Hit[o.X, A] => new BiAffine.Hit[K, A](h.snd, h.b)
+          case m: Affine.Miss[o.X]   => new BiAffine.Miss[K](o.from(m)),
     )
 
   /** A fused composition: every operation supplied by [[FallibleOptional.andThen]], each tearing
@@ -177,14 +190,15 @@ sealed abstract class FallibleOptional[S, T, A, B]
     new FallibleOptional.Fused[S, T, C, D, M2](
       keep = s =>
         to(s) match
-          case m: Affine.Miss[X]         => new Affine.Miss[(T, M2)](m.fst)
+          case m: BiAffine.Miss[X]       => new BiAffine.Miss[(T, M2)](m.fst)
           case u: BiAffine.Unreadable[X] => new BiAffine.Unreadable[(T, M2)](u, u.fst)
-          case h: Affine.Hit[X, A]       =>
+          case h: BiAffine.Hit[X, A]     =>
             inner.to(h.b) match
-              case im: Affine.Miss[inner.X] => new Affine.Miss[(T, M2)](rebuild(h.snd, im.fst))
+              case im: BiAffine.Miss[inner.X] => new BiAffine.Miss[(T, M2)](rebuild(h.snd, im.fst))
               case iu: BiAffine.Unreadable[inner.X] =>
                 new BiAffine.Unreadable[(T, M2)]((h.snd, iu.snd), rebuild(h.snd, iu.fst))
-              case ih: Affine.Hit[inner.X, C] => new Affine.Hit[(T, M2), C]((h.snd, ih.snd), ih.b),
+              case ih: BiAffine.Hit[inner.X, C] =>
+                new BiAffine.Hit[(T, M2), C]((h.snd, ih.snd), ih.b),
       restore = (m, d) =>
         m match
           case u: BiAffine.Unreadable[X @unchecked] => u.fst

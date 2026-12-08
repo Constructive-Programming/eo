@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **core: fallible writes (#117).** `data.Written[E, T]` (the written `T` itself, or a
   `data.Rejection` carrying one or more failures; accumulating `Applicative`),
-  the `data.BiAffine` carrier (`Affine` plus a third case, `BiAffine.Unreadable`: the focus is
-  addressed but does not read; `Affine` is a subtype, so every `Affine` optic lifts for free),
+  the `data.BiAffine` carrier (`Miss` / `Hit` plus a third case, `Unreadable`: the focus is
+  addressed but does not read; `Composer[Affine, BiAffine]` raises any `Affine` optic into it),
   `optics.FallibleOptional` / `optics.BiOptional[S, A, E]` (the fallible single-focus optic over
   `BiAffine`, built with `BiOptional(read, write)` from a three-way read — `BiOptional.hit` /
   `miss` / `unreadable` — and a `(S, A) => Written[E, S]` write; `modify` on an unreadable focus

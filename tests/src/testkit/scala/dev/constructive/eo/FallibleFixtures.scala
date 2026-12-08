@@ -144,10 +144,10 @@ object FallibleFixtures:
     new FallibleList:
       type X = (Written[String, List[Int]], List[Int])
       def to(l: List[Int]): BiAffine[X, Int] = l match
-        case h :: _ => new Affine.Hit[X, Int](l, h)
-        case Nil    => new Affine.Miss[X](Written.reject("empty"))
+        case h :: _ => new BiAffine.Hit[X, Int](l, h)
+        case Nil    => new BiAffine.Miss[X](Written.reject("empty"))
       def from(xb: BiAffine[X, Written[String, Int]]): Written[String, List[Int]] = xb match
-        case h: Affine.Hit[X, Written[String, Int]] =>
+        case h: BiAffine.Hit[X, Written[String, Int]] =>
           Written.rebuildWith(h.b)(a => refuseNegative(h.snd, a))
         case _ => Written.reject("missing")
 
