@@ -72,7 +72,11 @@ class JsoniterBench extends JmhDefaults:
   // ---- .replace / .modify $.id --------------------------------------
 
   @Benchmark def jReplaceId: Array[Byte] = DomainJsoniter.idPrism.replace(99L)(bytes)
-  @Benchmark def cReplaceId: String = DomainCirce.idPrism.placeUnsafe(99L)(json).noSpaces
+
+  @Benchmark def cReplaceId: String =
+    DomainCirce.idPrism.place(99L)(json).getOrElse(Json.Null).noSpaces
 
   @Benchmark def jModifyId: Array[Byte] = DomainJsoniter.idPrism.modify(_ * 10)(bytes)
-  @Benchmark def cModifyId: String = DomainCirce.idPrism.modifyUnsafe(_ * 10)(json).noSpaces
+
+  @Benchmark def cModifyId: String =
+    DomainCirce.idPrism.modify(_ * 10)(json).getOrElse(Json.Null).noSpaces

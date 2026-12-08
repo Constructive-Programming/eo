@@ -2,12 +2,12 @@ package dev.constructive.eo
 package bench
 package fixture
 
-import cats.data.{Chain, Ior}
 import cats.instances.list.given
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.{Codec, Json}
 
 import circe.{codecPrism, JsonFailure, JsonPrism}
+import data.{MissMode, Written}
 import optics.{Lens as EoLens, Traversal as EoTraversal}
 
 /** circe `Codec.AsObject` instances and EO circe optics for the canonical [[Order]] schema, shared
@@ -35,6 +35,13 @@ object DomainCirce:
   val streetPrism: JsonPrism[String] =
     codecPrism[Order].field(_.customer).field(_.address).field(_.street)
 
+  /** [[streetPrism]] passing a document without the street through instead of refusing it. */
+  val streetPrismLenient: JsonPrism[String] = streetPrism.withMissMode(MissMode.Lenient)
+
+  /** A write function that refuses every focus — the `eoStreetRejected` row. */
+  val refuseStreet: String => Written[JsonFailure, String] =
+    _ => Written.reject(JsonFailure.PathMissing(circe.PathStep.Field("street")))
+
   /** array fold focus `$.lines[*].price` (`Double`) — read side for the cross-EO fold comparison.
     * Built through the core `Traversal.each` (not circe's `Dynamic` `.each`) so it carries a real
     * `foldMap`.
@@ -42,14 +49,13 @@ object DomainCirce:
   val pricesFold =
     codecPrism[Order]
       .field(_.lines)
-      .andThen(EoTraversal.each[List, LineItem])
-      .andThen(EoLens[LineItem, Double](_.price, (li, p) => li.copy(price = p)))
+      .andThen(EoTraversal.each[List, LineItem].failing[JsonFailure])
+      .andThen(
+        EoLens[LineItem, Double](_.price, (li, p) => li.copy(price = p)).failing[JsonFailure]
+      )
 
   /** `lines[*].name` write traversal, pre-built into the `Json => …` rewrite so the bench loop
     * measures only the modify.
     */
-  val namesTraversal: Json => Json =
-    codecPrism[Order].lines.each.name.modifyUnsafe(_.toUpperCase)
-
-  val namesTraversalIor: Json => Ior[Chain[JsonFailure], Json] =
+  val namesTraversal: Json => Written[JsonFailure, Json] =
     codecPrism[Order].lines.each.name.modify(_.toUpperCase)
