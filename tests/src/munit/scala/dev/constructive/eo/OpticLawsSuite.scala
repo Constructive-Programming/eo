@@ -192,27 +192,6 @@ class OpticLawsSuite extends munit.DisciplineSuite:
     fallible("Iso.failing swap", liftedSwap, MissMode.Lenient)
     for m <- MissMode.values do fallible("lens.failing andThen head", composedHead(m), m)
 
-    // The three-way read: lists of any quantities, a negative head being corrupt (unreadable).
-    locally {
-      given signed: Arbitrary[List[Int]] = Arbitrary(Gen.listOf(Gen.choose(-20, 100)))
-      for m <- MissMode.values do fallible("BiOptional checked head", checkedHead(m), m)
-
-      given grids: Arbitrary[List[List[Int]]] =
-        Arbitrary(Gen.listOf(Gen.listOf(Gen.choose(-20, 100))))
-      // allOrNothing's `f` must map to values the write accepts (checked head refuses negatives):
-      // the rule set builds `f` from this generator.
-      given accepted: Arbitrary[Int] = Arbitrary(Gen.choose(0, 100))
-      for m <- MissMode.values do
-        checkAll(
-          s"FallibleTraversal — each.failing andThen checked head ($m)",
-          new FallibleTraversalTests[List[List[Int]], Int, String]:
-            val laws = new FallibleTraversalLaws[List[List[Int]], Int, String]:
-              val traversal = eachCheckedHead(m)
-              override def elementRefusals(g: List[List[Int]]) = Some(checkedHeadRefusals(m)(g))
-          .fallibleTraversal,
-        )
-    }
-
     checkAll(
       "FallibleTraversal — Traversal.each[List, Int].failing",
       new FallibleTraversalTests[List[Int], Int, String]:

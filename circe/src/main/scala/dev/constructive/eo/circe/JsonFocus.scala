@@ -1,7 +1,7 @@
 package dev.constructive.eo.circe
 
 import cats.data.{Chain, Ior, NonEmptyChain}
-import dev.constructive.eo.data.{Affine, BiAffine, MissMode, Written}
+import dev.constructive.eo.data.{Affine, MissMode, Written}
 import io.circe.*
 
 import JsonWalk.{getOrElse, settle, WalkResult}
@@ -32,37 +32,31 @@ sealed abstract private[circe] class JsonFocus[A]:
       case Right(a) => Ior.Right(a)
       case Left(df) => Ior.Left(Chain.one(JsonFailure.DecodeFailed(terminalStep, df)))
 
-  /** The optic seam at a walked focus `cur`: a success is a hit carrying `writer`, which places a
-    * new focus back into `json`; a decode failure is UNREADABLE in either mode — the same `writer`
-    * (a `replace` still overwrites) and the `DecodeFailed` rejection (a `modify` refuses with it).
+  /** The optic seam at a walked focus `cur`: a decode failure is a miss (settled per `mode`), a
+    * success a hit carrying `writer`, which places a new focus back into `json`.
     */
-  final protected inline def decodeHit(cur: Json)(
+  final protected inline def decodeHit(json: Json, cur: Json, mode: MissMode)(
       inline writer: A => Json
-  ): BiAffine[JsonFocus.Seam[A], A] =
+  ): Affine[JsonFocus.Seam[A], A] =
     decoder.decodeJson(cur) match
-      case Left(df) =>
-        new BiAffine.Unreadable[JsonFocus.Seam[A]](
-          writer,
-          Written.reject(JsonFailure.DecodeFailed(terminalStep, df)),
-        )
+      case Left(df) => missWith(json, JsonFailure.DecodeFailed(terminalStep, df), mode)
       case Right(a) => new Affine.Hit[JsonFocus.Seam[A], A](writer, a)
 
   /** The terminal frame of a fused write: decode `cur`, apply `f` (which may refuse), re-encode
     * through `encode`. A decode failure or a refusal aborts the walk, so no partial rebuild is
-    * observable. A decode failure is a rejection, not a miss: `settle` returns it in either
-    * `MissMode` (an unreadable focus never passes through a `modify`).
+    * observable.
     */
   final protected inline def decodeWrite(cur: Json, f: A => Written[JsonFailure, A])(
       inline encode: A => Json
   ): WalkResult =
     decoder.decodeJson(cur) match
       case Right(a) => Written.rebuildWith(f(a))(b => encode(b))
-      case Left(df) => Written.reject(JsonFailure.DecodeFailed(terminalStep, df))
+      case Left(df) => JsonFailure.DecodeFailed(terminalStep, df)
 
   /** A miss on the optic seam: the reason as a rejection when strict, the source when lenient (no
     * failure chain is built then).
     */
-  final protected def missWith(json: Json, failure: JsonFailure, mode: MissMode): BiAffine[
+  final protected def missWith(json: Json, failure: JsonFailure, mode: MissMode): Affine[
     JsonFocus.Seam[A],
     A,
   ] =
@@ -71,13 +65,12 @@ sealed abstract private[circe] class JsonFocus[A]:
     )
 
   /** Navigate + decode the focus in ONE walk, and capture a writer that places a new focus back
-    * into the SOURCE json (preserving siblings) — backs [[JsonPrism]]'s `BiAffine` `to`/`from` seam
+    * into the SOURCE json (preserving siblings) — backs [[JsonPrism]]'s `Affine` `to`/`from` seam
     * so a generic/composed `.modify` rebuilds around the original document rather than
-    * reconstructing the focus standalone. A navigation failure is a `Miss` settled per `mode`; a
-    * decode failure is `Unreadable` (see [[decodeHit]]). Mirrors
-    * `dev.constructive.eo.avro.AvroFocus.navigateForWrite`.
+    * reconstructing the focus standalone. A navigate/decode failure is a `Miss` settled per `mode`.
+    * Mirrors `dev.constructive.eo.avro.AvroFocus.navigateForWrite`.
     */
-  def to(json: Json, mode: MissMode): BiAffine[JsonFocus.Seam[A], A]
+  def to(json: Json, mode: MissMode): Affine[JsonFocus.Seam[A], A]
 
   /** Decode the focus, apply `f` (which may refuse), re-encode in place — one fused walk. */
   def write(json: Json, f: JsonFocus.Rewrite[A], mode: MissMode): Written[JsonFailure, Json]
@@ -95,8 +88,8 @@ sealed abstract private[circe] class JsonFocus[A]:
 
 private[circe] object JsonFocus:
 
-  /** The `BiAffine` leftover of a circe focus: the pass-through (`Fst`) and the sibling-preserving
-    * writer (`Snd`).
+  /** The `Affine` leftover of a circe focus: the miss's pass-through (`Fst`) and the
+    * sibling-preserving writer (`Snd`).
     */
   type Seam[A] = (Written[JsonFailure, Json], A => Json)
 
@@ -114,9 +107,9 @@ private[circe] object JsonFocus:
 
     protected def terminalStep: PathStep = JsonWalk.terminalOf(path)
 
-    def to(json: Json, mode: MissMode): BiAffine[Seam[A], A] =
+    def to(json: Json, mode: MissMode): Affine[Seam[A], A] =
       // Root full-cover: the writer IS the old reverseGet (encode standalone).
-      if path.length == 0 then decodeHit(json)(b => encoder(b))
+      if path.length == 0 then decodeHit(json, json, mode)(b => encoder(b))
       else
         JsonWalk.readPath(json, path) match
           case Left(failure) => missWith(json, failure, mode)
@@ -124,7 +117,9 @@ private[circe] object JsonFocus:
             // Deferred writer: re-walk on invocation (fused, allocation-free per hop) instead of
             // capturing parents. The walk above succeeded on this same immutable json + path, so
             // the re-walk cannot miss; the fallback is dead.
-            decodeHit(cur)(b => JsonWalk.modifyPath(json, path)(_ => encoder(b)).getOrElse(json))
+            decodeHit(json, cur, mode)(b =>
+              JsonWalk.modifyPath(json, path)(_ => encoder(b)).getOrElse(json)
+            )
 
     def write(json: Json, f: Rewrite[A], mode: MissMode): Written[JsonFailure, Json] =
       // ONE fused walk: decode + re-encode happen at the terminal frame.
@@ -208,7 +203,7 @@ private[circe] object JsonFocus:
     private def missingFields(failures: NonEmptyChain[JsonFailure], mode: MissMode): WalkResult =
       if mode == MissMode.Strict then Written.rejectAll(failures) else failures.head
 
-    def to(json: Json, mode: MissMode): BiAffine[Seam[A], A] =
+    def to(json: Json, mode: MissMode): Affine[Seam[A], A] =
       readParent(json) match
         case Left(failure) => missWith(json, failure, mode)
         case Right(obj)    =>
@@ -220,7 +215,7 @@ private[circe] object JsonFocus:
             case Right(sub) =>
               // Writer overlays the NT fields BY NAME onto the resolved parent object, re-walking
               // (fused, per-hop-allocation-free) on invocation.
-              decodeHit(Json.fromJsonObject(sub))(b =>
+              decodeHit(json, Json.fromJsonObject(sub), mode)(b =>
                 spliceParent(json)(_ => Json.fromJsonObject(writeFields(obj, b))).getOrElse(json)
               )
 

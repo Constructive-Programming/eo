@@ -177,7 +177,7 @@ class UnlawfulFixturesSpec extends Specification:
       .and(targeting.modifyTargets(sample, _ * 2) must beFalse)
   }
 
-  // ---- #117: fallible writes, N1–N13 ----------------------------------------------------------
+  // ---- #117: fallible writes, N1–N10 ----------------------------------------------------------
   //
   // Each fixture breaks one clause of FallibleWriteLaws / FallibleTraversalLaws and must fail it,
   // while the lawful `head` fixture passes the same law on the same input.
@@ -187,13 +187,12 @@ class UnlawfulFixturesSpec extends Specification:
       val optic = o
       val mode = m
 
-  /** `law` fails on `bad` and holds for the lawful `good` (default [[head]]) in the same mode. */
+  /** `law` fails on `bad` and holds for the lawful [[head]] in the same mode. */
   private def failsWhereHeadHolds(
       bad: FallibleList,
       m: MissMode = MissMode.Strict,
-      good: MissMode => FallibleList = head,
   )(law: FallibleWriteLaws[List[Int], Int, String] => Boolean) =
-    (law(fallibleLaws(bad, m)) must beFalse).and(law(fallibleLaws(good(m), m)) must beTrue)
+    (law(fallibleLaws(bad, m)) must beFalse).and(law(fallibleLaws(head(m), m)) must beTrue)
 
   "FallibleWriteLaws.placePlace rejects a refused write that silently keeps the focus (N1)" >> {
     // place(5) then place(-1) keeps 5; place(-1) on the original keeps 1.
@@ -255,36 +254,4 @@ class UnlawfulFixturesSpec extends Specification:
   "FallibleWriteLaws.placePlace and canonicalAfterWrite reject a write that inserts (N10)" >> {
     failsWhereHeadHolds(n10Inserts)(_.placePlace(List(1), 5, 6))
       .and(failsWhereHeadHolds(n10Inserts)(_.canonicalAfterWrite(List(1), 5)))
-  }
-
-  "FallibleWriteLaws.unreadableModifyRefuses rejects a Lenient modify passing corrupt data (N11)" >> {
-    val passes = new FallibleWriteLaws[List[Int], Int, String]:
-      val optic = checkedHead(MissMode.Lenient)
-      val mode = MissMode.Lenient
-      override def write(f: Int => Written[String, Int])(s: List[Int]) =
-        n11LenientPassesUnreadable(f)(s)
-    val lawful = fallibleLaws(checkedHead(MissMode.Lenient), MissMode.Lenient)
-    (passes.unreadableModifyRefuses(List(-1), identity) must beFalse)
-      .and(passes.getOrFailConsistent(List(-1), identity) must beFalse)
-      .and(lawful.unreadableModifyRefuses(List(-1), identity) must beTrue)
-      .and(lawful.getOrFailConsistent(List(-1), identity) must beTrue)
-  }
-
-  "FallibleTraversalLaws.unreadableElementsRefuse rejects a traversal skipping an unreadable element (N13)" >> {
-    type Grid = List[List[Int]]
-    def laws(t: Optic[Grid, Written[String, Grid], Int, Written[String, Int], MultiFocus[PSVec]]) =
-      new FallibleTraversalLaws[Grid, Int, String]:
-        val traversal = t
-        override def elementRefusals(g: Grid) = Some(checkedHeadRefusals(MissMode.Lenient)(g))
-    val grid = List(List(-1, 2), List(3))
-    (laws(n13SkipsUnreadableElements).unreadableElementsRefuse(grid, _ + 1) must beFalse)
-      .and(
-        laws(eachCheckedHead(MissMode.Lenient)).unreadableElementsRefuse(grid, _ + 1) must beTrue
-      )
-  }
-
-  "FallibleWriteLaws.unreadablePlaceOverwrites rejects a place that reads the old focus (N12)" >> {
-    failsWhereHeadHolds(n12PlaceRefusesUnreadable, good = checkedHead)(
-      _.unreadablePlaceOverwrites(List(-1), 5)
-    )
   }

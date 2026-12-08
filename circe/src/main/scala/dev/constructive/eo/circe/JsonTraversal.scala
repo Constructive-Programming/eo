@@ -20,11 +20,10 @@ import JsonWalk.{getOrElse, settle}
   * Writes are '''all-or-nothing''': every element's refusal is collected into one
   * [[dev.constructive.eo.data.Rejection]] (in element order) and no partially rewritten document is
   * ever returned. What counts as a refusal follows the [[missMode]] (inherited from the prism it
-  * came from): under `MissMode.Strict` a missing prefix and an element whose focus is missing are
-  * refusals; under `MissMode.Lenient` they are skipped (the prefix miss returns the input, the
-  * element keeps its JSON). An element whose focus is there but does not decode (unreadable)
-  * refuses a `modify` in either mode; `place` overwrites it. A refusal from the caller's function
-  * is always one. Reads stay `Ior`-bearing ([[getAll]]) or silent ([[getAllUnsafe]]).
+  * came from): under `MissMode.Strict` a missing prefix and an element whose focus is missing or
+  * does not decode are refusals; under `MissMode.Lenient` they are skipped (the prefix miss returns
+  * the input, the element keeps its JSON). A refusal from the caller's function is always one.
+  * Reads stay `Ior`-bearing ([[getAll]]) or silent ([[getAllUnsafe]]).
   */
 final class JsonTraversal[A] private[circe] (
     private[circe] val prefix: Array[PathStep],
@@ -33,10 +32,10 @@ final class JsonTraversal[A] private[circe] (
 ) extends JsonOpticOps[A, MultiFocus[PSVec]]:
 
   /** Reassembly context: the source (or, on a prefix miss, the write's result already — the source
-    * when lenient, a rejection when strict) and one `BiAffine` seam per array element (`null` on a
+    * when lenient, a rejection when strict) and one `Affine` seam per array element (`null` on a
     * prefix miss).
     */
-  type X = (Written[JsonFailure, Json], Array[BiAffine[JsonFocus.Seam[A], A]] | Null)
+  type X = (Written[JsonFailure, Json], Array[Affine[JsonFocus.Seam[A], A]] | Null)
 
   /** Compat shim — historically the suffix was a bare `val`; the read-side accessor is preserved
     * for `widenSuffix*` macro extensions.
@@ -114,14 +113,14 @@ final class JsonTraversal[A] private[circe] (
         MultiFocus((json, seams), PSVec.unsafeWrap[A](foci))
 
   /** All-or-nothing rebuild: every element's new JSON (its writer applied to the next focus) or its
-    * refusal (a rejected focus, an unreadable element, or a strict element miss); one rejection
-    * with every failure, or the source with the array replaced.
+    * refusal (a rejected focus, or a strict element miss); one rejection with every failure, or the
+    * source with the array replaced.
     */
   def from(mf: MultiFocus[PSVec][X, Written[JsonFailure, A]]): Written[JsonFailure, Json] =
     val (source, seams) = mf.context
     seams match
-      case null                                         => source
-      case seams: Array[BiAffine[JsonFocus.Seam[A], A]] =>
+      case null                                       => source
+      case seams: Array[Affine[JsonFocus.Seam[A], A]] =>
         val foci = mf.foci
         @tailrec def rebuild(
             i: Int,
@@ -131,10 +130,9 @@ final class JsonTraversal[A] private[circe] (
           if i == seams.length then out
           else
             seams(i) match
+              case m: Affine.Miss[JsonFocus.Seam[A]]   => rebuild(i + 1, k, out :+ m.fst)
               case h: Affine.Hit[JsonFocus.Seam[A], A] =>
                 rebuild(i + 1, k + 1, out :+ Written.rebuildWith(foci(k))(h.snd))
-              case m: Affine.Miss[JsonFocus.Seam[A]]         => rebuild(i + 1, k, out :+ m.fst)
-              case u: BiAffine.Unreadable[JsonFocus.Seam[A]] => rebuild(i + 1, k, out :+ u.fst)
         // The prefix resolved in `to`, so this splice cannot miss.
         Written.rebuildWith(allOrNothing(rebuild(0, 0, Vector.empty))) { arr =>
           JsonWalk.modifyPath(source.asInstanceOf[Json], prefix)(_ => arr).getOrElse(arr)

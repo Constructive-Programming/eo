@@ -80,17 +80,8 @@ class JsonPrismSuite extends munit.DisciplineSuite:
   }
 
   locally {
-    // Items are mostly orders, sometimes one without a name (a miss) or with an undecodable one
-    // (unreadable: every write refuses it, in both modes).
-    val item: Gen[Json] = Gen.frequency(
-      8 -> Gen.alphaStr.map(s => Order(s.take(6)).asJson),
-      1 -> Gen.const(Json.obj()),
-      1 -> Gen.const(Json.obj("name" -> Json.fromInt(1))),
-    )
     given Arbitrary[Json] = Arbitrary(
-      Gen
-        .listOf(item)
-        .map(is => Basket("o", Vector.empty).asJson.mapObject(_.add("items", Json.fromValues(is))))
+      Gen.listOf(Gen.alphaStr.map(s => Order(s.take(6)))).map(os => Basket("o", os.toVector).asJson)
     )
     for m <- MissMode.values do
       checkAll(
@@ -105,11 +96,9 @@ class JsonPrismSuite extends munit.DisciplineSuite:
   // ---- Root-level codecPrism[S] -------------------------------------
 
   // covers: codecPrism[S] modify round-trips on the happy path (strict ↔ lenient agree),
-  //   decode failure (an unreadable focus) is a DecodeFailed rejection in BOTH modes, place
-  //   overwrites it in both, decode failure surfaces Ior.Left on get
-  property(
-    "codecPrism[S]: modify happy round-trip + unreadable refuses (both modes), place writes"
-  )(
+  //   decode failure is a DecodeFailed rejection when strict and the input when lenient,
+  //   decode failure surfaces Ior.Left on get
+  property("codecPrism[S]: modify happy round-trip + decode failure strict reject / lenient pass")(
     forAll { (p: Person) =>
       val json = p.asJson
       val f = (q: Person) => q.copy(name = q.name.toUpperCase)
@@ -118,42 +107,17 @@ class JsonPrismSuite extends munit.DisciplineSuite:
         codecPrism[Person](MissMode.Lenient).modify(f)(json) == expected
 
       val notAPerson = Json.fromString("not a person")
-      val refusedOk = MissMode.values.forall { m =>
-        codecPrism[Person](m)
-          .modify(identity[Person])(notAPerson)
-          .toEither
-          .left
-          .toOption
-          .map(_.toChain.toList) match
-          case Some(List(_: JsonFailure.DecodeFailed)) => true
-          case _                                       => false
-      }
-      val placeOk = MissMode.values.forall(m => codecPrism[Person](m).place(p)(notAPerson) == json)
+      val strictBad = codecPrism[Person].modify(identity[Person])(notAPerson)
+      val strictOk = strictBad.toEither.left.toOption.map(_.toChain.toList) match
+        case Some(List(_: JsonFailure.DecodeFailed)) => true
+        case _                                       => false
+      val lenientOk =
+        codecPrism[Person](MissMode.Lenient).modify(identity[Person])(notAPerson) == notAPerson
       val getBad = codecPrism[Person].get(notAPerson).isLeft
 
-      happyOk && refusedOk && placeOk && getBad
+      happyOk && strictOk && lenientOk && getBad
     }
   )
-
-  // covers: the lenient decode-failure bug (#117) — a focus that is there but does not decode
-  //   (`"pos": "neg"`) is unreadable, not missing: modify refuses with DecodeFailed in BOTH modes
-  //   (it used to pass the document through silently under Lenient), place overwrites it, and a
-  //   navigation miss still follows the mode
-  test("unreadable focus: modify refuses in both modes, place overwrites") {
-    val corrupt = Json.obj("ten" -> Json.fromInt(10), "pos" -> Json.fromString("neg"))
-    for m <- MissMode.values do
-      val pos = codecPrism[Box](m).field(_.pos)
-      pos.modify(p => Pos(p.v + 1))(corrupt).toEither.left.map(_.toChain.toList) match
-        case Left(List(_: JsonFailure.DecodeFailed)) => ()
-        case other => fail(s"$m: expected DecodeFailed, got $other")
-      assertEquals(
-        pos.place(Pos(3))(corrupt),
-        Json.obj("ten" -> Json.fromInt(10), "pos" -> Json.fromInt(3)): Written[JsonFailure, Json],
-      )
-      assertEquals(pos.getOptionUnsafe(corrupt), None)
-    val missing = Json.obj("ten" -> Json.fromInt(10))
-    assertEquals(codecPrism[Box](MissMode.Lenient).field(_.pos).modify(identity)(missing), missing)
-  }
 
   // ---- One-level drill (.field) -------------------------------------
 

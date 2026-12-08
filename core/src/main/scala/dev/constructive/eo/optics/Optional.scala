@@ -3,7 +3,15 @@ package optics
 
 import cats.{Applicative, Functor, Monoid}
 
-import data.{Affine, Written}
+import data.{Affine, Snd, Written}
+
+/** A fallible single-focus optic: an [[Optional]] whose writes can be refused. The carrier is still
+  * [[data.Affine]]: a strict miss is a `Miss` whose pass-through is a [[data.Rejection]], and a
+  * refused write is a `rebuild` returning one. Because the focus side is also `Written`, an inner
+  * fallible optic's result type is the outer's write type, so two fallible optics chain through the
+  * ordinary fused `Optional` compositions.
+  */
+type BiOptional[S, A, E] = Optional[S, Written[E, S], A, Written[E, A]]
 
 /** Constructor for `Optional` — the conditionally-present single-focus optic, backed by `Affine`.
   * "An `Optional[S, A]`" is prose shorthand for `Optic[S, S, A, A, Affine]` — there is NO
@@ -44,10 +52,10 @@ object Optional:
   ): Optional[S, T, A, B] =
     new Optional.FromFunctions[S, T, A, B](getOrModify, (s, b) => reverseGet((s, b)))
 
-  /** Construct a fallible optic ([[BiOptional]]) from a two-way read: `getOrModify` reads (`Left` =
-    * the miss's pass-through, the source itself when lenient or a rejection when strict) and
-    * `write` builds, possibly refusing. The focus is never unreadable; [[BiOptional.apply]] takes a
-    * three-way read when it can be. A focus that is already a rejection is never written.
+  /** Construct a fallible Optional ([[BiOptional]]): `getOrModify` reads (`Left` = the miss's
+    * pass-through, the source itself when lenient or a rejection when strict) and `write` builds,
+    * possibly refusing. A focus that is already a rejection is never written: it is returned as is
+    * ([[data.Written.rebuildWith]]).
     *
     * @group Constructors
     */
@@ -55,7 +63,30 @@ object Optional:
       getOrModify: S => Either[Written[E, S], A],
       write: (S, A) => Written[E, S],
   ): BiOptional[S, A, E] =
-    BiOptional(s => getOrModify(s).fold(BiOptional.miss, BiOptional.hit(s, _)), write)
+    new Optional.FromFunctions[S, Written[E, S], A, Written[E, A]](
+      getOrModify,
+      (s, b) => Written.rebuildWith(b)(a => write(s, a)),
+    )
+
+  /** Any Affine-carrier optic seen as a fallible one ([[SingleFocus.failing]],
+    * [[Optional.failing]]): reads unchanged, a miss passes its `T` through (now a `Written[E, T]`),
+    * and the write refuses a focus that is already a rejection. `to` re-uses `o`'s carrier value as
+    * is — Affine's leftover is `(T, M)` for every shipped Affine optic and `T <: Written[E, T]`
+    * erases to the same object — so the lift allocates nothing on the read.
+    */
+  final private[optics] class Lifted[S, T, A, B, E](o: Optic[S, T, A, B, Affine])
+      extends Optional[S, Written[E, T], A, Written[E, B]]:
+    type M = Any
+
+    def to(s: S): Affine[X, A] = o.to(s).asInstanceOf[Affine[X, A]]
+
+    def getOrModify(s: S): Either[Written[E, T], A] =
+      to(s) match
+        case h: Affine.Hit[X, A] => Right(h.b)
+        case m: Affine.Miss[X]   => Left(m.fst)
+
+    def rebuild(m: Any, b: Written[E, B]): Written[E, T] =
+      Written.rebuildWith(b)(v => o.from(new Affine.Hit[o.X, B](m.asInstanceOf[Snd[o.X]], v)))
 
   /** Read-only Optional — `T = Unit` rules out `.modify` / `.replace`. Delegates to
     * [[AffineFold.apply]]; see [[PickFold]] for the specialised `X = (Unit, Unit)` shape and its
@@ -252,12 +283,11 @@ sealed abstract class Optional[S, T, A, B]
 
   def getOption(s: S): Option[A] = getOrModify(s).toOption
 
-  /** This optional as a fallible one ([[BiOptional]]-shaped, over [[data.BiAffine]]): same reads
-    * (never unreadable), a write refuses a focus that is already a rejection. Compose it with
-    * fallible optics through the fused [[FallibleOptional.andThen]].
+  /** This optional as a fallible one ([[BiOptional]]-shaped): same reads, a write refuses a focus
+    * that is already a rejection. Compose it with fallible optics through the ordinary `andThen`.
     */
-  def failing[E]: FallibleOptional[S, Written[E, T], A, Written[E, B]] =
-    FallibleOptional.lift[S, T, A, B, E](this)
+  def failing[E]: Optional[S, Written[E, T], A, Written[E, B]] =
+    new Optional.Lifted[S, T, A, B, E](this)
 
   /** One outer read: how every fused composition with this optic outside starts. `inline`, with
     * `inline` branches, so each call site expands to the match.

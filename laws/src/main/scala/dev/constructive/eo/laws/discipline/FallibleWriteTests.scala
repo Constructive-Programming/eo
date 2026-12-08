@@ -6,8 +6,8 @@ import org.scalacheck.*
 import org.scalacheck.Prop.forAll
 
 /** Discipline `RuleSet` for [[FallibleWriteLaws]] — register it for each `MissMode` the optic
-  * supports, on a generator that produces hits, misses and unreadable foci (and, for
-  * `modifyIsReadThenPlace` to bite, functions whose results the optic refuses).
+  * supports, on a generator that produces both hits and misses (and, for `appliesOrReports` to
+  * bite, functions whose results the optic refuses).
   */
 abstract class FallibleWriteTests[S, A, E] extends org.typelevel.discipline.Laws:
   /** Laws under test. */
@@ -26,10 +26,6 @@ abstract class FallibleWriteTests[S, A, E] extends org.typelevel.discipline.Laws
       "lenient miss passes through" ->
         forAll((s: S, f: A => A) => laws.lenientMissPassesThrough(s, f)),
       "getOrFail consistent" -> forAll((s: S, f: A => A) => laws.getOrFailConsistent(s, f)),
-      "unreadable modify refuses" ->
-        forAll((s: S, f: A => A) => laws.unreadableModifyRefuses(s, f)),
-      "unreadable place overwrites" ->
-        forAll((s: S, a: A) => laws.unreadablePlaceOverwrites(s, a)),
     )
 
 /** Discipline `RuleSet` for [[FallibleTraversalLaws]]. */
@@ -42,8 +38,6 @@ abstract class FallibleTraversalTests[S, A, E] extends org.typelevel.discipline.
     new SimpleRuleSet(
       "FallibleTraversal",
       "all or nothing" -> forAll(laws.allOrNothing),
-      "unreadable elements refuse" ->
-        forAll((s: S, f: A => A) => laws.unreadableElementsRefuse(s, f)),
     )
 
 /** Discipline `RuleSet` for [[WriteComposeLaws]]. */

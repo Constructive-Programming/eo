@@ -95,13 +95,10 @@ object JsonPrismFixtures:
   object Box:
     given Codec.AsObject[Box] = KindlingsCodecAsObject.derived
 
-  /** Box documents: written ones (so `"neg"` appears: an unreadable `pos`), one whose fields are
-    * both unreadable, plus a missing field and a wrong shape.
-    */
+  /** Box documents: written ones (so `"neg"` appears), plus a missing field and a wrong shape. */
   val boxJson: Gen[Json] =
     Gen.oneOf(
       Gen.zip(Arbitrary.arbitrary[Ten], Arbitrary.arbitrary[Pos]).map((t, p) => Box(t, p).asJson),
-      Gen.const(Json.obj("ten" -> Json.fromString("x"), "pos" -> Json.fromString("neg"))),
       Gen.choose(-100, 100).map(i => Json.obj("ten" -> Json.fromInt(i))),
       Gen.const(Json.fromString("not a box")),
     )

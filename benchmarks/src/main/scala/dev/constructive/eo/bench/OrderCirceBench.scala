@@ -19,10 +19,7 @@ import data.Written
   *     `Written[JsonFailure, Json]` (the document itself on success). The street focus adds three
   *     failure rows: `eoStreetStrictMiss` (the street is absent: a `Rejection` with the walk's
   *     reason), `eoStreetLenientMiss` (same document, `MissMode.Lenient`: the input passes through)
-  *     and `eoStreetRejected` (a hit whose write function refuses). Two more cover an UNREADABLE
-  *     street (present but not a string): `eoStreetUnreadable` (a lenient `modify` refuses with
-  *     `DecodeFailed` — it used to pass the document through) and `eoStreetPlaceUnreadable` (a
-  *     `place` overwrites it, decoding nothing).
+  *     and `eoStreetRejected` (a hit whose write function refuses).
   *   - `naive*` — decode the whole `Order`, rebuild via `copy`, re-encode (what you'd write without
   *     optics).
   *   - `hcursor*` — circe's `HCursor` navigation. `.top` replays the zipper to rebuild the root, so
@@ -52,22 +49,12 @@ class OrderCirceBench extends JmhDefaults:
   /** [[json]] without `customer.address.street` — the miss rows' document. */
   var streetless: Json = uninitialized
 
-  /** [[json]] with `customer.address.street` a number — the unreadable rows' document. */
-  var streetCorrupt: Json = uninitialized
-
   @Setup(Level.Iteration)
   def init(): Unit =
     order = Domain.mkOrder(size)
     json = order.asJson
     streetless =
       json.hcursor.downField("customer").downField("address").downField("street").delete.top.get
-    streetCorrupt = json.hcursor
-      .downField("customer")
-      .downField("address")
-      .downField("street")
-      .set(Json.fromInt(1))
-      .top
-      .get
 
   // ---- depth-3 scalar: customer.address.street ----------------------
 
@@ -82,12 +69,6 @@ class OrderCirceBench extends JmhDefaults:
 
   @Benchmark def eoStreetRejected: Written[JsonFailure, Json] =
     streetPrism.modify(refuseStreet)(json)
-
-  @Benchmark def eoStreetUnreadable: Written[JsonFailure, Json] =
-    streetPrismLenient.modify(_.toUpperCase)(streetCorrupt)
-
-  @Benchmark def eoStreetPlaceUnreadable: Written[JsonFailure, Json] =
-    streetPrismLenient.place("Broadway")(streetCorrupt)
 
   @Benchmark def naiveStreet: Json =
     json

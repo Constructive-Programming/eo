@@ -76,8 +76,7 @@ class JsonTraversalSpec extends JsonSpecBase:
   }
 
   // covers: one bad element — strict refuses the whole write with that element's failure (no
-  //   partial document), lenient rewrites the good elements and keeps the bad one; an
-  //   undecodable element refuses a modify in either mode and is overwritten by place;
+  //   partial document), lenient rewrites the good elements and keeps the bad one;
   //   getAll on the same input yields Ior.Both with the surviving Vector + chain-of-one;
   //   several bad elements (NotAnObject + PathMissing(name)) — the strict rejection carries both
   //   in element order; refusals from the caller's function are collected the same way in either
@@ -119,26 +118,7 @@ class JsonTraversalSpec extends JsonSpecBase:
         Left(List(veto, veto))
     }
 
-    // An undecodable element (`"name": 1`) is unreadable, not missing: a modify refuses it in
-    // either mode, a place overwrites it.
-    val corrupt = Json.obj("name" -> Json.fromInt(1))
-    val withCorrupt = JsonSpecFixtures.basketRoot(Seq(Order("x").asJson, corrupt))
-    val unreadableOk = MissMode.values.toSeq.map { mode =>
-      val t = names.withMissMode(mode)
-      (t.modify(_.toUpperCase)(withCorrupt).toEither.left.toOption.map(_.toChain.toList) must
-        beLike { case Some(List(_: JsonFailure.DecodeFailed)) => ok })
-        .and(
-          t.place("w")(withCorrupt) ===
-            JsonSpecFixtures.basketRoot(Seq(Order("w").asJson, Order("w").asJson))
-        )
-    }
-
-    strictOk
-      .and(lenientOk)
-      .and(gaOk)
-      .and(multiOk)
-      .and(refusedOk.reduce(_ and _))
-      .and(unreadableOk.reduce(_ and _))
+    strictOk.and(lenientOk).and(gaOk).and(multiOk).and(refusedOk.reduce(_ and _))
   }
 
   // covers: place overwrites every element's focused field with a constant, transfer lifts C => A
