@@ -28,9 +28,7 @@ is **three-axis**:
 - **source nature** — what `from` needs to rebuild the source:
   *total* (no context — a bijection or a `mend`), *contextual*
   (carries the leftover `X`), or *fallible* (the rebuild itself can
-  reject). The fallible row — and a `WriteCompose` join mirroring
-  `ReadCompose` — is not shipped yet: it is the territory of the
-  failure-typed-build (**BiAffine**) plan.
+  reject, so `from` returns `Written[E, S]`).
 - **capability** — which sides exist at all: read-only (top layer),
   read-write (middle), write/build-only (bottom).
 
@@ -52,8 +50,8 @@ How to read it:
   AffineFold, `traversal ∘ getter` → Fold. That join is exactly what
   `ReadCompose` computes.
 - The **middle layer** is the full grid, and with these axes it is
-  *completely inhabited* — every cell is shipped or planned, no
-  accidental holes. Iso is total in both focus and source; Lens reads
+  *completely inhabited* — every cell is shipped, no accidental
+  holes. Iso is total in both focus and source; Lens reads
   totally but rebuilds contextually; Prism reads fallibly but mends
   totally; Optional is fallible-focus, contextual-source (the
   `Affine` carrier). At multiple focus, context-free
@@ -71,18 +69,29 @@ How to read it:
   `embed: F[B] => T`, Fold's mirror on the same `Forget[F]`
   carrier); `Modify` is the whole contextual row — it *is* the
   contextual write half of Lens / Optional / `each`, never observing
-  the focus shape it lands on; fallible build is the planned fallible
-  row. Build-side composition projects **down** onto this layer
+  the focus shape it lands on; fallible build is a build that may
+  refuse (a `BiPrism`'s `reverseGet`). Build-side composition projects **down** onto this layer
   (`iso ∘ review` → Review, `review ∘ unfold` → Unfold,
   `lens ∘ modify` → Modify).
-- The **tan cells are planned, not missing by accident** — they are
-  the fallible-source row: *fallible write* (a smart-constructor
-  replace that can reject), **BiAffine** (fallible in both focus and
-  source), and *fallible each* (per-element write failures, the shape
-  the Avro integration already runs on read). Together with the
-  `WriteCompose` join they are scoped to the failure-typed-build
-  spike
-  ([`docs/brainstorms/2026-06-10-failure-typed-build-biaffine.md`](https://github.com/Constructive-Programming/eo/blob/main/docs/brainstorms/2026-06-10-failure-typed-build-biaffine.md)).
+- The **fallible-source row** is the tier where the rebuild itself
+  can refuse: *fallible write* (a total read, a smart-constructor
+  replace that can reject — `lens.failing[E]` composed with a
+  fallible optic), **BiAffine** (fallible in both focus and source)
+  and *fallible each* (`Traversal#failing[E]`: all-or-nothing, one
+  rejection with every refusal). None of them is a new carrier. A
+  carrier wraps the focus, never the rebuilt source, so a failing
+  rebuild lives in the result type — `T = Written[E, S]`, the new
+  source or a `Rejection` — on the same `Affine` / `Either` /
+  `MultiFocus` carriers as the row below.
+
+  The drawing folds one distinction away: fallibility is independent
+  of context, so BiAffine comes in both source natures.
+  `Prism.fallible` gives a `BiPrism` — a partial read and a
+  context-free *build* that can refuse, the shape of a codec whose
+  decode and encode may both fail; its `reverseGet` is the *fallible
+  build* of the bottom layer. `Optional.fallible` gives a
+  `BiOptional`, whose refusing write needs the source. See
+  [Writes that can fail](concepts.md#writes-that-can-fail).
 
 `Affine` is the carrier shared by `Optional` (read and write) and
 `AffineFold` (read-only). `MultiFocus[F]` is the container multi-focus
@@ -266,15 +275,17 @@ The `Affine` carrier focuses a value that may or may not be present —
 a 0-or-1 focus. Two families ride it: **Optional** (read and write)
 and **AffineFold** (read-only).
 
-**A miss is not an error.** Across the core carriers the miss branch
-is silent pass-through: `.modify` / `.replace` return the source
+**A miss is not an error.** For a total optic the miss branch is
+silent pass-through: `.modify` / `.replace` return the source
 unchanged, `.getOption` returns `None` — no failure value is
-allocated or surfaced, because core has no failure channel (that is
-the planned fallible tier — **BiAffine** — in the
-[taxonomy](#family-taxonomy) above). When a miss must be
-*observable*, that lives at the integration boundaries: the
-[circe optics](integrations/circe.md) surface misses and decode
-failures as `Ior[Chain[JsonFailure], Json]`, and the
+allocated or surfaced. When a miss must be *observable*, use the
+fallible tier (the fallible-source row of the
+[taxonomy](#family-taxonomy) above): an optic whose writes return
+`Written[E, S]`, where a strict miss, a focus that does not read
+and a refused rebuild are each a `Rejection` — see
+[Writes that can fail](concepts.md#writes-that-can-fail). The
+[circe optics](integrations/circe.md) are built on it (their writes
+return `Written[JsonFailure, Json]`), and the
 [Avro optic](integrations/avro.md)'s `.record` face returns
 `Ior[Chain[AvroFailure], IndexedRecord]` — while the raw byte
 surfaces (the Avro default and jsoniter) stay deliberately silent

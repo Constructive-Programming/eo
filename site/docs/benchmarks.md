@@ -226,8 +226,7 @@ re-deriving the capability on every call of a generic method, costs ~0.35 ns ove
 The three integration benches share **one realistic `Order` document** — deep
 (`customer.address.street`, depth 3), wide (≥5 fields per level), and arrayed
 (`lines`) — so the JSON/Avro backends are directly comparable. Baselines per
-metric: `eo` (this library's optic, plus the default `Ior`-bearing surface where it
-differs), `naive` (`decode → copy → re-encode`), `monocle` (decode → Monocle
+metric: `eo` (this library's optic), `naive` (`decode → copy → re-encode`), `monocle` (decode → Monocle
 optic → encode), and backend-specific honest comparators (circe's `hcursor` /
 `direct` AST edits; jsoniter's hand-rolled partial-scan `native`).
 
@@ -240,34 +239,43 @@ work, where every approach must visit every element.
 
 Scalar deep edit, `customer.address.street`:
 
-| size | eo (Unsafe) | eo (Ior) | hcursor | direct | naive | monocle | eo vs naive |
-|--:|--:|--:|--:|--:|--:|--:|--:|
-| 8   | 1 156 | 1 146 | 1 180 | 1 078 |   4 121 |   4 132 |   3.6× |
-| 64  | 1 173 | 1 166 | 1 168 | 1 090 |  26 141 |  26 104 |    22× |
-| 512 | 1 154 | 1 153 | 1 207 | 1 075 | 205 532 | 205 971 |   178× |
+| size | eo | hcursor | direct | naive | monocle | eo vs naive |
+|--:|--:|--:|--:|--:|--:|--:|
+| 8   | 1 358 | 1 369 | 1 256 |   3 347 |   3 582 |  2.5× |
+| 64  | 1 317 | 1 357 | 1 235 |  21 584 |  22 447 |   16× |
+| 512 | 1 318 | 1 397 | 1 275 | 243 972 | 259 473 |  185× |
 
-The edit is **flat** (~1.15 µs at any size); `naive` / `monocle` scale with the
-whole payload. `direct` `JsonObject` surgery is the fastest hand form (what
-`JsonPrism` mirrors); `hcursor` is competitive. On this scalar path the `Ior`
-surface is within noise of `*Unsafe` (≤~10 ns); the per-element `Ior` cost shows
-up only on the array traversal below.
+The edit is **flat** (~1.3 µs and 2 720 B/op at any size); `naive` / `monocle`
+scale with the whole payload (17 KB/op at 8 line items, 908 KB/op at 512).
+`direct` `JsonObject` surgery is the fastest hand form (what `JsonPrism`
+mirrors); `hcursor` is competitive. There is one `eo` column: since 2.0 every
+write returns `Written[JsonFailure, Json]`, and a hit costs the same in
+`MissMode.Strict` and `MissMode.Lenient` — the mode only decides what a miss
+returns. A write that does not land is cheap: a lenient miss allocates 72 B/op,
+a strict miss 104 B/op, and a focus that does not decode refuses in ~50 ns
+(232 B/op) without rebuilding anything.
 
 Array write-traversal, `lines[*].name`:
 
-| size | eo (Unsafe) | eo (Ior) | hcursor | direct | naive | monocle |
-|--:|--:|--:|--:|--:|--:|--:|
-| 8   |   4 561 |   4 791 |   4 258 |   4 298 |   4 405 |   4 861 |
-| 64  |  32 340 |  35 890 |  31 749 |  31 467 |  27 823 |  29 390 |
-| 512 | 259 776 | 282 207 | 244 897 | 241 236 | 222 137 | 259 769 |
+| size | eo | hcursor | direct | naive | monocle |
+|--:|--:|--:|--:|--:|--:|
+| 8   |   4 869 |   5 141 |   4 722 |   3 586 |   4 095 |
+| 64  |  37 218 |  38 112 |  33 874 |  25 124 |  28 566 |
+| 512 | 301 760 | 296 217 | 287 325 | 260 230 | 357 921 |
+
+These two tables were re-measured on 2026-12-08, on a different machine from
+the rest of this page (2 forks × 5 iterations; the error is up to ±10% on the
+array rows): compare within a table, not with the Avro and jsoniter numbers
+below.
 
 Honest result: a whole-array rewrite is O(elements) for everyone, so the cursor
 walk has no *structural* edge — but EO's `JsonTraversal` now lands right on the
-hand-written cursor / AST forms (`eo` ≈ `hcursor` ≈ `direct`) and is on par with
-decode-modify-encode through Monocle, after the per-element path stopped
-re-allocating its walk state (`JsonWalk` uses flat index loops, not per-element
-`Array→Vector`/`zip`/`foldRight`). It still trails `naive` by ~1.2× at 512 —
-a bulk decode-map-encode is the most cache-friendly way to rewrite *every*
-element — so reach for JSON traversals for composition, diagnostics, and
+hand-written cursor / AST forms (`eo` ≈ `hcursor` ≈ `direct`), after the
+per-element path stopped re-allocating its walk state (`JsonWalk` uses flat
+index loops, not per-element `Array→Vector`/`zip`/`foldRight`). It trails
+`naive` by 1.2–1.5× — a bulk decode-map-encode is the most cache-friendly way
+to rewrite *every* element — and allocates about a third less (620 KB/op
+against 965 KB/op at 512) — so reach for JSON traversals for composition, diagnostics, and
 pinpoint edits, not raw whole-array throughput. (Avro below is the opposite,
 because its per-element decode is so costly.)
 

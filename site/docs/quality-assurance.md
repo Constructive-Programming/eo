@@ -323,18 +323,23 @@ A deep-`transform` test is still worth having as a **stack-safety** test — but
 it will not kill the four `Plated:127` mutants, so it must be justified on its
 own terms.
 
-#### `circe` — 6 (all of circe's survivors)
+#### `circe` — 4 (all of circe's survivors)
+
+Measured on 2026-12-08, after the fallible-write rework (`project
+circeIntegrationJVM; stryker`): 54 killed, 4 survived, none uncovered. The
+generated table above still shows the last release's run.
 
 | file | line:col | mutation | why it cannot be killed |
 |---|---|---|---|
-| `JsonFocus.scala` | 77:10 | `path.length == 0` → `false` (`navigateForWrite`) | Falls through to `readPath(json, [])`, which returns `Right(json)` at `i = 0`; the deferred writer then evaluates to `encoder(b)`, exactly the shortcut's value. |
-| `JsonFocus.scala` | 100:10 | `path.length == 0` → `false` (`modifyImpl`) | `modifyPath(json, [])(f)` applies `f` at `i = 0`; a decode failure still aborts via `miss` and `getOrElse(json)` returns the input, as the shortcut does. |
-| `JsonFocus.scala` | 114:10 | `path.length == 0` → `false` (`placeImpl`) | `modifyPath(json, [])(_ => encoder(a))` is `encoder(a)`. |
-| `JsonFocus.scala` | 135:10 | `path.length == 0` → `false` (`placeIor`) | Same, wrapped as `Ior.Right`. |
-| `JsonWalk.scala` | 42:12 | `i >= path.length` → `==` (`readPath` loop) | `i` starts at 0 and the only recursive call is `i + 1` from inside the `i < path.length` arm. |
-| `JsonWalk.scala` | 67:12 | `i >= path.length` → `==` (`modifyPath` loop) | Same. |
+| `JsonFocus.scala` | 121:10 | `path.length == 0` → `false` (`Leaf.to`) | Falls through to `readPath(json, [])`, which returns `Right(json)` at `i = 0`; the same decode runs, and the deferred writer evaluates `modifyPath(json, [])(_ => encoder(b))`, which is `encoder(b)` — exactly the shortcut's value. |
+| `JsonFocus.scala` | 141:10 | `path.length == 0` → `false` (`Leaf.create`) | `modifyPath(json, [])(_ => encoder(a))` is `encoder(a)`, and settling a walk that did not miss returns it unchanged. |
+| `JsonWalk.scala` | 39:12 | `i >= path.length` → `==` (`readPath` loop) | `i` starts at 0 and the only recursive call is `i + 1` from inside the `i < path.length` arm. |
+| `JsonWalk.scala` | 100:12 | `i >= path.length` → `==` (`modifyPath` loop) | Same. |
 
-The *other* copy of the array-bounds check in this file (`JsonWalk.scala:56`,
+The fused `write` and `transform` have no root shortcut, so the two mutants the
+old `modifyImpl` / `placeIor` shortcuts carried are gone with them.
+
+The *other* copy of the array-bounds check in this file (`JsonWalk.scala:53`,
 `readPath`) is **not** equivalent — it survived for years because
 `JsonIndexBoundsSpec` drove only the write twin, and a differential oracle
 killed all six of its variants in 2026-09.

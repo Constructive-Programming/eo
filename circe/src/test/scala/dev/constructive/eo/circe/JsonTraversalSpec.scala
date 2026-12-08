@@ -22,6 +22,17 @@ class JsonTraversalSpec extends JsonSpecBase:
   private def runItemsModify(mode: MissMode, elems: Json*): Written[JsonFailure, Json] =
     names.withMissMode(mode).modify(_.toUpperCase)(JsonSpecFixtures.basketRoot(elems))
 
+  /** The traversal seen as a plain `Optic`: `modify` then runs the carrier seam (`to` / `from`),
+    * not the fused member.
+    */
+  private def seam(t: JsonTraversal[String]): dev.constructive.eo.optics.Optic[
+    Json,
+    Written[JsonFailure, Json],
+    String,
+    Written[JsonFailure, String],
+    dev.constructive.eo.data.MultiFocus[dev.constructive.eo.data.PSVec],
+  ] = t
+
   // covers: modify / transform rewrite every element on the happy path, getAll reads every
   //   element, getAll agrees with getAllUnsafe; the generic Optic seam (to / from) writes the same
   //   document as the fused member modify
@@ -31,14 +42,7 @@ class JsonTraversalSpec extends JsonSpecBase:
 
     val expected = basket.copy(items = Vector(Order("X"), Order("Y"), Order("Z"))).asJson
     val correctM = names.modify(_.toUpperCase)(json) === expected
-    val seam: dev.constructive.eo.optics.Optic[
-      Json,
-      Written[JsonFailure, Json],
-      String,
-      Written[JsonFailure, String],
-      dev.constructive.eo.data.MultiFocus[dev.constructive.eo.data.PSVec],
-    ] = names
-    val parityM = seam.modify(_.toUpperCase)(json) === expected
+    val parityM = seam(names).modify(_.toUpperCase)(json) === expected
 
     val basketAB = Basket("Alice", Vector(Order("ab"), Order("cd")))
     val correctT = names.transform(_.mapString(_.reverse))(basketAB.asJson) ===
@@ -52,6 +56,7 @@ class JsonTraversalSpec extends JsonSpecBase:
 
   // covers: empty array — modify returns the input (no elements);
   //   missing prefix — strict modify is a PathMissing(items) rejection, lenient returns the input,
+  //   and the generic Optic seam (to / from) agrees in both modes;
   //   getAll surfaces Ior.Left;
   //   non-array prefix — strict modify is a NotAnArray(Field("items")) rejection,
   //   the step in NotAnArray names the last prefix step (terminalOf contract)
@@ -60,10 +65,15 @@ class JsonTraversalSpec extends JsonSpecBase:
     val emptyOk = names.modify(_.toUpperCase)(emptyJson) === emptyJson
 
     val stump = Json.obj("owner" -> Json.fromString("Alice"))
-    val mOk = names.modify(_.toUpperCase)(stump) ===
+    val missing: Written[JsonFailure, Json] =
       Written.reject(JsonFailure.PathMissing(PathStep.Field("items")))
+    val mOk = names.modify(_.toUpperCase)(stump) === missing
     val gaOk = names.getAll(stump).isLeft === true
-    val lenientOk = names.withMissMode(MissMode.Lenient).modify(_.toUpperCase)(stump) === stump
+    val lenient = names.withMissMode(MissMode.Lenient)
+    val lenientOk = lenient.modify(_.toUpperCase)(stump) === stump
+    // the carrier seam misses the prefix the same way in both modes
+    val seamOk = (seam(names).modify(_.toUpperCase)(stump) === missing)
+      .and(seam(lenient).modify(_.toUpperCase)(stump) === stump)
 
     // covers: circe/JsonWalk.scala terminalOf must return the last step of the prefix
     // (not the empty sentinel Field("")) when the prefix is non-empty.
@@ -72,7 +82,7 @@ class JsonTraversalSpec extends JsonSpecBase:
     val naOk = names.modify(_.toUpperCase)(wrongShape) ===
       Written.reject(JsonFailure.NotAnArray(PathStep.Field("items")))
 
-    emptyOk.and(mOk).and(gaOk).and(lenientOk).and(naOk)
+    emptyOk.and(mOk).and(gaOk).and(lenientOk).and(seamOk).and(naOk)
   }
 
   // covers: one bad element — strict refuses the whole write with that element's failure (no

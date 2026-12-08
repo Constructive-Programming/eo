@@ -198,9 +198,10 @@ beyond**:
 
 - The build/write-only direction is fully populated — `Modify`
   (write-only), `Review` and `Unfold` (build-only, one focus and
-  many) are standalone, composable citizens, with a *fallible* tier
-  (writes and builds that can reject, with accumulating failures)
-  planned next. The [composition matrix](optics.md#composition-matrix)
+  many) are standalone, composable citizens, and a *fallible* tier
+  (writes and builds that can reject, with accumulating failures —
+  see [Writes that can fail](concepts.md#writes-that-can-fail)) sits
+  on the same carriers. The [composition matrix](optics.md#composition-matrix)
   pins how every pair behaves, including the cells that are void by
   design (`getter.andThen(modify)` — nothing to write through).
 - A preliminary integration with **recursion schemes**: eo is
