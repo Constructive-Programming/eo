@@ -2,7 +2,7 @@ package dev.constructive.eo
 
 import cats.{Functor, Representable}
 
-import optics.{AffineFold, BiOptional, PickFold}
+import optics.{AffineFold, PickFold}
 import FallibleFixtures.*
 import data.{Affine, MissMode, ModifyF, MultiFocus, PSVec, Written}
 import laws.{
@@ -177,23 +177,25 @@ class UnlawfulFixturesSpec extends Specification:
       .and(targeting.modifyTargets(sample, _ * 2) must beFalse)
   }
 
-  // ---- #117: fallible writes, N1–N6 -----------------------------------------------------------
+  // ---- #117: fallible writes, N1–N8 -----------------------------------------------------------
   //
   // Each fixture breaks one clause of FallibleWriteLaws / FallibleTraversalLaws and must fail it,
   // while the lawful `head` fixture passes the same law on the same input.
 
-  private def fallibleLaws(o: BiOptional[List[Int], Int, String], m: MissMode) =
+  private def fallibleLaws(o: FallibleList, m: MissMode) =
     new FallibleWriteLaws[List[Int], Int, String]:
       val optic = o
       val mode = m
 
+  /** `law` fails on `bad` and holds for the lawful [[head]] in the same mode. */
+  private def failsWhereHeadHolds(
+      bad: FallibleList,
+      m: MissMode = MissMode.Strict,
+  )(law: FallibleWriteLaws[List[Int], Int, String] => Boolean) =
+    (law(fallibleLaws(bad, m)) must beFalse).and(law(fallibleLaws(head(m), m)) must beTrue)
+
   "FallibleWriteLaws.appliesOrReports rejects a silent pass-through on a refused write (N1)" >> {
-    (fallibleLaws(n1SilentPassThrough, MissMode.Strict).appliesOrReports(List(1), _ => -1)
-      must beFalse)
-      .and(
-        fallibleLaws(head(MissMode.Strict), MissMode.Strict).appliesOrReports(List(1), _ => -1)
-          must beTrue
-      )
+    failsWhereHeadHolds(n1SilentPassThrough)(_.appliesOrReports(List(1), _ => -1))
   }
 
   "FallibleTraversalLaws.allOrNothing rejects a partial multi-focus write (N2)" >> {
@@ -209,40 +211,28 @@ class UnlawfulFixturesSpec extends Specification:
   }
 
   "FallibleWriteLaws.identityAccepted rejects an optic that refuses every write (N3)" >> {
-    (fallibleLaws(n3RejectsEverything, MissMode.Strict).identityAccepted(List(1)) must beFalse)
-      .and(
-        fallibleLaws(head(MissMode.Strict), MissMode.Strict).identityAccepted(List(1))
-          must beTrue
-      )
+    failsWhereHeadHolds(n3RejectsEverything)(_.identityAccepted(List(1)))
   }
 
   "FallibleWriteLaws.strictMissReports rejects a Strict optic passing a miss through (N4)" >> {
-    (fallibleLaws(n4StrictPassesThrough, MissMode.Strict).strictMissReports(Nil, identity)
-      must beFalse)
-      .and(
-        fallibleLaws(head(MissMode.Strict), MissMode.Strict).strictMissReports(Nil, identity)
-          must beTrue
-      )
+    failsWhereHeadHolds(n4StrictPassesThrough)(_.strictMissReports(Nil, identity))
   }
 
   "FallibleWriteLaws.lenientMissPassesThrough rejects a Lenient optic rejecting or inventing (N5)" >> {
-    (fallibleLaws(n5LenientRejects, MissMode.Lenient).lenientMissPassesThrough(Nil, identity)
-      must beFalse)
-      .and(
-        fallibleLaws(n5LenientInvents, MissMode.Lenient).lenientMissPassesThrough(Nil, identity)
-          must beFalse
-      )
-      .and(
-        fallibleLaws(head(MissMode.Lenient), MissMode.Lenient)
-          .lenientMissPassesThrough(Nil, identity) must beTrue
-      )
+    val law = (_: FallibleWriteLaws[List[Int], Int, String]).lenientMissPassesThrough(Nil, identity)
+    failsWhereHeadHolds(n5LenientRejects, MissMode.Lenient)(law)
+      .and(failsWhereHeadHolds(n5LenientInvents, MissMode.Lenient)(law))
   }
 
   "FallibleWriteLaws.rejectionPropagates rejects a rebuild that drops a rejection (N6)" >> {
-    (fallibleLaws(n6DropsRejection, MissMode.Strict).rejectionPropagates(List(1), "e")
-      must beFalse)
-      .and(
-        fallibleLaws(head(MissMode.Strict), MissMode.Strict).rejectionPropagates(List(1), "e")
-          must beTrue
-      )
+    failsWhereHeadHolds(n6DropsRejection)(_.rejectionPropagates(List(1), "e"))
+  }
+
+  "FallibleWriteLaws.getOrFailConsistent rejects a write that disagrees with the read on a miss (N7)" >> {
+    failsWhereHeadHolds(n7MissDisagrees)(_.getOrFailConsistent(Nil, identity))
+  }
+
+  "FallibleWriteLaws.composeModify rejects a verdict that depends on the replaced focus (N8)" >> {
+    // f = +5 succeeds; then g = -3 lowers the head and is refused, yet f andThen g raises it.
+    failsWhereHeadHolds(n8NoDecrease)(_.composeModify(List(1), _ + 5, _ - 3))
   }

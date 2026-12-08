@@ -1,7 +1,7 @@
 package dev.constructive.eo
 package laws
 
-import _root_.dev.constructive.eo.data.{Affine, MissMode, MultiFocus, PSVec, Written}
+import _root_.dev.constructive.eo.data.{Affine, MissMode, MultiFocus, PSVec, Rejection, Written}
 
 import optics.{BiOptional, Optic, PLens}
 
@@ -17,7 +17,11 @@ import optics.{BiOptional, Optic, PLens}
   *     so an optic cannot refuse every write.
   *   - [[rejectionPropagates]] — a focus that is already a rejection (an inner write or the caller
   *     refused) is the result as is: the optic never writes it.
-  *   - [[composeModify]] — two successful modifies equal one modify by the composed function.
+  *   - [[getOrFailConsistent]] — the read and the write agree on a miss: the read's miss value (a
+  *     rejection when `Strict`, the source when `Lenient`) is exactly what any write returns.
+  *   - [[composeModify]] — once a first modify succeeds, a second one equals one modify by the
+  *     composed function, rejection included: a write's verdict depends on the value written, never
+  *     on the focus it replaces.
   *
   * Equality is `==` on `S` and on `Written` (a `Rejection` compares its failures).
   */
@@ -50,11 +54,27 @@ trait FallibleWriteLaws[S, A, E]:
   def rejectionPropagates(s: S, e: E): Boolean =
     !hit(s) || optic.replace(Written.reject(e))(s) == Written.reject(e)
 
-  /** When both sides succeed, `modify(g) ∘ modify(f) == modify(f andThen g)`. */
+  /** The read side of a fallible optic (`getOrFail`): the focus, or the miss's pass-through value.
+    * On a miss that value is what every write returns, and it is a rejection when `Strict` and the
+    * source when `Lenient`; on a hit `getOption` reads the same focus.
+    */
+  def getOrFailConsistent(s: S, f: A => A): Boolean =
+    optic
+      .to(s)
+      .fold(
+        miss =>
+          optic.modify(f)(s) == miss && (mode match
+            case MissMode.Strict  => (miss: Any).isInstanceOf[Rejection[?]]
+            case MissMode.Lenient => miss == s),
+        (_, a) => optic.getOption(s).contains(a),
+      )
+
+  /** When `modify(f)` succeeds with `t`, `modify(g)(t) == modify(f andThen g)(s)` — the same source
+    * or the same rejection. When `modify(f)` is refused there is nothing to compare: the fused
+    * write never sees `f`'s result on its own.
+    */
   def composeModify(s: S, f: A => A, g: A => A): Boolean =
-    val stepwise = optic.modify(f)(s).fold(es => Written.rejectAll(es), optic.modify(g))
-    val fused = optic.modify(f.andThen(g))(s)
-    stepwise.isRejected || fused.isRejected || stepwise == fused
+    optic.modify(f)(s).fold(_ => true, t => optic.modify(g)(t) == optic.modify(f.andThen(g))(s))
 
 /** Law equation for an all-or-nothing fallible traversal (`Traversal.failing`): a write whose foci
   * may be refused either rewrites every focus or is one rejection carrying every refusal, in focus

@@ -1,7 +1,7 @@
 package dev.constructive.eo
 
 import cats.instances.list.given
-import org.scalacheck.{Arbitrary, Gen}
+import org.scalacheck.{Arbitrary, Cogen, Gen}
 
 import data.{Affine, Direct, MissMode}
 import laws.{
@@ -171,11 +171,15 @@ class OpticLawsSuite extends munit.DisciplineSuite:
   locally {
     given Arbitrary[List[Int]] = Arbitrary(Gen.listOf(Gen.choose(0, 100)))
 
-    def fallible(name: String, o: BiOptional[List[Int], Int, String], m: MissMode): Unit =
+    def fallible[S: Arbitrary, A: Arbitrary: Cogen](
+        name: String,
+        o: BiOptional[S, A, String],
+        m: MissMode,
+    ): Unit =
       checkAll(
         s"FallibleWrite — $name ($m)",
-        new FallibleWriteTests[List[Int], Int, String]:
-          val laws = new FallibleWriteLaws[List[Int], Int, String]:
+        new FallibleWriteTests[S, A, String]:
+          val laws = new FallibleWriteLaws[S, A, String]:
             val optic = o
             val mode = m
         .fallibleWrite,
@@ -184,6 +188,9 @@ class OpticLawsSuite extends munit.DisciplineSuite:
     fallible("Optional.fallible head", head(MissMode.Strict), MissMode.Strict)
     fallible("Optional.fallible head", head(MissMode.Lenient), MissMode.Lenient)
     fallible("Optional.failing head", liftedHead, MissMode.Lenient)
+    fallible("Prism.failing right", liftedRight, MissMode.Lenient)
+    fallible("Iso.failing swap", liftedSwap, MissMode.Lenient)
+    for m <- MissMode.values do fallible("lens.failing andThen head", composedHead(m), m)
 
     checkAll(
       "FallibleTraversal — Traversal.each[List, Int].failing",

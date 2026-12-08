@@ -1,7 +1,7 @@
 package dev.constructive.eo
 
-import data.{MissMode, MultiFocus, PSVec, Written}
-import optics.{BiOptional, Lens, Optic, Optional, PLens, Traversal}
+import data.{Affine, MissMode, MultiFocus, PSVec, Written}
+import optics.{BiOptional, Iso, Lens, Optic, Optional, PLens, Prism, Traversal}
 
 /** Fallible-write fixtures shared by the munit law suite and the specs2 negative-fixture spec.
   *
@@ -11,6 +11,10 @@ import optics.{BiOptional, Lens, Optic, Optional, PLens, Traversal}
   * `UnlawfulFixturesSpec`.
   */
 object FallibleFixtures:
+
+  /** A fallible single-focus optic on a list of quantities, as the laws see it. */
+  type FallibleList =
+    Optic[List[Int], Written[String, List[Int]], Int, Written[String, Int], Affine]
 
   private def refuseNegative(l: List[Int], h: Int): Written[String, List[Int]] =
     if h < 0 then Written.reject(s"negative: $h") else h :: l.tail
@@ -30,6 +34,27 @@ object FallibleFixtures:
       l => l.headOption.toRight(l),
       { case (l, h) => h :: l.tail },
     ).failing[String]
+
+  /** A Prism lifted with `.failing` (via `Composer[Either, Affine]`): never refuses, lenient on a
+    * `Left`.
+    */
+  val liftedRight: BiOptional[Either[String, Int], Int, String] =
+    Prism[Either[String, Int], Int](
+      {
+        case Right(i) => Right(i)
+        case l        => Left(l)
+      },
+      Right(_),
+    ).failing[String]
+
+  /** An Iso lifted with `.failing` (via the Tuple2 fallback composer): always a hit, never refuses.
+    */
+  val liftedSwap: BiOptional[(Int, String), (String, Int), String] =
+    Iso[(Int, String), (Int, String), (String, Int), (String, Int)](_.swap, _.swap).failing[String]
+
+  /** A fused fallible chain: the total `listLens`, lifted, then the fallible [[head]]. */
+  def composedHead(mode: MissMode): BiOptional[(String, List[Int]), Int, String] =
+    listLens.failing[String].andThen(head(mode))
 
   /** Every element, all-or-nothing. */
   val eachFailing: Traversal[List[Int], Written[String, List[Int]], Int, Written[String, Int]] =
@@ -79,4 +104,23 @@ object FallibleFixtures:
     Optional[List[Int], Written[String, List[Int]], Int, Written[String, Int]](
       l => l.headOption.toRight(Written.reject("empty")),
       { case (l, b) => b.fold(_ => l, h => h :: l.tail) },
+    )
+
+  /** N7: the read reports one failure on a miss, the write another. */
+  val n7MissDisagrees: FallibleList =
+    new FallibleList:
+      type X = (Written[String, List[Int]], List[Int])
+      def to(l: List[Int]): Affine[X, Int] = l match
+        case h :: _ => new Affine.Hit[X, Int](l, h)
+        case Nil    => new Affine.Miss[X](Written.reject("empty"))
+      def from(xb: Affine[X, Written[String, Int]]): Written[String, List[Int]] = xb match
+        case _: Affine.Miss[X]                      => Written.reject("missing")
+        case h: Affine.Hit[X, Written[String, Int]] =>
+          Written.rebuildWith(h.b)(a => refuseNegative(h.snd, a))
+
+  /** N8: the verdict depends on the focus being replaced — a write may not lower the head. */
+  val n8NoDecrease: BiOptional[List[Int], Int, String] =
+    Optional.fallible[List[Int], Int, String](
+      l => l.headOption.toRight(Written.reject("empty")),
+      (l, h) => if h < l.head then Written.reject(s"decrease: $h") else h :: l.tail,
     )
