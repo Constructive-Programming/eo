@@ -177,7 +177,7 @@ class UnlawfulFixturesSpec extends Specification:
       .and(targeting.modifyTargets(sample, _ * 2) must beFalse)
   }
 
-  // ---- #117: fallible writes, N1–N8 -----------------------------------------------------------
+  // ---- #117: fallible writes, N1–N10 ----------------------------------------------------------
   //
   // Each fixture breaks one clause of FallibleWriteLaws / FallibleTraversalLaws and must fail it,
   // while the lawful `head` fixture passes the same law on the same input.
@@ -194,8 +194,9 @@ class UnlawfulFixturesSpec extends Specification:
   )(law: FallibleWriteLaws[List[Int], Int, String] => Boolean) =
     (law(fallibleLaws(bad, m)) must beFalse).and(law(fallibleLaws(head(m), m)) must beTrue)
 
-  "FallibleWriteLaws.appliesOrReports rejects a silent pass-through on a refused write (N1)" >> {
-    failsWhereHeadHolds(n1SilentPassThrough)(_.appliesOrReports(List(1), _ => -1))
+  "FallibleWriteLaws.placePlace rejects a refused write that silently keeps the focus (N1)" >> {
+    // place(5) then place(-1) keeps 5; place(-1) on the original keeps 1.
+    failsWhereHeadHolds(n1SilentPassThrough)(_.placePlace(List(1), 5, -1))
   }
 
   "FallibleTraversalLaws.allOrNothing rejects a partial multi-focus write (N2)" >> {
@@ -210,8 +211,8 @@ class UnlawfulFixturesSpec extends Specification:
       .and(laws(eachFailing).allOrNothing(List(1, 2, 3), _ * 10, refuseOdd) must beTrue)
   }
 
-  "FallibleWriteLaws.identityAccepted rejects an optic that refuses every write (N3)" >> {
-    failsWhereHeadHolds(n3RejectsEverything)(_.identityAccepted(List(1)))
+  "FallibleWriteLaws.readValueAccepted rejects an optic that refuses every write (N3)" >> {
+    failsWhereHeadHolds(n3RejectsEverything)(_.readValueAccepted(List(1)))
   }
 
   "FallibleWriteLaws.strictMissReports rejects a Strict optic passing a miss through (N4)" >> {
@@ -232,7 +233,25 @@ class UnlawfulFixturesSpec extends Specification:
     failsWhereHeadHolds(n7MissDisagrees)(_.getOrFailConsistent(Nil, identity))
   }
 
-  "FallibleWriteLaws.composeModify rejects a verdict that depends on the replaced focus (N8)" >> {
-    // f = +5 succeeds; then g = -3 lowers the head and is refused, yet f andThen g raises it.
-    failsWhereHeadHolds(n8NoDecrease)(_.composeModify(List(1), _ + 5, _ - 3))
+  "FallibleWriteLaws.placePlace rejects a verdict that depends on the replaced focus (N8)" >> {
+    // place(5) then place(3) is refused (a decrease); place(3) on the original succeeds.
+    failsWhereHeadHolds(n8NoDecrease)(_.placePlace(List(1), 5, 3))
+  }
+
+  "FallibleWriteLaws.modifyIsReadThenPlace rejects a modify that skips the write's checks (N9)" >> {
+    val skips = new FallibleWriteLaws[List[Int], Int, String]:
+      val optic = head(MissMode.Strict)
+      val mode = MissMode.Strict
+      override def write(f: Int => Written[String, Int])(s: List[Int]) =
+        n9ModifySkipsValidation(f)(s)
+    (skips.modifyIsReadThenPlace(List(1), _ => -1, _ => None) must beFalse)
+      .and(
+        fallibleLaws(head(MissMode.Strict), MissMode.Strict)
+          .modifyIsReadThenPlace(List(1), _ => -1, _ => None) must beTrue
+      )
+  }
+
+  "FallibleWriteLaws.placePlace and canonicalAfterWrite reject a write that inserts (N10)" >> {
+    failsWhereHeadHolds(n10Inserts)(_.placePlace(List(1), 5, 6))
+      .and(failsWhereHeadHolds(n10Inserts)(_.canonicalAfterWrite(List(1), 5)))
   }

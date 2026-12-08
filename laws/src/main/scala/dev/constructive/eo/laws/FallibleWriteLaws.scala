@@ -9,86 +9,102 @@ import optics.{BiOptional, Optic, PLens}
   * `Written[E, S]`: the new source or a rejection (a [[optics.BiOptional]], or a module optic such
   * as eo-circe's `JsonPrism`) — together with the `MissMode` it declares.
   *
-  *   - [[appliesOrReports]] — a write either reports a rejection or lands exactly: what it writes
-  *     reads back. A write that silently keeps the old focus fails.
+  * '''No round trip is assumed.''' Both directions of a fallible optic may fail and may lose
+  * information: a codec need not satisfy `decode(encode(a)) == a`, and decoding then re-encoding
+  * need not give the source back. So no law compares a value read back with the value written; the
+  * write laws compare written sources only (quotient-lens style: lawful up to the canonical form
+  * the first write produces).
+  *
+  *   - [[modifyIsReadThenPlace]] — on a hit, `modify(g)` is `place(g(a))` on the focus `a` read, or
+  *     `g`'s rejection: no hidden work or different encoding on the modify path.
+  *   - [[placePlace]] — the last write wins: after a successful `place(a)`, `place(b)` gives what
+  *     `place(b)` gives on the original source. A verdict cannot depend on the value replaced.
+  *   - [[canonicalAfterWrite]] — after one successful write, re-writing what reads back is a no-op.
+  *   - [[readValueAccepted]] — a value the optic read can be written back, so an optic cannot
+  *     refuse every write.
+  *   - [[refusalPropagates]] — when the caller's function refuses, the write refuses with exactly
+  *     that failure.
   *   - [[strictMissReports]] / [[lenientMissPassesThrough]] — a `Strict` optic refuses a write that
   *     finds no focus; a `Lenient` one returns the source unchanged.
-  *   - [[identityAccepted]] — writing back the focus just read succeeds and gives back the source,
-  *     so an optic cannot refuse every write.
-  *   - [[refusalPropagates]] — when the caller's function refuses, the write refuses with exactly
-  *     that failure: the optic never writes a refused value, and never adds or drops a failure.
-  *   - [[getOrFailConsistent]] — the read and the write agree on a miss: the read's miss value (a
-  *     rejection when `Strict`, the source when `Lenient`) is exactly what any write returns.
-  *   - [[composeModify]] — once a first modify succeeds, a second one equals one modify by the
-  *     composed function, rejection included: a write's verdict depends on the value written, never
-  *     on the focus it replaces.
+  *   - [[getOrFailConsistent]] — the read and the write agree on a miss.
+  *
+  * The laws write through [[write]] and [[place]], which default to the carrier seam (`modify` /
+  * `replace`). A module whose own fused writes differ from the seam — eo-circe's `place` never
+  * decodes the old focus — overrides them, so the laws check what callers call.
   *
   * Equality is `==` on `S` and on `Written` (a `Rejection` compares its failures).
   */
 trait FallibleWriteLaws[S, A, E]:
-  /** The optic under test, as its bare `Optic` supertype: the laws run the generic write seam. */
+  /** The optic under test, as its bare `Optic` supertype: reads and misses go through its seam. */
   def optic: Optic[S, Written[E, S], A, Written[E, A], Affine]
 
   /** The miss handling the optic declares. */
   def mode: MissMode
 
-  private def hit(s: S): Boolean = optic.getOption(s).isDefined
+  /** The optic's modify; defaults to the carrier seam. */
+  def write(f: A => Written[E, A])(s: S): Written[E, S] = optic.modify(f)(s)
 
-  /** A write is refused, or what it wrote reads back: `getOption(t) == getOption(s).map(f)`. */
-  def appliesOrReports(s: S, f: A => A): Boolean =
-    optic.modify(f)(s).fold(_ => true, t => optic.getOption(t) == optic.getOption(s).map(f))
+  /** The optic's whole-focus write; defaults to the carrier seam's `replace`. */
+  def place(a: A)(s: S): Written[E, S] = optic.replace(a)(s)
+
+  /** On a hit `a`: `write(g)(s) == place(g(a))(s)`, or `g(a)`'s rejection when `g` refuses (`g`
+    * maps by `f`, refusing where `refuse` is defined).
+    */
+  def modifyIsReadThenPlace(s: S, f: A => A, refuse: A => Option[E]): Boolean =
+    val g: A => Written[E, A] = a => refuse(a).fold[Written[E, A]](f(a))(Written.reject)
+    optic.getOption(s).forall(a => write(g)(s) == g(a).fold(Written.rejectAll, place(_)(s)))
+
+  /** When `place(a)(s)` succeeds with `t`, `place(b)(t) == place(b)(s)`. */
+  def placePlace(s: S, a: A, b: A): Boolean =
+    place(a)(s).fold(_ => true, t => place(b)(t) == place(b)(s))
+
+  /** When `place(a)(s)` succeeds with `t` and `t` reads back `a2`, `place(a2)(t) == t`. */
+  def canonicalAfterWrite(s: S, a: A): Boolean =
+    place(a)(s).fold(_ => true, t => optic.getOption(t).forall(a2 => place(a2)(t) == t))
+
+  /** On a hit `a`, `place(a)(s)` is not refused. */
+  def readValueAccepted(s: S): Boolean =
+    optic.getOption(s).forall(a => !place(a)(s).isRejected)
+
+  /** On a hit, `write(_ => reject(e))(s) == reject(e)`. */
+  def refusalPropagates(s: S, e: E): Boolean =
+    optic.getOption(s).isEmpty || write(_ => Written.reject(e))(s) == Written.reject(e)
 
   /** `Strict`: a write that finds no focus is refused. */
   def strictMissReports(s: S, f: A => A): Boolean =
-    mode != MissMode.Strict || hit(s) || optic.modify(f)(s).isRejected
+    mode != MissMode.Strict || optic.getOption(s).isDefined || write(f)(s).isRejected
 
   /** `Lenient`: a write that finds no focus returns the source unchanged. */
   def lenientMissPassesThrough(s: S, f: A => A): Boolean =
-    mode != MissMode.Lenient || hit(s) || optic.modify(f)(s) == s
+    mode != MissMode.Lenient || optic.getOption(s).isDefined || write(f)(s) == s
 
-  /** On a hit, writing back what was read succeeds and returns the source. */
-  def identityAccepted(s: S): Boolean =
-    !hit(s) || optic.modify(identity[A])(s) == s
-
-  /** On a hit, a function that refuses makes the write refuse with the same failure:
-    * `modify(_ => reject(e))(s) == reject(e)`.
-    */
-  def refusalPropagates(s: S, e: E): Boolean =
-    !hit(s) || optic.modify(_ => Written.reject(e))(s) == Written.reject(e)
-
-  /** The read side of a fallible optic (`getOrFail`): the focus, or the miss's pass-through value.
-    * On a miss that value is what every write returns, and it is a rejection when `Strict` and the
-    * source when `Lenient`; on a hit `getOption` reads the same focus.
+  /** The read side (`getOrFail`): the focus, or the miss's pass-through value. On a miss that value
+    * is what `write` returns, a rejection when `Strict` and the source when `Lenient`; on a hit
+    * `getOption` reads the same focus.
     */
   def getOrFailConsistent(s: S, f: A => A): Boolean =
     optic
       .to(s)
       .fold(
         miss =>
-          optic.modify(f)(s) == miss && (mode match
+          write(f)(s) == miss && (mode match
             case MissMode.Strict  => (miss: Any).isInstanceOf[Rejection[?]]
             case MissMode.Lenient => miss == s),
         (_, a) => optic.getOption(s).contains(a),
       )
 
-  /** When `modify(f)` succeeds with `t`, `modify(g)(t) == modify(f andThen g)(s)` — the same source
-    * or the same rejection. When `modify(f)` is refused there is nothing to compare: the fused
-    * write never sees `f`'s result on its own.
-    */
-  def composeModify(s: S, f: A => A, g: A => A): Boolean =
-    optic.modify(f)(s).fold(_ => true, t => optic.modify(g)(t) == optic.modify(f.andThen(g))(s))
-
 /** Law equation for an all-or-nothing fallible traversal (`Traversal.failing`): a write whose foci
   * may be refused either rewrites every focus or is one rejection carrying every refusal, in focus
-  * order — never a partially written source.
+  * order — never a partially written source. Like [[FallibleWriteLaws]] it assumes no round trip: a
+  * successful write is checked for being canonical, not for reading back `f`'s values.
   */
 trait FallibleTraversalLaws[S, A, E]:
   /** The traversal under test. */
   def traversal: Optic[S, Written[E, S], A, Written[E, A], MultiFocus[PSVec]]
 
   /** Each focus is mapped by `f`, or refused with `refuse(a)` when that is defined. If no focus is
-    * refused the result `t` has `all(t) == all(s).map(f)`; otherwise it is a rejection whose
-    * failures are exactly the refusals, in focus order.
+    * refused the write succeeds with a `t` that rewriting its own foci leaves unchanged; otherwise
+    * it is a rejection whose failures are exactly the refusals, in focus order.
     */
   def allOrNothing(s: S, f: A => A, refuse: A => Option[E]): Boolean =
     val g: A => Written[E, A] = a => refuse(a).fold[Written[E, A]](f(a))(Written.reject)
@@ -98,7 +114,7 @@ trait FallibleTraversalLaws[S, A, E]:
       .modify(g)(s)
       .fold(
         es => refusals.nonEmpty && es.toChain.toList == refusals,
-        t => refusals.isEmpty && traversal.all(t) == written,
+        t => refusals.isEmpty && traversal.modify(identity[A])(t) == t,
       )
 
 /** Law equation for lifting a total lens into a fallible chain (`.failing`): composing the lifted

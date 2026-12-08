@@ -35,8 +35,7 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
   // JsonPrism is `Affine`-carried (an Optional, not a Prism): a drilled focus lives inside a
   // document, so rebuilding needs the siblings, which a Prism's reverseGet can't see. Its writes
   // can be refused, so the honest discipline ruleset is `FallibleWriteTests`, run against a
-  // FULL-COVER fixture where `modify(identity)` reproduces the source Json structurally (circe
-  // `Json` `==` is structural, so this holds cleanly) — once per `MissMode`.
+  // full-cover fixture, through the prism's own fused writes — once per `MissMode`.
   //
   // Migrating Prism→Optional drops the two reverseGet round-trip laws — but those were only ever
   // honest for a full-cover / root prism, and we RE-ADD them explicitly below (root reverseGet
@@ -46,9 +45,8 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
     checkAll(
       s"JsonPrism — codecPrism[Pair].fields(_.a, _.b) (full cover, FallibleWrite, $m)",
       new FallibleWriteTests[Json, PairFocus, JsonFailure]:
-        val laws = new FallibleWriteLaws[Json, PairFocus, JsonFailure]:
-          val optic = codecPrism[Pair](m).fields(_.a, _.b)
-          val mode = m
+        val laws: FallibleWriteLaws[Json, PairFocus, JsonFailure] =
+          JsonPrismFixtures.fallibleLaws(codecPrism[Pair](m).fields(_.a, _.b), m)
       .fallibleWrite,
     )
 

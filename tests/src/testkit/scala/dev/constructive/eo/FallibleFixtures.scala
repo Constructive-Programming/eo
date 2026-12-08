@@ -66,7 +66,9 @@ object FallibleFixtures:
 
   // ---- Negative fixtures --------------------------------------------------------------------
 
-  /** N1: a refused write silently keeps the old focus instead of reporting. */
+  /** N1: a refused write silently keeps the old focus instead of reporting — its result depends on
+    * the focus it replaces.
+    */
   val n1SilentPassThrough: BiOptional[List[Int], Int, String] =
     Optional.fallible[List[Int], Int, String](
       l => l.headOption.toRight(Written.reject("empty")),
@@ -123,4 +125,21 @@ object FallibleFixtures:
     Optional.fallible[List[Int], Int, String](
       l => l.headOption.toRight(Written.reject("empty")),
       (l, h) => if h < l.head then Written.reject(s"decrease: $h") else h :: l.tail,
+    )
+
+  /** N9: a fused modify that skips the write's validation (a negative head is written), so modify
+    * and place disagree. A module-style override of the laws' `write`, not an optic.
+    */
+  def n9ModifySkipsValidation(f: Int => Written[String, Int])(
+      l: List[Int]
+  ): Written[String, List[Int]] =
+    l match
+      case h :: t => Written.rebuildWith(f(h))(_ :: t)
+      case Nil    => Written.reject("empty")
+
+  /** N10: a write that inserts instead of replacing — the focus is prepended, the old one kept. */
+  val n10Inserts: BiOptional[List[Int], Int, String] =
+    Optional.fallible[List[Int], Int, String](
+      l => l.headOption.toRight(Written.reject("empty")),
+      (l, h) => if h < 0 then Written.reject(s"negative: $h") else h :: l,
     )

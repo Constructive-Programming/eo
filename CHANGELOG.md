@@ -18,8 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   write), `data.MissMode` (`Strict` / `Lenient`), and the `CanWrite[S, E, A]` capability with
   `s.write[A, E](f)`. eo-laws adds `FallibleWriteLaws`, `FallibleTraversalLaws` and
   `WriteComposeLaws` (with `discipline.FallibleWriteTests` / `FallibleTraversalTests` /
-  `WriteComposeTests`). `FallibleWriteLaws.composeModify` is strict: once a first write succeeds,
-  a write's verdict may depend on the value written but never on the focus it replaces.
+  `WriteComposeTests`). The laws assume no round trip — a codec need not satisfy
+  `decode(encode(a)) == a` — so they compare written sources only: `modify` is read-then-`place`,
+  the last `place` wins, a written source is canonical (re-writing what reads back is a no-op),
+  plus refusal, miss-mode and read/write-agreement laws. A module whose fused writes differ from
+  the carrier seam overrides the laws' `write` / `place`.
 
 - **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
   with a `Basis[F, S]`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,

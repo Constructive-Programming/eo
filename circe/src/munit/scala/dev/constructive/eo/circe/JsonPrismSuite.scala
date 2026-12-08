@@ -2,8 +2,8 @@ package dev.constructive.eo.circe
 
 import cats.data.Ior
 import dev.constructive.eo.data.{MissMode, Written}
+import dev.constructive.eo.laws.FallibleTraversalLaws
 import dev.constructive.eo.laws.discipline.{FallibleTraversalTests, FallibleWriteTests}
-import dev.constructive.eo.laws.{FallibleTraversalLaws, FallibleWriteLaws}
 import io.circe.Json
 import io.circe.syntax.*
 import org.scalacheck.Prop.forAll
@@ -51,17 +51,30 @@ class JsonPrismSuite extends munit.DisciplineSuite:
       checkAll(
         s"FallibleWrite — codecPrism[Person].field(_.name) ($m)",
         new FallibleWriteTests[Json, String, JsonFailure]:
-          val laws = new FallibleWriteLaws[Json, String, JsonFailure]:
-            val optic = codecPrism[Person](m).field(_.name)
-            val mode = m
+          val laws = fallibleLaws(codecPrism[Person](m).field(_.name), m)
         .fallibleWrite,
       )
       checkAll(
         s"FallibleWrite — codecPrism[Person].fields(_.name, _.age) ($m)",
         new FallibleWriteTests[Json, NameAge, JsonFailure]:
-          val laws = new FallibleWriteLaws[Json, NameAge, JsonFailure]:
-            val optic = codecPrism[Person](m).fields(_.name, _.age)
-            val mode = m
+          val laws = fallibleLaws(codecPrism[Person](m).fields(_.name, _.age), m)
+        .fallibleWrite,
+      )
+  }
+
+  locally {
+    given Arbitrary[Json] = Arbitrary(boxJson)
+    for m <- MissMode.values do
+      checkAll(
+        s"FallibleWrite — lossy codec, codecPrism[Box].field(_.ten) ($m)",
+        new FallibleWriteTests[Json, Ten, JsonFailure]:
+          val laws = fallibleLaws(codecPrism[Box](m).field(_.ten), m)
+        .fallibleWrite,
+      )
+      checkAll(
+        s"FallibleWrite — asymmetric codec, codecPrism[Box].field(_.pos) ($m)",
+        new FallibleWriteTests[Json, Pos, JsonFailure]:
+          val laws = fallibleLaws(codecPrism[Box](m).field(_.pos), m)
         .fallibleWrite,
       )
   }

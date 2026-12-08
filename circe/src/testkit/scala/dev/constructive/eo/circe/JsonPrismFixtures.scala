@@ -1,8 +1,11 @@
 package dev.constructive.eo.circe
 
+import dev.constructive.eo.data.{MissMode, Written}
+import dev.constructive.eo.laws.FallibleWriteLaws
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
-import io.circe.Codec
-import org.scalacheck.{Arbitrary, Gen}
+import io.circe.syntax.*
+import io.circe.{Codec, Decoder, Encoder, Json}
+import org.scalacheck.{Arbitrary, Cogen, Gen}
 
 import JsonSpecFixtures.{Address, Person}
 
@@ -49,3 +52,53 @@ object JsonPrismFixtures:
 
   type AgeName = NamedTuple.NamedTuple[("age", "name"), (Int, String)]
   given Codec.AsObject[AgeName] = KindlingsCodecAsObject.derived
+
+  // ---- Fallible-write laws through the optic's own writes -----------
+
+  /** [[FallibleWriteLaws]] for a circe prism, writing through its own fused `modify` / `place` (the
+    * fused `place` never decodes the old focus, which the carrier seam would).
+    */
+  def fallibleLaws[A](p: JsonPrism[A], m: MissMode): FallibleWriteLaws[Json, A, JsonFailure] =
+    new FallibleWriteLaws[Json, A, JsonFailure]:
+      val optic = p
+      val mode = m
+      override def write(f: A => Written[JsonFailure, A])(s: Json) = p.modify(f)(s)
+      override def place(a: A)(s: Json) = p.place(a)(s)
+
+  // ---- Codecs that do not round-trip --------------------------------
+  //
+  // BiAffine: neither direction is assumed to invert the other, so these are LAWFUL fixtures.
+
+  /** Lossy: encodes rounded down to a multiple of 10, decodes exactly. */
+  final case class Ten(v: Int)
+
+  object Ten:
+    given Encoder[Ten] = Encoder.encodeInt.contramap(t => t.v / 10 * 10)
+    given Decoder[Ten] = Decoder.decodeInt.map(Ten(_))
+    given Arbitrary[Ten] = Arbitrary(Gen.choose(-100, 100).map(Ten(_)))
+    given Cogen[Ten] = Cogen[Int].contramap(_.v)
+
+  /** Asymmetric: a negative encodes as `"neg"`, which the decoder refuses. */
+  final case class Pos(v: Int)
+
+  object Pos:
+
+    given Encoder[Pos] =
+      Encoder.instance(p => if p.v < 0 then Json.fromString("neg") else Json.fromInt(p.v))
+
+    given Decoder[Pos] = Decoder.decodeInt.map(Pos(_))
+    given Arbitrary[Pos] = Arbitrary(Gen.choose(-100, 100).map(Pos(_)))
+    given Cogen[Pos] = Cogen[Int].contramap(_.v)
+
+  final case class Box(ten: Ten, pos: Pos)
+
+  object Box:
+    given Codec.AsObject[Box] = KindlingsCodecAsObject.derived
+
+  /** Box documents: written ones (so `"neg"` appears), plus a missing field and a wrong shape. */
+  val boxJson: Gen[Json] =
+    Gen.oneOf(
+      Gen.zip(Arbitrary.arbitrary[Ten], Arbitrary.arbitrary[Pos]).map((t, p) => Box(t, p).asJson),
+      Gen.choose(-100, 100).map(i => Json.obj("ten" -> Json.fromInt(i))),
+      Gen.const(Json.fromString("not a box")),
+    )

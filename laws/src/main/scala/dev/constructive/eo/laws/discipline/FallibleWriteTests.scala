@@ -17,14 +17,15 @@ abstract class FallibleWriteTests[S, A, E] extends org.typelevel.discipline.Laws
   def fallibleWrite(using Arbitrary[S], Arbitrary[A], Cogen[A], Arbitrary[E]): RuleSet =
     new SimpleRuleSet(
       "FallibleWrite",
-      "applies or reports" -> forAll((s: S, f: A => A) => laws.appliesOrReports(s, f)),
+      "modify is read then place" -> forAll(laws.modifyIsReadThenPlace),
+      "place place" -> forAll((s: S, a: A, b: A) => laws.placePlace(s, a, b)),
+      "canonical after write" -> forAll((s: S, a: A) => laws.canonicalAfterWrite(s, a)),
+      "read value accepted" -> forAll((s: S) => laws.readValueAccepted(s)),
+      "refusal propagates" -> forAll((s: S, e: E) => laws.refusalPropagates(s, e)),
       "strict miss reports" -> forAll((s: S, f: A => A) => laws.strictMissReports(s, f)),
       "lenient miss passes through" ->
         forAll((s: S, f: A => A) => laws.lenientMissPassesThrough(s, f)),
-      "identity accepted" -> forAll((s: S) => laws.identityAccepted(s)),
-      "refusal propagates" -> forAll((s: S, e: E) => laws.refusalPropagates(s, e)),
       "getOrFail consistent" -> forAll((s: S, f: A => A) => laws.getOrFailConsistent(s, f)),
-      "compose modify" -> forAll((s: S, f: A => A, g: A => A) => laws.composeModify(s, f, g)),
     )
 
 /** Discipline `RuleSet` for [[FallibleTraversalLaws]]. */
@@ -36,8 +37,7 @@ abstract class FallibleTraversalTests[S, A, E] extends org.typelevel.discipline.
   def fallibleTraversal(using Arbitrary[S], Arbitrary[A], Cogen[A], Arbitrary[E]): RuleSet =
     new SimpleRuleSet(
       "FallibleTraversal",
-      "all or nothing" ->
-        forAll((s: S, f: A => A, refuse: A => Option[E]) => laws.allOrNothing(s, f, refuse)),
+      "all or nothing" -> forAll(laws.allOrNothing),
     )
 
 /** Discipline `RuleSet` for [[WriteComposeLaws]]. */

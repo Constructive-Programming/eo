@@ -130,11 +130,15 @@ prism); `OptionalBench` guard row (total `Lens ∘ Optional` unchanged).
 
 No carrier laws needed (the carrier is `Affine`, already covered). New:
 
-- `FallibleWriteLaws[S, A, E]` over `BiOptional[S, A, E]` and a mode: `appliesOrReports`,
-  `strictMissReports`, `lenientMissPassesThrough`, `identityAccepted`, `refusalPropagates`
-  (`modify(_ => reject(e))(s)` on a hit is that rejection), `composeModify`, `getOrFailConsistent`.
-- `FallibleTraversalLaws`: success `t` ⇒ `all(t) == all(s).map(f)`; any refused focus ⇒ rejection
-  containing every refusal.
+- `FallibleWriteLaws[S, A, E]` over any Affine-carried fallible optic and a mode. No round trip is
+  assumed (BiAffine: `decode(encode(a)) == a` may be false), so no law compares a value read back
+  with the value written: `modifyIsReadThenPlace`, `placePlace` (last write wins),
+  `canonicalAfterWrite`, `readValueAccepted`, `refusalPropagates`
+  (`modify(_ => reject(e))(s)` on a hit is that rejection), `strictMissReports`,
+  `lenientMissPassesThrough`, `getOrFailConsistent`. Overridable `write` / `place` let a module
+  run the laws through its own fused writes.
+- `FallibleTraversalLaws`: success `t` ⇒ no refusal and `t` canonical (`modify(identity)(t) == t`);
+  any refused focus ⇒ rejection containing every refusal.
 - `WriteComposeLaws`: `(o.failing ∘ bi).replace(c)(s) == bi.replace(c)(o.get(s)).map(o.replace(_)(s))`.
 - Discipline wrappers in `laws/.../discipline/`.
 - Negative fixtures (`tests/src/testkit`, asserted in `UnlawfulFixturesSpec`): N1 silent pass-through

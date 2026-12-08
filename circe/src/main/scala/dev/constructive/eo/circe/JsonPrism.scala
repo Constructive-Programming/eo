@@ -47,10 +47,12 @@ import io.circe.{Decoder, Encoder, Json}
   * Reads stay `Ior`-bearing: [[get]] accumulates `Chain[JsonFailure]`; [[getOptionUnsafe]] is the
   * silent read.
   *
-  * '''Laws & preconditions.''' A lawful fallible optic (`FallibleWriteLaws`) in either mode: a
-  * write is refused or what it wrote reads back, and a focus that is already a rejection is
-  * returned as is, never written. A `Rejection` is never a JSON value, so success and refusal are
-  * told apart by one type test. Laws hold up to circe's structural `Json` equality.
+  * '''Laws & preconditions.''' A lawful fallible optic (`FallibleWriteLaws`, through its own
+  * `modify` / `place`) in either mode, with no round trip assumed: the codec may be lossy or
+  * asymmetric. `modify` is read-then-`place`, the last `place` wins, a written document is
+  * canonical, and a refusal is returned as is, never written. A `Rejection` is never a JSON value,
+  * so success and refusal are told apart by one type test. Laws hold up to circe's structural
+  * `Json` equality.
   *
   * Storage decomposition: a `JsonPrism[A]` holds a `JsonFocus` (Leaf vs Fields).
   */
