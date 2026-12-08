@@ -1,7 +1,7 @@
 package dev.constructive.eo
 
 import data.{Affine, MissMode, MultiFocus, PSVec, Written}
-import optics.{BiOptional, Iso, Lens, Optic, Optional, PLens, Prism, Traversal}
+import optics.{BiOptional, BiPrism, Iso, Lens, Optic, Optional, PLens, Prism, Traversal}
 
 /** Fallible-write fixtures shared by the munit law suite and the specs2 negative-fixture spec.
   *
@@ -16,6 +16,12 @@ object FallibleFixtures:
   type FallibleList =
     Optic[List[Int], Written[String, List[Int]], Int, Written[String, Int], Affine]
 
+  /** A fallible multi-focus optic on a grid of quantities, as the laws see it. */
+  type FallibleGrid =
+    Optic[List[List[Int]], Written[String, List[List[Int]]], Int, Written[String, Int], MultiFocus[
+      PSVec
+    ]]
+
   private def refuseNegative(l: List[Int], h: Int): Written[String, List[Int]] =
     if h < 0 then Written.reject(s"negative: $h") else h :: l.tail
 
@@ -27,6 +33,50 @@ object FallibleFixtures:
           .toRight(if mode == MissMode.Strict then Written.reject("empty") else l),
       refuseNegative,
     )
+
+  /** Head of a list where a negative head is corrupt data. Three read outcomes, all on the plain
+    * `Affine` carrier: no head (`mode` decides), a head that does not read (a rejection in either
+    * mode) and a hit. A write of a negative value is refused.
+    */
+  def checkedHead(mode: MissMode): BiOptional[List[Int], Int, String] =
+    Optional.fallible[List[Int], Int, String](
+      {
+        case Nil => Left(if mode == MissMode.Strict then Written.reject("empty") else Nil)
+        case h :: _ if h < 0 => Left(Written.reject(s"corrupt: $h"))
+        case h :: _          => Right(h)
+      },
+      refuseNegative,
+    )
+
+  /** The sources whose head does not read under [[checkedHead]]: the laws' `readFails`. */
+  def corruptHead(l: List[Int]): Boolean = l.headOption.exists(_ < 0)
+
+  /** Every inner list's [[checkedHead]], all-or-nothing: an outer `Traversal.failing` composed with
+    * the fallible optic, so an element can be missing or unreadable.
+    */
+  def eachCheckedHead(mode: MissMode): FallibleGrid =
+    Traversal.each[List, List[Int]].failing[String].andThen(checkedHead(mode))
+
+  /** What [[eachCheckedHead]]'s elements refuse on their own, in element order: a negative head's
+    * read failure, and an empty row's miss when strict. For `elementRefusals`.
+    */
+  def checkedHeadRefusals(mode: MissMode)(grid: List[List[Int]]): List[String] =
+    grid.flatMap {
+      case Nil             => if mode == MissMode.Strict then List("empty") else Nil
+      case h :: _ if h < 0 => List(s"corrupt: $h")
+      case _               => Nil
+    }
+
+  /** A port number in a string, as a fallible prism: reading fails on anything that is not a port,
+    * and building refuses a number out of range. Every miss is a read failure.
+    */
+  val port: BiPrism[String, Int, String] =
+    Prism.fallible[String, Int, String](
+      s => s.toIntOption.filter(validPort).toRight(Written.reject(s"not a port: $s")),
+      n => if validPort(n) then n.toString else Written.reject(s"out of range: $n"),
+    )
+
+  private def validPort(n: Int): Boolean = n >= 0 && n <= 65535
 
   /** A total head-of-pair Optional lifted with `.failing`: never refuses, lenient on a miss. */
   val liftedHead: BiOptional[List[Int], Int, String] =
@@ -143,3 +193,35 @@ object FallibleFixtures:
       l => l.headOption.toRight(Written.reject("empty")),
       (l, h) => if h < 0 then Written.reject(s"negative: $h") else h :: l,
     )
+
+  /** N11: the circe bug — a `Lenient` fused modify that passes an unreadable (corrupt) head through
+    * unchanged instead of refusing it. A module-style override of the laws' `write` over
+    * [[checkedHead]], not an optic.
+    */
+  def n11LenientPassesUnreadable(f: Int => Written[String, Int])(
+      l: List[Int]
+  ): Written[String, List[Int]] =
+    l match
+      case h :: _ if h >= 0 => Written.rebuildWith(f(h))(refuseNegative(l, _))
+      case _                => l
+
+  /** N12: a whole-focus write that overwrites a head it cannot read, where the modify refuses it —
+    * a `place` that is not a partial put. A module-style override of the laws' `place`.
+    */
+  def n12PlaceOverwritesUnreadable(a: Int)(l: List[Int]): Written[String, List[Int]] =
+    if l.isEmpty then Written.reject("empty") else refuseNegative(l, a)
+
+  /** N13: an all-or-nothing traversal over every row's head that skips an unreadable (negative)
+    * head: the row is kept as it is instead of refusing the write with its read failure.
+    */
+  val n13SkipsUnreadableElements: FallibleGrid =
+    new Traversal[List[List[Int]], Written[String, List[List[Int]]], Int, Written[String, Int]]:
+      type X = List[List[Int]]
+      def to(g: List[List[Int]]): MultiFocus[PSVec][X, Int] =
+        MultiFocus(g, PSVec.from(g.collect { case h :: _ if h >= 0 => h }))
+      def from(xb: MultiFocus[PSVec][X, Written[String, Int]]): Written[String, List[List[Int]]] =
+        val foci = xb.foci.toList.iterator
+        xb.context.map {
+          case h :: t if h >= 0 => foci.next().getOrElse(h) :: t
+          case row              => row
+        }

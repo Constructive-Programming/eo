@@ -3,7 +3,7 @@ package dev.constructive.eo
 import cats.data.NonEmptyChain
 import cats.syntax.all.*
 
-import data.{Affine, Rejection, Written}
+import data.{Affine, MissMode, Rejection, Written}
 import optics.BiOptional
 
 /** Behaviour of fallible writes (#117) beyond what `FallibleWriteLaws` states: chains of two
@@ -41,8 +41,9 @@ class FallibleWriteSpec extends Specification:
     chain.getOption(hit) === Some("elm")
   }
 
+  type Bi[S, A] = Optic[S, Written[String, S], A, Written[String, A], Affine]
+
   "the generic Optic andThen (Affine assoc) agrees" >> {
-    type Bi[S, A] = Optic[S, Written[String, S], A, Written[String, A], Affine]
     val generic: Bi[Address, String] =
       (street: Bi[Address, Street]).andThen(name: Bi[Street, String])
     generic.modify(_ + "!")(hit) === Address(Some(Street("elm!")))
@@ -75,4 +76,65 @@ class FallibleWriteSpec extends Specification:
     given BiOptional[String, String, String] = nonEmpty
     "abc".write[String, String](_ => "").isRejected === true
     "abc".write[String, String](_.reverse) === ("cba": Written[String, String])
+  }
+
+  // ---- Fallible build, and the three read outcomes through a chain -----------------------------
+
+  import FallibleFixtures.{checkedHead, port}
+
+  def no[T](e: String): Written[String, T] = Written.reject(e)
+
+  "a fallible prism reads partially, builds or refuses, and its replace is a partial put" >> {
+    (port.getOption("8080") === Some(8080))
+      .and(port.getOption("junk") === None)
+      .and(port.reverseGet(81) === "81")
+      .and(port.reverseGet(-1) === no("out of range: -1"))
+      .and(port.replace(81)("8080") === "81")
+      .and(port.replace(81)("junk") === no("not a port: junk"))
+      .and(port.modify(_ + 100000)("8080") === no("out of range: 108080"))
+  }
+
+  "create: build with the prism, write with the optic that addresses the focus" >> {
+    case class Server(port: String)
+    val field = Lens[Server, String](_.port, (s, p) => s.copy(port = p)).failing[String]
+    val typed = field.andThen(port)
+    val corrupt = Server("junk")
+    // The partial put refuses what it cannot read; the build-then-write overwrites it.
+    (typed.replace(81)(corrupt) === no("not a port: junk"))
+      .and(typed.replace(81)(Server("80")) === Server("81"))
+      .and(field.replace(port.reverseGet(81))(corrupt) === Server("81"))
+      .and(field.replace(port.reverseGet(-1))(corrupt) === no("out of range: -1"))
+  }
+
+  "a chain refuses with the failure of whichever optic did not read, fused and generic" >> {
+    type Grid = List[List[Int]]
+    // outer: the first row (a row longer than 3 does not read); inner: its checked head.
+    val firstRow = Optional.fallible[Grid, List[Int], String](
+      {
+        case Nil                    => Left(no("no row"))
+        case r :: _ if r.length > 3 => Left(no("row too long"))
+        case r :: _                 => Right(r)
+      },
+      (g, r) => r :: g.tail,
+    )
+    val inner = checkedHead(MissMode.Strict)
+    val fused = firstRow.andThen(inner)
+    val generic = (firstRow: Bi[Grid, List[Int]]).andThen(inner: Bi[List[Int], Int])
+    // (source, modify(_ + 1), replace(5))
+    val table: List[(Grid, Written[String, Grid], Written[String, Grid])] = List(
+      (Nil, no("no row"), no("no row")),
+      (List(List(1, 2, 3, 4)), no("row too long"), no("row too long")),
+      (List(Nil), no("empty"), no("empty")),
+      (List(List(-1, 2)), no("corrupt: -1"), no("corrupt: -1")),
+      (List(List(1, 2)), List(List(2, 2)), List(List(5, 2))),
+    )
+    table
+      .map { (s, modified, replaced) =>
+        (fused.modify(_ + 1)(s) === modified)
+          .and(fused.replace(5)(s) === replaced)
+          .and(generic.modify(_ + 1)(s) === modified)
+          .and(generic.replace(5)(s) === replaced)
+          .and(fused.getOption(s) === generic.getOption(s))
+      }
+      .reduce(_ and _)
   }

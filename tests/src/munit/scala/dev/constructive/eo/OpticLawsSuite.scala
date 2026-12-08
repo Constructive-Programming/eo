@@ -3,7 +3,7 @@ package dev.constructive.eo
 import cats.instances.list.given
 import org.scalacheck.{Arbitrary, Cogen, Gen}
 
-import data.{Affine, Direct, MissMode}
+import data.{Affine, Direct, MissMode, Written}
 import laws.{
   FallibleTraversalLaws,
   FallibleWriteLaws,
@@ -32,7 +32,6 @@ import laws.discipline.{
   TraversalTests,
   WriteComposeTests,
 }
-import optics.BiOptional
 import FallibleFixtures.*
 import OpticFixtures.*
 
@@ -173,8 +172,9 @@ class OpticLawsSuite extends munit.DisciplineSuite:
 
     def fallible[S: Arbitrary, A: Arbitrary: Cogen](
         name: String,
-        o: BiOptional[S, A, String],
+        o: Optic[S, Written[String, S], A, Written[String, A], Affine],
         m: MissMode,
+        unreadable: S => Boolean = (_: S) => false,
     ): Unit =
       checkAll(
         s"FallibleWrite — $name ($m)",
@@ -182,6 +182,7 @@ class OpticLawsSuite extends munit.DisciplineSuite:
           val laws = new FallibleWriteLaws[S, A, String]:
             val optic = o
             val mode = m
+            override def readFails(s: S) = unreadable(s)
         .fallibleWrite,
       )
 
@@ -199,6 +200,40 @@ class OpticLawsSuite extends munit.DisciplineSuite:
           val traversal = eachFailing
       .fallibleTraversal,
     )
+
+    // Three read outcomes: lists of any quantities, a negative head being corrupt (does not read).
+    locally {
+      given signed: Arbitrary[List[Int]] = Arbitrary(Gen.listOf(Gen.choose(-20, 100)))
+      for m <- MissMode.values do
+        fallible("Optional.fallible checked head", checkedHead(m), m, corruptHead)
+
+      given grids: Arbitrary[List[List[Int]]] =
+        Arbitrary(Gen.listOf(Gen.listOf(Gen.choose(-20, 100))))
+      // allOrNothing's `f` must map to values the write accepts (checked head refuses negatives):
+      // the rule set builds `f` from this generator.
+      given accepted: Arbitrary[Int] = Arbitrary(Gen.choose(0, 100))
+      for m <- MissMode.values do
+        checkAll(
+          s"FallibleTraversal — each.failing andThen checked head ($m)",
+          new FallibleTraversalTests[List[List[Int]], Int, String]:
+            val laws = new FallibleTraversalLaws[List[List[Int]], Int, String]:
+              val traversal = eachCheckedHead(m)
+              override def elementRefusals(g: List[List[Int]]) = Some(checkedHeadRefusals(m)(g))
+          .fallibleTraversal,
+        )
+    }
+
+    // A fallible prism (partial read, refusing build): every miss is a read failure.
+    locally {
+      given Arbitrary[String] =
+        Arbitrary(Gen.oneOf(Gen.choose(0, 70000).map(_.toString), Gen.alphaNumStr))
+      fallible(
+        "Prism.fallible port",
+        port.morph[Affine],
+        MissMode.Strict,
+        port.getOption(_).isEmpty,
+      )
+    }
 
     for m <- MissMode.values do
       checkAll(
