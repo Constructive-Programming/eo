@@ -10,10 +10,12 @@ keep going into fields of the target. It also lets eo run chimney
 conversions and patches at a focus, or on what an optic writes back.
 
 ```scala
-libraryDependencies += "dev.constructive" %% "eo-chimney" % "@VERSION@"
+libraryDependencies += "dev.constructive" %%% "eo-chimney" % "@VERSION@"
 ```
 
-The module brings in chimney (2.1.0) itself. eo-generics is not a
+Platforms: JVM, Scala.js, Scala Native.
+
+The module brings in chimney (2.1.1) itself. eo-generics is not a
 dependency; the examples below use it for field lenses, so add
 `eo-generics` if you want the same.
 

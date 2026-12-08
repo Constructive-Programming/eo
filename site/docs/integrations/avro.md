@@ -8,6 +8,20 @@ paying the cost of a full decode / re-encode round-trip.
 libraryDependencies += "dev.constructive" %% "eo-avro" % "@VERSION@"
 ```
 
+Platforms: JVM only.
+
+**Optional dependencies.** Three sub-packages need a library that
+`eo-avro` does not bring in. Add it yourself when you use that
+sub-package:
+
+| Sub-package | Bridge | Add |
+|---|---|---|
+| `dev.constructive.eo.avro.circe` | Avro ↔ circe `Json` ([`AvroJson`](#circe-bridge-avrojson), cursor faces) | `"io.circe" %% "circe-core" % "0.14.17"`, plus `"dev.constructive" %% "eo-circe" % "@VERSION@"` for the cursor faces |
+| `dev.constructive.eo.avro.jsoniter` | Avro ↔ JSON bytes (`AvroJsoniter`, cursor faces) | `"com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % "2.43.0"`, plus `"dev.constructive" %% "eo-jsoniter" % "@VERSION@"` for the cursor faces |
+| `dev.constructive.eo.avro.vulcan` | `vulcan.Codec` → `AvroCodec` ([`AvroVulcan`](#vulcan-codecs-avrovulcan)) | `"com.github.fd4s" %% "vulcan" % "1.14.1"` |
+
+The versions are the ones eo builds against.
+
 ## Why this exists
 
 Avro lives in streaming pipelines: Kafka topics, S3 sinks, Schema
@@ -45,7 +59,7 @@ full table.
 
 The codec backend is
 [kindlings-avro-derivation](https://github.com/MateuszKubuszok/kindlings-avro-derivation)
-0.3.2, which pins apache-avro 1.12.2. eo-avro wraps the
+0.4.0; eo-avro pins apache-avro 1.12.2. eo-avro wraps the
 kindlings `AvroEncoder[A]` / `AvroDecoder[A]` / `AvroSchemaFor[A]`
 triplet in a single [`AvroCodec[A]`](https://github.com/Constructive-Programming/eo/blob/main/avro/src/main/scala/dev/constructive/eo/avro/AvroCodec.scala)
 typeclass so user code summons one thing per type.
@@ -953,8 +967,12 @@ string a circe `Encoder[Instant]` would emit.
 
 Like vulcan above, circe is an `Optional` dependency of
 `eo-avro` — add `circe-core` to your own build to use this
-sub-package. A failing `io.circe` import at compile time means
-your build lacks that dependency, not that the module is broken.
+sub-package, and `eo-circe` as well for the
+[cursor faces](#cursor-faces-json-and-avro). A failing `io.circe`
+import at compile time means your build lacks that dependency, not
+that the module is broken. The jsoniter twin needs
+`jsoniter-scala-core` (and `eo-jsoniter` for its cursor faces) the
+same way.
 
 ### Bodies that omit fields — `recordWithDefaults` / `withDefaults`
 
@@ -1040,6 +1058,49 @@ boundary does not change:
 the omitted field renders back as an explicit `null`. The jsoniter
 twin has the same overloads (`recordWithDefaults(schema,
 absentAsNull)`, `withDefaults`, `jsonToRecordWithDefaults`).
+
+### Cursor faces — `.json` and `.avro`
+
+Both bridges also add a last hop to the cursor optics, so a drilled
+path can change format at its end.
+
+`.json` on a drilled `AvroPrism` (or `AvroTraversal`) reads Avro
+bytes and writes the whole document as JSON: reads still give the
+typed focus, and every write renders the edited record. With
+`dev.constructive.eo.avro.circe.*` the output is a circe `Json`;
+with `dev.constructive.eo.avro.jsoniter.*` it is JSON bytes. A miss
+renders the document unchanged.
+
+```scala
+import dev.constructive.eo.avro.codecPrism
+import dev.constructive.eo.avro.circe.*
+
+// Optic[Array[Byte], Json, String, String, Affine]
+val nameJson = codecPrism[Person].name.json
+
+nameJson.getOption(avroBytes)               // Option[String]
+nameJson.modify(_.toUpperCase)(avroBytes)   // Json of the whole record
+```
+
+`.avro` goes the other way, on a drilled `JsonPrism` (circe) or
+`JsoniterPrism`: the focused JSON subtree becomes Avro binary under
+the focus's `AvroCodec` schema. A subtree the schema does not accept
+is a miss; a write splices the converted subtree back and keeps its
+siblings.
+
+```scala
+import dev.constructive.eo.jsoniter.JsoniterPrism
+import dev.constructive.eo.avro.jsoniter.*
+
+// Optic[Array[Byte], Array[Byte], Array[Byte], Array[Byte], Affine]
+val addressAvro = JsoniterPrism[Person].address.avro
+
+addressAvro.getOption(jsonBytes)            // Some(Avro binary of the address)
+addressAvro.replace(avroAddress)(jsonBytes) // JSON bytes, address replaced
+```
+
+Both faces need the optional dependencies listed at the top of this
+page.
 
 ## Surface summary
 

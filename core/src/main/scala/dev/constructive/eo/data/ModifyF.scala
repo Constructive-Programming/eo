@@ -119,7 +119,7 @@ object ModifyF:
     * Encoding: `Z = (Fst[Xo], Snd[Xi])`. `composeTo` seeds the ModifyF with `(outer-source,
     * identity[C])` — no `inner.to` call needed because ModifyF's continuation is structurally
     * `identity[C]` at every canonical construction site (every bundled ModifyF optic uses
-    * [[coerceToModify]] or [[optics.Modify.apply]], both of which seed identity). `composeFrom`
+    * `coerceToModify` or [[optics.Modify.apply]], both of which seed identity). `composeFrom`
     * extracts the user's `c2d: C => D` from the post-`map` continuation and applies it through
     * `inner.from` then `outer.from`, matching the deferred-modify semantic
     * `composedModify(c2d)(s) = outer.modify(inner.modify(c2d))(s)`.

@@ -23,8 +23,7 @@ import io.circe.Json
   * say "stop here". `f` now RETURNS the failure channel as [[WalkResult]] — `JsonFailure | Json`, a
   * union rather than an `Either`, so no splice frame boxes anything — and this module carries no
   * throwable-based control flow. B/op on the `OrderCirceBench.eoStreet` shape: hit unchanged at
-  * 1080, miss 80 → 40 (no Throwable to allocate, no `try`/`catch` frame). See
-  * `docs/research/2026-09-22-exception-audit.md`.
+  * 1080, miss 80 → 40 (no Throwable to allocate, no `try`/`catch` frame).
   *
   * Deferred writers (the `(a, writer)` algebraic-lens seam in `JsonFocus.navigateForWrite`) re-walk
   * on invocation instead of capturing parents — a second pointer-chasing descent per write, paying

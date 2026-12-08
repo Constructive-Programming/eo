@@ -9,10 +9,10 @@ don't re-invent typeclass plumbing.
 eo's central trait is:
 
 ```scala
-trait Optic[S, T, A, B, F[_, _]]:
+trait Optic[S, T, A, B, F[_, _]] extends Serializable:
   type X
-  def to:   S      => F[X, A]
-  def from: F[X, B] => T
+  def to(s: S): F[X, A]
+  def from(b: F[X, B]): T
 ```
 
 Every built-in family — Lens, Prism, Iso, Optional, Modify,
@@ -77,38 +77,55 @@ directly via `Json.asObject` and `JsonObject.add`, bypassing
 ```scala
 final class JsonPrism[A] private[circe] (
     private[circe] val focus: JsonFocus[A]    // Leaf (flat path) or Fields (parent path + codecs)
-) extends Optic[Json, Json, A, A, Either],    // same carrier as Prism
+) extends Optic[Json, Json, A, A, Affine],    // same carrier as Optional
       JsonOpticOps[A],                        // the public modify / transform / place surface
       Dynamic:                                // `.field` selector sugar
-  type X = (DecodingFailure, HCursor)         // miss branch carries diagnostics
+  type X = (Json, A => Json)                  // Miss: the source; Hit: a writer captured by `to`
+
+  def to(json: Json): Affine[X, A] =
+    focus.navigateForWrite(json) match
+      case Left(_)            => new Affine.Miss[X](json)
+      case Right((a, writer)) => new Affine.Hit[X, A](writer, a)
+
+  def from(aff: Affine[X, A]): Json =
+    aff match
+      case m: Affine.Miss[X]   => m.fst          // miss: pass the source through
+      case h: Affine.Hit[X, A] => h.snd(h.b)     // hit: splice the new focus into the source
 ```
 
 Look at what's picked here and what's not.
 
-- **Carrier.** `Either` — the same one `Prism` uses. No new
+- **Carrier.** `Affine` — the same one `Optional` uses. No new
   carrier, no new typeclass instances. Every capability
-  `Either` already ships — `Accessor`, `ReverseAccessor`,
-  `ForgetfulFunctor`, `ForgetfulTraverse`,
-  `AssociativeFunctor` — applies verbatim.
-- **Composition.** JsonPrism composes with every other optic
-  family through the existing `Morph[Either, G]` /
-  `Morph[G, Either]` instances. A Lens chain over native
-  Scala values can `.andThen` a JsonPrism over Json; a
-  JsonPrism can `.andThen` an Optional inside the decoded
-  value — the cross-carrier machinery handles both directions,
-  without a single line of new `Composer` code in
-  `eo-circe`.
+  `Affine` already ships — `ForgetfulFunctor`, `ForgetfulFold`,
+  `ForgetfulTraverse`, `AssociativeFunctor` — applies verbatim.
+- **Why not `Either`.** A drilled focus lives *inside* a
+  document, so rebuilding it needs the siblings. A Prism's
+  `from` sees only the new focus, so it could encode the leaf
+  standalone but never put it back in its record. Carrying the
+  source on the `Affine` seam fixes that at the carrier level:
+  `.modify` / `.replace` keep the siblings whether called on the
+  concrete class, on the value upcast to `Optic[…, Affine]`, or
+  through `.andThen`.
+- **Composition.** JsonPrism composes with the other optic
+  families through the existing cross-carrier `Morph`
+  instances: a Lens or Prism before it lifts into `Affine`
+  through the stock `Composer[Tuple2, Affine]` /
+  `Composer[Either, Affine]`, and `Affine` itself lifts into
+  `MultiFocus` for traversals. `eo-circe` contains no
+  `Composer` code of its own.
 - **Storage.** A `JsonFocus[A]` — either a `Leaf` (a flat
   `Array[PathStep]` root-to-leaf path) or a `Fields` (a parent
   path plus per-field codecs). The path is a cheap flat
   representation that copies-and-extends on each `.field(_.x)`
   step, stored once at construction; no closure allocation
   per call.
-- **Existential `X`.** The miss-branch's `(DecodingFailure,
-  HCursor)` gives generic-path callers both a diagnostic
-  (`DecodingFailure.history`) and the raw original Json
-  (`HCursor.top`) so `Optic.from` can forward the input
-  unchanged on a miss.
+- **Existential `X`.** `(Json, A => Json)`. A miss stores the
+  source `Json`, so `from` returns the input unchanged. A hit
+  stores a writer built by the same walk that read the focus:
+  `to` walks the path and decodes once, and the writer re-walks
+  the same immutable document only if `from` is reached with a
+  new focus. Nothing per hop is kept on the heap.
 
 The full code is
 [`circe/src/main/scala/dev/constructive/eo/circe/JsonPrism.scala`](https://github.com/Constructive-Programming/eo/blob/main/circe/src/main/scala/dev/constructive/eo/circe/JsonPrism.scala).
@@ -130,13 +147,17 @@ def modify(f: A => A):       (Json | String) => Ior[Chain[JsonFailure], Json]  /
 def modifyUnsafe(f: A => A): (Json | String) => Json                           // silent escape hatch
 ```
 
-`modifyImpl` is a pair of `while` loops: walk down collecting
-parent `JsonObject`s and `Vector[Json]`s into an
-`Array[AnyRef]`, decode the leaf, apply `f`, re-encode, unwind
-via `JsonObject.add` / `Vector.updated` (each of which keeps
-circe's internal `LinkedHashMap` representation).
+`modifyImpl` is one recursive walk: each frame steps into a
+`JsonObject` field or a `Vector[Json]` element, the last frame
+decodes the leaf, applies `f` and re-encodes it, and each frame
+splices the result back as the recursion returns, via
+`JsonObject.add` / `Vector.updated` (both keep circe's internal
+`LinkedHashMap` representation). The containers live on the call
+stack, so nothing per hop is allocated beyond the rebuilt nodes. A
+decode failure at the leaf aborts the walk and the input passes
+through untouched.
 
-Zero `HCursor` allocation. Zero carrier `Either`
+Zero `HCursor` allocation. Zero carrier `Affine`
 materialisation. One `JsonObject.add` per path step on the way
 up.
 
@@ -151,38 +172,38 @@ val streetP: JsonPrism[String] =
   codecPrism[Person].address.street
 
 streetP.modifyUnsafe(_.toUpperCase)(json)
-//       ^— dispatches to JsonPrism.modifyImpl: the fused path,
-//          byte-identical to the pre-v0.2 silent `modify`.
+//       ^— dispatches to JsonPrism.modifyImpl: the fused walk,
+//          passing the input through on any failure.
 ```
 
-The default-Ior equivalent — `streetP.modify(_.toUpperCase)(json)` —
-returns `Ior[Chain[JsonFailure], Json]` and surfaces per-step
-failures via the observable-by-default surface introduced in v0.2.
+The default equivalent — `streetP.modify(_.toUpperCase)(json)` —
+returns `Ior[Chain[JsonFailure], Json]` and reports each failed
+step instead of dropping it.
 
 **Trait binding** — you get the generic carrier path:
 
 ```scala
-val streetP: Optic[Json, Json, String, String, Either] =
+val streetP: Optic[Json, Json, String, String, Affine] =
   codecPrism[Person].address.street
 
 streetP.modify(_.toUpperCase)(json)
 //       ^— dispatches to the generic Optic.modify extension,
-//          which routes through ForgetfulFunctor[Either] and
-//          returns Json => Json (pre-v0.2 silent shape).
+//          which runs to / ForgetfulFunctor[Affine].map / from
+//          and returns Json => Json.
 ```
 
-Both type-check. Concrete binding picks up the Ior-bearing default
-or the `*Unsafe` escape hatch; trait binding keeps the generic
+Both type-check, and both keep the address's other fields.
+Concrete binding picks up the Ior-bearing default or the
+`*Unsafe` escape hatch; trait binding keeps the generic
 extension's `Json => Json` shape. You pick concrete binding when
 you care about the hot-path cost or the diagnostic surface;
 otherwise the generic extension is there unchanged.
 
-The concrete class's inline overrides don't *replace* the
-trait surface — they sit *alongside* it. That's why JsonPrism
-still composes with every non-JSON optic through the generic
-`.andThen`: the trait's abstract `to` / `from` keep satisfying
-the Either-carrier contract that cross-carrier composition
-relies on.
+The concrete class's methods don't *replace* the trait surface —
+they sit *alongside* it. That's why JsonPrism still composes with
+every non-JSON optic through the generic `.andThen`: the trait's
+abstract `to` / `from` keep satisfying the `Affine`-carrier
+contract that cross-carrier composition relies on.
 
 ## Worked example: JsonTraversal
 
@@ -237,12 +258,12 @@ The win over the decode / re-encode baseline is a *scaling* one, not a fixed
 factor. The
 [`OrderCirceBench`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/src/main/scala/dev/constructive/eo/bench/OrderCirceBench.scala)
 suite measures a deep scalar edit as flat in document size, so the gap over the
-naive baseline grows from ~3× on a small record to ~160× on a large one;
+naive baseline grows from ~3× on a small record to ~190× on a large one;
 [`OrderAvroBench`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/src/main/scala/dev/constructive/eo/bench/OrderAvroBench.scala)
-pushes the same read to ~6 800× because Avro's per-field decode is so much
-costlier. For array-wide *writes* the cursor walk has no structural edge over
-naive on JSON (both are O(elements)), though on Avro the costly per-element
-decode still hands EO a ~9× win. See the
+pushes the same read to ~700× because a field read skips Avro's
+whole-record decode. For array-wide *writes* the cursor walk has no structural edge over
+naive on JSON (both are O(elements)), though on Avro skipping the per-element
+decode still hands EO a ~1.3–1.5× win. See the
 [Benchmarks](benchmarks.md) page for
 the full tables.
 

@@ -23,6 +23,10 @@ trait CanGetOption[S, A] extends CanFold[S, A]:
       case Some(a) => f(a)
       case None    => Monoid[M].empty
 
+/** Holds the given that derives a [[CanGetOption]] from any `Optic` in scope whose carrier has a
+  * `PartialAccessor`. The subject-first extension `s.getOption[A]` is top-level in
+  * `dev.constructive.eo`.
+  */
 object CanGetOption:
 
   /** Derive from any optic in scope whose carrier can partially read. Optic before gate in the same

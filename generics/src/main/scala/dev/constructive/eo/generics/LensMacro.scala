@@ -25,7 +25,7 @@ import dev.constructive.eo.optics.{BijectionIso, Optic, SimpleLens}
   * parameterised / recursive types and Scala 3 enum cases (which lack `.copy`) work uniformly via
   * `new S(...)`.
   */
-object LensMacro:
+private[generics] object LensMacro:
 
   /** Quoted-macro implementation behind the package-level `lens[S](…)` entry (spliced directly by
     * `PartiallyAppliedLens.apply`) — instantiates the Hearth-backed derivation against the

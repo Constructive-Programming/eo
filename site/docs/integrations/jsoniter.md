@@ -12,6 +12,8 @@ the compile-time-checked [typed cursors](#typed-cursors)
 libraryDependencies += "dev.constructive" %%% "eo-jsoniter" % "@VERSION@"
 ```
 
+Platforms: JVM, Scala.js, Scala Native.
+
 ## Why this exists
 
 [`circe`](https://circe.github.io/circe/) parses to a `Json` AST
@@ -34,23 +36,25 @@ user reads the focus, encodes-and-splices on write. `JsoniterTraversal`
 fans out over `[*]` array paths. The realistic comparison vs eo-circe
 on the hot path:
 
-| Operation                                | eo-circe | eo-jsoniter | Speedup |
-|------------------------------------------|---------:|------------:|--------:|
-| Read scalar `Long` at depth 3            |  ~810 ns |     ~50 ns  |  16.2×  |
-| Read scalar `String` at depth 4          |  ~830 ns |    ~102 ns  |   8.1×  |
-| Read miss (path doesn't resolve)         |  ~810 ns |     ~68 ns  |  11.8×  |
-| Fold over 10-element array (`[*]`)       |  ~820 ns |    ~340 ns  |   2.4×  |
-| Write `.replace` Long at depth 3         | ~1450 ns |    ~100 ns  |  14.3×  |
-| Write `.modify` Long at depth 3          | ~1440 ns |     ~87 ns  |  16.5×  |
+| Operation (8-line `Order`)               | eo-circe | eo-jsoniter | Speedup | Speedup at 512 lines |
+|------------------------------------------|---------:|------------:|--------:|---------------------:|
+| Read `Long` `$.id` (depth 1)             | ~3 260 ns |     ~31 ns |    105× |               5 430× |
+| Read `String` `$.customer.address.street` (depth 3) | ~3 270 ns | ~163 ns | 20× |       1 025× |
+| Read miss (path doesn't resolve)         |        —  |    ~149 ns |      —  |                   —  |
+| Fold `$.lines[*].price`                  | ~4 920 ns |  ~1 210 ns |    4.1× |                 4.0× |
+| Write `.replace` `$.id`                  | ~7 200 ns |     ~79 ns |     91× |                 127× |
+| Write `.modify` `$.id`                   | ~7 200 ns |     ~81 ns |     89× |                 128× |
 
 Numbers from the
 [`JsoniterBench`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/src/main/scala/dev/constructive/eo/bench/JsoniterBench.scala)
 suite — see [benchmarks → JsoniterBench](../benchmarks.md) for the full
-table with confidence intervals and caveats. The traversal speedup
-narrows because per-element decode + array allocation accumulates;
-larger arrays push it back up. Writes don't degrade vs reads on the
-jsoniter side because the splice is bounded by `O(src.length)`
-memcpy — for hot-path 250-byte payloads that's ~50 ns.
+table with confidence intervals and caveats. eo-circe's column includes
+parsing the bytes, which is O(document), so the scalar speedups widen
+with size: the jsoniter read is flat, and its write is an O(bytes)
+splice (~79 ns at 8 lines, ~2.7 µs at 512). The fold is the narrowest
+(~4× at every size) because both sides must visit every element. The
+miss has no eo-circe row: a typed circe codec can't drill an absent
+field.
 
 eo-jsoniter is **complementary** to eo-circe, not a replacement.
 Reach for circe when shapes are dynamic; reach for jsoniter when the
@@ -601,7 +605,7 @@ values per message instead of decoding it.
 
 For the full failure-mode matrix (decode failures silently dropping
 to Miss, malformed JSON, length-changing splice mechanics) see the
-[`JsoniterPrismSpec`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/test/scala/dev/constructive/eo/jsoniter/JsoniterPrismSpec.scala),
-[`JsoniterPrismWriteSpec`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/test/scala/dev/constructive/eo/jsoniter/JsoniterPrismWriteSpec.scala),
+[`JsoniterPrismSuite`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/munit/scala/dev/constructive/eo/jsoniter/JsoniterPrismSuite.scala),
+[`JsoniterPrismWriteSuite`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/munit/scala/dev/constructive/eo/jsoniter/JsoniterPrismWriteSuite.scala),
 and
 [`JsoniterTraversalSpec`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/test/scala/dev/constructive/eo/jsoniter/JsoniterTraversalSpec.scala).

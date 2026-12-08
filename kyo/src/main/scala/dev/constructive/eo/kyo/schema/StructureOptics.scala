@@ -8,7 +8,7 @@ import _root_.kyo.Structure.Value
 import data.PSVec
 import optics.{Optional, PickMendPrism, Plated, Prism, Traversal}
 
-/** Optics over kyo-schema's untyped [[Structure.Value]] tree — the format-agnostic analog of the
+/** Optics over kyo-schema's untyped `Structure.Value` tree — the format-agnostic analog of the
   * circe module's `Json` surface. `Structure.Value` is what any `Schema[A]` encodes to before a
   * codec turns it into bytes, so one navigation kit covers every wire format.
   *

@@ -6,15 +6,13 @@ import scala.collection.immutable.ArraySeq
 
 import cats.{Applicative, Eval, Foldable, Functor, Traverse}
 
-/** Lightweight array-backed focus vector underlying `MultiFocus[PSVec]`. Three variants so empty
-  * and singleton focus vectors don't pay a backing-array allocation:
+/** Lightweight array-backed focus vector underlying `MultiFocus[PSVec]`. The representation is
+  * internal: empty and singleton vectors are specialised so they allocate no backing array, and
+  * [[slice]] is a zero-copy view. Build one with [[PSVec.empty]], [[PSVec.singleton]],
+  * [[PSVec.of]], [[PSVec.from]] or [[PSVec.unsafeWrap]]; read it through [[length]], [[apply]],
+  * [[iterator]] and the cats instances in the companion.
   *
-  *   - [[PSVec.Empty]] — shared singleton; Prism / Affine miss branches allocate nothing.
-  *   - [[PSVec.Single]] — element stored inline (~16 B vs a backing-array view's ~40 B).
-  *   - [[PSVec.Slice]] — arbitrary `(arr, offset, length)` view. [[slice]] is a zero-copy pointer
-  *     update — what `mfAssocPSVec.composeFrom` relies on for O(1) per-element reassembly.
-  *
-  * Equality is value-based across variants.
+  * Equality is value-based across representations.
   */
 sealed trait PSVec[+B] extends IterableOnce[B]:
   def length: Int
@@ -149,7 +147,7 @@ object PSVec:
 
   /** `cats.Traverse` — the instance Traversal's `.modifyF` routes through when the carrier is
     * `MultiFocus[PSVec]`. Effects run left-to-right in index order; results land in one pre-sized
-    * backing array (a [[TraverseBuf]]) threaded through `G.map2`.
+    * backing array (a `TraverseBuf`) threaded through `G.map2`.
     *
     * That array must not be blindly shared: `G` may resume a continuation more than once — a
     * multi-shot effect (`List`, `Vector`, `Chain`, `LazyList`, fs2 `Stream`, …) once per branch, a
@@ -159,7 +157,7 @@ object PSVec:
     *   - The buffer is allocated INSIDE the first element's continuation, not in a `G.pure` seed,
     *     so every branch of `f(fa(0))` and every run of the returned `G` starts its own buffer (no
     *     shared seed — which is also what makes two concurrent runs of one `IO` safe).
-    *   - Later continuations CLAIM their slot ([[TraverseBuf.put]]): the first writer at `i` writes
+    *   - Later continuations CLAIM their slot (`TraverseBuf.put`): the first writer at `i` writes
     *     in place, every further writer at `i` copies the prefix `[0, i)` — frozen, since slots are
     *     only ever written at the claim frontier — into a buffer of its own.
     *

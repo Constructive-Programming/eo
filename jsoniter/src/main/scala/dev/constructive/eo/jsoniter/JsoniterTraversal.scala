@@ -39,8 +39,8 @@ import dev.constructive.eo.optics.Traversal
   *
   * '''Write-side failure is per-element and silent''': a focus whose ENCODE throws keeps its
   * ORIGINAL bytes while its siblings are written, so a partially applied write is reported as
-  * success (`from` is total by type). Pinned by `JsoniterTraversalWriteSpec`; the carrier-level fix
-  * is `docs/research/2026-09-22-exception-audit.md` (class C), tracked as issue #117.
+  * success (`from` is total by type). Pinned by `JsoniterTraversalWriteSpec`; the planned fix is a
+  * write carrier with a failure channel, tracked as issue #117.
   *
   * A document inside a larger buffer is read where it lies by the in-place face,
   * [[JsoniterTraversal.inPlace]]: the same traversal over a [[JsonSlice]], nothing copied (see

@@ -13,8 +13,9 @@ import optics.{BijectionIso, ForgetFold, Getter, Modify, PickMendPrism}
 
 /** Constructors that turn chimney's derived transformations into eo optics. Each one summons (or,
   * for chimney's `Iso` / `Codec`, derives) the chimney value and hands it to the matching `.toX`
-  * extension in the [[chimney]] package — use those directly when you already hold a
-  * hand-configured chimney value (`Transformer.define[…].withFieldRenamed(…).buildTransformer`).
+  * extension in the [[dev.constructive.eo.chimney]] package — use those directly when you already
+  * hold a hand-configured chimney value
+  * (`Transformer.define[…].withFieldRenamed(…).buildTransformer`).
   *
   * Constructors, not givens: several lawful optics can share an `(S, A)` pair, so the caller
   * declares the one it wants (the eo doctrine for every bridge).

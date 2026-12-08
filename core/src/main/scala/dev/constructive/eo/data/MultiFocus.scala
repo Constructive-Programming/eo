@@ -294,8 +294,7 @@ object MultiFocusK:
     * `IntArrBuilder` / `ObjArrBuilder` and stores the existential as parallel arrays in
     * `AssocSndZ`, sidestepping the per-element `(Xi, Int)` Tuple2 the generic path pays. Fast paths
     * for `MultiFocusSingleton` (always-hit, Lens bridge) and `MultiFocusPSMaybeHit` (Prism /
-    * Optional bridges) inners; reassembly hands each inner an O(1) `PSVec.slice` view. See
-    * `docs/research/2026-04-29-powerseries-fold-spike.md`.
+    * Optional bridges) inners; reassembly hands each inner an O(1) `PSVec.slice` view.
     *
     * @group Instances
     */

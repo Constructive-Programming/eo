@@ -33,6 +33,11 @@ benchmarks, that put these recipes to work.
   lawful prisms and an iso, and checked against the reference
   evaluator on every program.
 
+One recipe then works on a Spark table:
+**[Rewriting a deeply nested field in a Spark table](spark-nested-rewrite.md)**
+— normalize a field three structs deep, through an optional level, with
+eo-spark column optics, leaving every other column exactly as it is.
+
 The framing follows Hansen — *We Need More Optics*
 (<https://medium.com/swlh/we-need-more-optics-8ddf1d2d9468>) and
 Penner — *Optics By Example*
