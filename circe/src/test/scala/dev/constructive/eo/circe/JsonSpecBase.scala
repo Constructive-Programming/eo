@@ -36,5 +36,11 @@ trait JsonSpecBase extends Specification:
   type Json = io.circe.Json
   val Json: io.circe.Json.type = io.circe.Json
 
+  type MissMode = dev.constructive.eo.data.MissMode
+  val MissMode: dev.constructive.eo.data.MissMode.type = dev.constructive.eo.data.MissMode
+
+  type Written[+E, +T] = dev.constructive.eo.data.Written[E, T]
+  val Written: dev.constructive.eo.data.Written.type = dev.constructive.eo.data.Written
+
   val KindlingsCodecAsObject: hearth.kindlings.circederivation.KindlingsCodecAsObject.type =
     hearth.kindlings.circederivation.KindlingsCodecAsObject

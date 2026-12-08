@@ -1,9 +1,6 @@
 package dev.constructive.eo.circe
 
-import scala.language.implicitConversions
-
-import cats.data.Ior
-import dev.constructive.eo.data.Affine
+import dev.constructive.eo.data.{Affine, Written}
 import dev.constructive.eo.generics.lens
 import dev.constructive.eo.optics.{AffineFold, Lens, Optic, PickFold}
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
@@ -16,6 +13,10 @@ import org.specs2.mutable.Specification
   * '''2026-04-25 consolidation.''' 15 → 5 named blocks (one per scenario). Pre-image had each
   * scenario expressed as 3 separate "should" sub-blocks (success, miss, diagnostic). Each
   * scenario's three cases are now a single composite Result.
+  *
+  * '''2026-12 fallible writes (#117).''' Circe optics write `Written[JsonFailure, _]`, so a total
+  * outer lens joins them through `.failing[JsonFailure]` (its write becomes fallible too) — the
+  * ordinary fused `Optional ∘ Optional` composition from there.
   */
 class CrossCarrierCompositionSpec extends Specification:
 
@@ -28,127 +29,117 @@ class CrossCarrierCompositionSpec extends Specification:
   //   that doesn't decode (Either-prism miss);
   //   scenario (2) — generics lens[S](_.field) → single-field JsonPrism cross-carrier,
   //   getOption reads embedded name on valid envelope, getOption returns None on undecodable
-  //   payload (Affine miss), direct .modify on Json.obj() surfaces Ior.Both(PathMissing(name));
+  //   payload (Affine miss), direct .modify on Json.obj() is a PathMissing(name) rejection;
   //   scenario (3) — generics lens → multi-field JsonPrism (.fields), modify updates name+age
   //   through the chain, concrete-class .modify preserves address, direct .fields.get on a
   //   name-only payload surfaces Ior.Left accumulating PathMissing(age)
   "(1)+(2)+(3) lens → JsonFieldsPrism + AffineFold + multi-field .fields: cross-carrier + diagnostics" >> {
     // ---- (1) plain Lens → JsonFieldsPrism → AffineFold ----
     val box = Lens[Box, Json](_.payload, (b, j) => b.copy(payload = j))
-    val personFields: Optic[Json, Json, NameAge, NameAge, Affine] =
-      codecPrism[Person].fields(_.name, _.age)
+    val personFields: JOptic[NameAge] = codecPrism[Person].fields(_.name, _.age)
     val adultName: PickFold[NameAge, String] =
       AffineFold(nt => Option.when(nt.age >= 18)(nt.name))
-    val boxToFields: Optic[Box, Box, NameAge, NameAge, dev.constructive.eo.data.Affine] =
-      box.andThen(personFields)
-    val boxChain: Box => Option[String] =
-      (b: Box) => boxToFields.getOption(b).flatMap(nt => adultName.getOption(nt))
+    // A total lens joins a fallible optic through `.failing`: the composite's write is fallible.
+    def adultOf(b: Box): Option[String] =
+      box.failing[JsonFailure].andThen(personFields).getOption(b).flatMap(adultName.getOption)
 
     val adultBox = Box(Person("Alice", 30, Address("Main St", 1)).asJson)
     val minorBox = Box(Person("Bob", 12, Address("Oak Ave", 2)).asJson)
     val brokenBox = Box(Json.fromString("not a person"))
-    val s1 = (boxChain(adultBox) === Some("Alice"))
-      .and(boxChain(minorBox) === None)
-      .and(boxChain(brokenBox) === None)
+    val s1 = (adultOf(adultBox) === Some("Alice"))
+      .and(adultOf(minorBox) === None)
+      .and(adultOf(brokenBox) === None)
 
     // ---- (2) single-field ----
-    val outer2 = Lens[Envelope, Json](_.payload, (e, j) => e.copy(payload = j))
-    val inner2: Optic[Json, Json, String, String, Affine] = codecPrism[Person].field(_.name)
-    val chain2 = outer2.andThen(inner2)
+    val inner2: JOptic[String] = codecPrism[Person].field(_.name)
+    val envelopeName = envelopePayload.failing[JsonFailure].andThen(inner2)
 
     val validEnv = Envelope("env", Person("Alice", 30, Address("Main St", 1)).asJson)
     val emptyEnv = Envelope("env", Json.obj())
 
     val direct = codecPrism[Person].field(_.name)
-    val diag2 = direct.modify(_.toUpperCase)(Json.obj()) match
-      case Ior.Both(c, _) => c.headOption.get === JsonFailure.PathMissing(PathStep.Field("name"))
-      case other          => ko(s"expected Ior.Both, got $other")
-    val s2 = (chain2.getOption(validEnv) === Some("Alice"))
-      .and(chain2.getOption(emptyEnv) === None)
+    val diag2 = direct.modify(_.toUpperCase)(Json.obj()) ===
+      Written.reject(JsonFailure.PathMissing(PathStep.Field("name")))
+    val s2 = (envelopeName.getOption(validEnv) === Some("Alice"))
+      .and(envelopeName.getOption(emptyEnv) === None)
       .and(diag2)
 
     // ---- (3) multi-field ----
-    val outerGen: Optic[Envelope, Envelope, Json, Json, Tuple2] = lens[Envelope](_.payload)
-    val inner3: Optic[Json, Json, NameAge, NameAge, Affine] =
-      codecPrism[Person].fields(_.name, _.age)
-    val chain3: Optic[Envelope, Envelope, NameAge, NameAge, dev.constructive.eo.data.Affine] =
-      outerGen.andThen(inner3)
+    val outerGen = lens[Envelope](_.payload)
+    val inner3: JOptic[NameAge] = codecPrism[Person].fields(_.name, _.age)
+    val envelopeNameAge: Optic[
+      Envelope,
+      Written[JsonFailure, Envelope],
+      NameAge,
+      Written[JsonFailure, NameAge],
+      Affine,
+    ] = outerGen.failing[JsonFailure].andThen(inner3)
 
-    val f: NameAge => NameAge = nt => (name = nt.name.toUpperCase, age = nt.age + 1)
-    val out: Envelope = chain3.modify(f)(validEnv)
+    val bump: NameAge => NameAge = p => (name = p.name.toUpperCase, age = p.age + 1)
+    val out: Envelope = envelopeNameAge.modify(bump)(validEnv).toEither.toOption.get
     val modOk = (out.payload.hcursor.downField("name").as[String] === Right("ALICE"))
       .and(out.payload.hcursor.downField("age").as[Int] === Right(31))
 
     val p = Person("Alice", 30, Address("Main St", 1))
     val concrete = codecPrism[Person].fields(_.name, _.age)
-    val concreteOk = concrete.modify(f)(p.asJson) match
-      case Ior.Right(json) =>
+    val concreteOk = concrete.modify(bump)(p.asJson).toEither.toOption match
+      case Some(json) =>
         json.hcursor.downField("address").as[Address] === Right(Address("Main St", 1))
-      case other => ko(s"expected Ior.Right, got $other")
+      case None => ko("expected the write to land")
 
     val payload = Json.obj("name" -> Json.fromString("Alice"))
-    val diag3 = codecPrism[Person].fields(_.name, _.age).get(payload) match
-      case Ior.Left(c) => c.toList.contains(JsonFailure.PathMissing(PathStep.Field("age"))) === true
-      case other       => ko(s"expected Ior.Left, got $other")
+    val read3 = codecPrism[Person].fields(_.name, _.age).get(payload)
+    val diag3 = (read3.isLeft && read3
+      .left
+      .exists(
+        _.toList.contains(JsonFailure.PathMissing(PathStep.Field("age")))
+      )) === true
 
     val s3 = modOk.and(concreteOk).and(diag3)
     s1.and(s2).and(s3)
   }
 
-  // covers: manual composition outer.modify(trav.modifyUnsafe(f)) works,
-  // manual composition with Ior unwrap, diagnostic case: traversal.modify directly
-  // observes chain failures
-  "(4) generics lens → JsonTraversal: manual composition (Unsafe + Ior unwrap + diagnostic)" >> {
-    val outer = Lens[Envelope, Json](_.payload, (e, j) => e.copy(payload = j))
+  // covers: manual composition outer.failing.modify(trav.modify(f)) writes every element,
+  // a refused element write refuses the composed write, diagnostic case: traversal.modify
+  // directly reports the element failure
+  "(4) generics lens → JsonTraversal: manual composition (write + refusal + diagnostic)" >> {
+    val outer = envelopePayload
     val trav = codecPrism[Basket].items.each.name
 
-    val basket = Basket("Alice", Vector(Order("x"), Order("y"), Order("z")))
+    val basket = Basket("Alice", Vector("x", "y", "z").map(Order(_)))
     val env = Envelope("env", basket.asJson)
-    val expected = basket.copy(items = Vector(Order("X"), Order("Y"), Order("Z"))).asJson
+    val expected = basket.copy(items = basket.items.map(o => o.copy(name = o.name.toUpperCase)))
 
-    val unsafeOk = outer.modify(trav.modifyUnsafe(_.toUpperCase))(env).payload === expected
-
-    val iorOk = outer.modify { (j: Json) =>
-      trav.modify(_.toUpperCase)(j) match
-        case Ior.Right(v)   => v
-        case Ior.Both(_, v) => v
-        case Ior.Left(_)    => j
-    }(env).payload === expected
+    val writeOk =
+      outer.failing[JsonFailure].modify(trav.modify(_.toUpperCase))(env).map(_.payload) ===
+        expected.asJson
 
     val brokenArr = Json.arr(Json.fromString("oops"), Order("y").asJson)
     val brokenBasket =
       Json.obj("owner" -> Json.fromString("Alice"), "items" -> brokenArr)
-    val diagOk = trav.modify(_.toUpperCase)(brokenBasket) match
-      case Ior.Both(c, _) => c.headOption.get === JsonFailure.NotAnObject(PathStep.Field("name"))
-      case other          => ko(s"expected Ior.Both, got $other")
+    val notAnObject = Written.reject(JsonFailure.NotAnObject(PathStep.Field("name")))
+    val refusedOk = outer
+      .failing[JsonFailure]
+      .modify(trav.modify(_.toUpperCase))(env.copy(payload = brokenBasket)) === notAnObject
+    val diagOk = trav.modify(_.toUpperCase)(brokenBasket) === notAnObject
 
-    unsafeOk.and(iorOk).and(diagOk)
+    writeOk.and(refusedOk).and(diagOk)
   }
 
-  // covers: manual composition happy path (Unsafe), manual composition default Ior,
-  // diagnostic case: missing per-element field surfaces through direct .modify
-  "(5) generics lens → multi-field JsonTraversal: manual (Unsafe + Ior + per-elem diagnostic)" >> {
-    val outer = Lens[Envelope, Json](_.payload, (e, j) => e.copy(payload = j))
+  // covers: manual composition happy path, diagnostic case: missing per-element field surfaces
+  // through direct .modify
+  "(5) generics lens → multi-field JsonTraversal: manual (write + per-elem diagnostic)" >> {
+    val outer = envelopePayload
     val fieldsT = codecPrism[MultiBasket].items.each.fields(_.name, _.price)
 
     val mbasket = MultiBasket("Alice", Vector(MItem("x", 1.0, 1), MItem("y", 2.0, 2)))
     val env = Envelope("env", mbasket.asJson)
 
-    val unsafeOk = outer
-      .modify(
-        fieldsT.modifyUnsafe(nt => (name = nt.name.toUpperCase, price = nt.price * 2))
-      )(env)
-      .payload === mbasket
+    val writeOk = outer
+      .failing[JsonFailure]
+      .modify(fieldsT.modify(nt => (name = nt.name.toUpperCase, price = nt.price * 2)))(env)
+      .map(_.payload) === mbasket
       .copy(items = Vector(MItem("X", 2.0, 1), MItem("Y", 4.0, 2)))
-      .asJson
-
-    val iorOk = outer.modify { (j: Json) =>
-      fieldsT.modify(nt => (name = nt.name, price = nt.price * 2))(j) match
-        case Ior.Right(v)   => v
-        case Ior.Both(_, v) => v
-        case Ior.Left(_)    => j
-    }(env).payload === mbasket
-      .copy(items = Vector(MItem("x", 2.0, 1), MItem("y", 4.0, 2)))
       .asJson
 
     val brokenItems = Json.arr(
@@ -157,12 +148,10 @@ class CrossCarrierCompositionSpec extends Specification:
     )
     val brokenBasket =
       Json.obj("owner" -> Json.fromString("Alice"), "items" -> brokenItems)
-    val diagOk = fieldsT.modify(nt => (name = nt.name, price = nt.price))(brokenBasket) match
-      case Ior.Both(c, _) =>
-        c.toList.contains(JsonFailure.PathMissing(PathStep.Field("price"))) === true
-      case other => ko(s"expected Ior.Both, got $other")
+    val diagOk = fieldsT.modify(nt => (name = nt.name, price = nt.price))(brokenBasket) ===
+      Written.reject(JsonFailure.PathMissing(PathStep.Field("price")))
 
-    unsafeOk.and(iorOk).and(diagOk)
+    writeOk.and(diagOk)
   }
 
   // covers: JsonPrism (Either-carrier) → MultiFocus[F] cross-carrier resolution via
@@ -189,17 +178,17 @@ class CrossCarrierCompositionSpec extends Specification:
     // Type-level: the Composer summons cleanly under List's Alternative+Foldable.
     val composerOk = summon[Composer[Either, MultiFocus[List]]] != null
 
-    val tagsPrism: Optic[Json, Json, List[Int], List[Int], Affine] =
-      codecPrism[Tagged].field(_.tags)
+    type W[A] = Written[JsonFailure, A]
+    val tagsPrism: JOptic[List[Int]] = codecPrism[Tagged].field(_.tags)
     // The MultiFocus-side identity-shape on List[Int].
-    val tagsMF: Optic[List[Int], List[Int], List[Int], List[Int], MultiFocus[List]] =
-      new Optic[List[Int], List[Int], List[Int], List[Int], MultiFocus[List]]:
+    val tagsMF: Optic[List[Int], W[List[Int]], List[Int], W[List[Int]], MultiFocus[List]] =
+      new Optic[List[Int], W[List[Int]], List[Int], W[List[Int]], MultiFocus[List]]:
         type X = Unit
         def to(xs: List[Int]): MultiFocus[List][X, List[Int]] = MultiFocus((), List(xs))
-        def from(pair: MultiFocus[List][X, List[Int]]): List[Int] = pair.foci.head
+        def from(pair: MultiFocus[List][X, W[List[Int]]]): W[List[Int]] = pair.foci.head
 
-    // The cross-carrier .andThen resolves through `either2multifocus[List]`.
-    val chain: Optic[Json, Json, List[Int], List[Int], MultiFocus[List]] =
+    // The cross-carrier .andThen resolves through the Affine → MultiFocus[List] composer.
+    val chain: Optic[Json, W[Json], List[Int], W[List[Int]], MultiFocus[List]] =
       tagsPrism.andThen(tagsMF)
 
     // Type-level evidence is sufficient for gap #5 closure; the value-level
@@ -210,6 +199,9 @@ class CrossCarrierCompositionSpec extends Specification:
   }
 
 object CrossCarrierCompositionSpec:
+
+  /** A circe single-focus optic as its bare `Optic` supertype. */
+  type JOptic[A] = Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], Affine]
 
   case class MItem(name: String, price: Double, qty: Int)
 
@@ -224,6 +216,10 @@ object CrossCarrierCompositionSpec:
   case class Box(payload: Json)
 
   case class Envelope(tag: String, payload: Json)
+
+  /** The envelope's payload, a total lens. */
+  val envelopePayload: Lens[Envelope, Json] =
+    Lens[Envelope, Json](_.payload, (e, j) => e.copy(payload = j))
 
   // For scenario (6): JsonPrism → MultiFocus[List] cross-carrier path.
   case class Tagged(name: String, tags: List[Int])

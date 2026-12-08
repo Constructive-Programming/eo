@@ -28,6 +28,11 @@ object JsonPrismFixtures:
     yield Person(n, a, addr)
   )
 
+  /** Write refusals for the fallible-write laws (a refusal is any failure value). */
+  given Arbitrary[JsonFailure] = Arbitrary(
+    Gen.alphaStr.map(s => JsonFailure.PathMissing(PathStep.Field(s.take(5))))
+  )
+
   // Common ADTs (`Address`, `Person`, `Order`, `Basket`) live in
   // `JsonSpecFixtures` — this object holds only the spec-specific
   // NamedTuple aliases + their codec instances.

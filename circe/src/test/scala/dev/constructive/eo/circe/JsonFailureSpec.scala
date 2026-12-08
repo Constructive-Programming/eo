@@ -1,8 +1,7 @@
 package dev.constructive.eo.circe
 
-import scala.language.implicitConversions
-
 import cats.data.Ior
+import dev.constructive.eo.data.Written
 import io.circe.Json
 import io.circe.syntax.*
 import org.specs2.mutable.Specification
@@ -24,7 +23,7 @@ class JsonFailureSpec extends Specification:
 
   import JsonSpecFixtures.*
 
-  // covers: PathMissing fires when a named field is absent (Ior.Both with the failure in chain),
+  // covers: PathMissing fires when a named field is absent (a strict write's rejection),
   //   PathMissing.message includes "path missing" + "Field(x)" step identifier;
   //   NotAnObject fires when the parent is not a JsonObject for a Field step,
   //   NotAnObject.message contains "expected JSON object";
@@ -37,10 +36,7 @@ class JsonFailureSpec extends Specification:
     // ---- PathMissing ----
     val missing = Json.obj("age" -> Json.fromInt(30))
     val pmResult = codecPrism[Person].field(_.name).modify(identity)(missing)
-    val pmFireOk = pmResult match
-      case Ior.Both(chain, _) =>
-        chain.headOption.get === JsonFailure.PathMissing(PathStep.Field("name"))
-      case _ => ko(s"expected Ior.Both, got $pmResult")
+    val pmFireOk = pmResult === Written.reject(JsonFailure.PathMissing(PathStep.Field("name")))
     val pmFailure: JsonFailure = JsonFailure.PathMissing(PathStep.Field("x"))
     val pmMessageOk = (pmFailure.message must contain("path missing"))
       .and(pmFailure.message must contain("Field(x)"))
@@ -48,10 +44,7 @@ class JsonFailureSpec extends Specification:
     // ---- NotAnObject ----
     val wrongShape = Json.fromValues(List(Json.fromString("Alice")))
     val noResult = codecPrism[Person].field(_.name).modify(identity)(wrongShape)
-    val noFireOk = noResult match
-      case Ior.Both(chain, _) =>
-        chain.headOption.get === JsonFailure.NotAnObject(PathStep.Field("name"))
-      case _ => ko(s"expected Ior.Both, got $noResult")
+    val noFireOk = noResult === Written.reject(JsonFailure.NotAnObject(PathStep.Field("name")))
     val noFailure: JsonFailure = JsonFailure.NotAnObject(PathStep.Field("y"))
     val noMessageOk = noFailure.message must contain("expected JSON object")
 
@@ -59,16 +52,13 @@ class JsonFailureSpec extends Specification:
     val broken =
       Json.obj("owner" -> Json.fromString("Alice"), "items" -> Json.fromString("whoops"))
     val naResult = codecPrism[Basket].items.at(0).modify(identity)(broken)
-    val naFireOk = naResult match
-      case Ior.Both(chain, _) =>
-        chain.headOption.get === JsonFailure.NotAnArray(PathStep.Index(0))
-      case _ => ko(s"expected Ior.Both, got $naResult")
+    val naFireOk = naResult === Written.reject(JsonFailure.NotAnArray(PathStep.Index(0)))
     val naFailure: JsonFailure = JsonFailure.NotAnArray(PathStep.Index(3))
     val naMessageOk = naFailure.message must contain("expected JSON array")
 
     // ---- IndexOutOfRange ----
     // The FIRE scenario moved to JsonIndexBoundsSpec's oracle property, which asserts the exact
-    // `Ior.Both(Chain.one(IndexOutOfRange(Index(i), size)), json)` for every out-of-range index
+    // `Written.reject(IndexOutOfRange(Index(i), size))` for every out-of-range index
     // class (negative, == length, > length) instead of the single hard-coded `at(5)` here. Only
     // the message projection — which that property does not look at — stays.
     val iorFailure: JsonFailure = JsonFailure.IndexOutOfRange(PathStep.Index(7), 3)
