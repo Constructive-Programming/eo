@@ -17,8 +17,10 @@ import optics.{BiOptional, Optic, PLens}
   *
   *   - [[modifyIsReadThenPlace]] — on a hit, `modify(g)` is `place(g(a))` on the focus `a` read, or
   *     `g`'s rejection: no hidden work or different encoding on the modify path.
-  *   - [[placePlace]] — the last write wins: after a successful `place(a)`, `place(b)` gives what
-  *     `place(b)` gives on the original source. A verdict cannot depend on the value replaced.
+  *   - [[placePlace]] — the last write wins: after a successful `place(a)` whose result still
+  *     reads, `place(b)` gives what `place(b)` gives on the original source. A verdict cannot
+  *     depend on the value replaced. A codec may write what it cannot read back; `place` is then
+  *     no longer defined on that source (it is a partial put), and the law says nothing there.
   *   - [[canonicalAfterWrite]] — after one successful write, re-writing what reads back is a no-op.
   *   - [[readValueAccepted]] — a value the optic read can be written back, so an optic cannot
   *     refuse every write.
@@ -68,9 +70,9 @@ trait FallibleWriteLaws[S, A, E]:
     val g: A => Written[E, A] = a => refuse(a).fold[Written[E, A]](f(a))(Written.reject)
     optic.getOption(s).forall(a => write(g)(s) == g(a).fold(Written.rejectAll, place(_)(s)))
 
-  /** When `place(a)(s)` succeeds with `t`, `place(b)(t) == place(b)(s)`. */
+  /** When `place(a)(s)` succeeds with a `t` whose focus reads, `place(b)(t) == place(b)(s)`. */
   def placePlace(s: S, a: A, b: A): Boolean =
-    place(a)(s).fold(_ => true, t => place(b)(t) == place(b)(s))
+    place(a)(s).fold(_ => true, t => optic.getOption(t).isEmpty || place(b)(t) == place(b)(s))
 
   /** When `place(a)(s)` succeeds with `t` and `t` reads back `a2`, `place(a2)(t) == t`. */
   def canonicalAfterWrite(s: S, a: A): Boolean =

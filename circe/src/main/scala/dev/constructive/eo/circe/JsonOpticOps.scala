@@ -5,7 +5,7 @@ import dev.constructive.eo.optics.Optic
 import io.circe.Json
 
 /** Public write surface shared by the two Json optics, [[JsonPrism]] and [[JsonTraversal]]: the
-  * `Json | String`-accepting `modify` / `transform` / `place` / `transfer`, each returning
+  * `Json | String`-accepting `modify` / `transform` / `place` / `transfer` / `create`, each returning
   * `Written[JsonFailure, Json]` — the rewritten document, or a
   * [[dev.constructive.eo.data.Rejection]] carrying every reason the write was refused. `String`
   * input is parsed first (a parse failure is a `ParseFailed` rejection in either `MissMode`).
@@ -23,7 +23,7 @@ private[circe] trait JsonOpticOps[A, F[_, _]]
 
   protected def writeJson(json: Json, f: A => Written[JsonFailure, A]): Written[JsonFailure, Json]
   protected def transformJson(json: Json, f: Json => Json): Written[JsonFailure, Json]
-  protected def placeJson(json: Json, a: A): Written[JsonFailure, Json]
+  protected def createJson(json: Json, a: A): Written[JsonFailure, Json]
 
   // ---- Write surface --------------------------------------------------
 
@@ -40,12 +40,21 @@ private[circe] trait JsonOpticOps[A, F[_, _]]
   def transform(f: Json => Json): (Json | String) => Written[JsonFailure, Json] =
     input => Written.rebuildWith(JsonFailure.parseInput(input))(transformJson(_, f))
 
-  /** Replace each focus with the encoding of `a` (the old focus is not decoded). Same parse / miss
-    * behaviour as [[modify]].
+  /** Replace each focus with the encoding of `a`. A partial put: it writes where the focus reads,
+    * so it is `modify(_ => a)` — a focus that does not decode refuses with `DecodeFailed`, like
+    * every other write through the optic. To write over whatever is there, use [[create]].
     */
   def place(a: A): (Json | String) => Written[JsonFailure, Json] =
-    input => Written.rebuildWith(JsonFailure.parseInput(input))(placeJson(_, a))
+    input => Written.rebuildWith(JsonFailure.parseInput(input))(writeJson(_, _ => a))
 
   /** [[place]] from a foreign source: replace each focus with the encoding of `f(c)`. */
   def transfer[C](f: C => A): (Json | String) => C => Written[JsonFailure, Json] =
-    input => c => Written.rebuildWith(JsonFailure.parseInput(input))(placeJson(_, f(c)))
+    input => c => Written.rebuildWith(JsonFailure.parseInput(input))(writeJson(_, _ => f(c)))
+
+  /** Write the encoding of `a` at each focus's address, whatever is there: the old focus is never
+    * decoded, so this also overwrites one that does not decode (and pays for no decode). The path
+    * must still be there — a missing one follows the [[missMode]]. Equal to
+    * `raw.replace(encode(a))`: build with the codec, write with the path.
+    */
+  def create(a: A): (Json | String) => Written[JsonFailure, Json] =
+    input => Written.rebuildWith(JsonFailure.parseInput(input))(createJson(_, a))

@@ -76,7 +76,8 @@ class JsonTraversalSpec extends JsonSpecBase:
   }
 
   // covers: one bad element — strict refuses the whole write with that element's failure (no
-  //   partial document), lenient rewrites the good elements and keeps the bad one;
+  //   partial document), lenient rewrites the good elements and keeps the bad one; an
+  //   undecodable element refuses modify and place in either mode and is overwritten by create;
   //   getAll on the same input yields Ior.Both with the surviving Vector + chain-of-one;
   //   several bad elements (NotAnObject + PathMissing(name)) — the strict rejection carries both
   //   in element order; refusals from the caller's function are collected the same way in either
@@ -118,7 +119,31 @@ class JsonTraversalSpec extends JsonSpecBase:
         Left(List(veto, veto))
     }
 
-    strictOk.and(lenientOk).and(gaOk).and(multiOk).and(refusedOk.reduce(_ and _))
+    // An element whose name does not decode (`"name": 1`) is a read failure, not a missing focus:
+    // modify and place refuse it in either mode, create overwrites it.
+    val corrupt = Json.obj("name" -> Json.fromInt(1))
+    val withCorrupt = JsonSpecFixtures.basketRoot(Seq(Order("x").asJson, corrupt))
+    val decodeFailed = beLike[Option[List[JsonFailure]]] {
+      case Some(List(_: JsonFailure.DecodeFailed)) => ok
+    }
+    val unreadableOk = MissMode.values.toSeq.map { mode =>
+      val t = names.withMissMode(mode)
+      (t.modify(_.toUpperCase)(withCorrupt).toEither.left.toOption.map(_.toChain.toList) must
+        decodeFailed)
+        .and(t.place("w")(withCorrupt).toEither.left.toOption.map(_.toChain.toList) must
+          decodeFailed)
+        .and(
+          t.create("w")(withCorrupt) ===
+            JsonSpecFixtures.basketRoot(Seq(Order("w").asJson, Order("w").asJson))
+        )
+    }
+
+    strictOk
+      .and(lenientOk)
+      .and(gaOk)
+      .and(multiOk)
+      .and(refusedOk.reduce(_ and _))
+      .and(unreadableOk.reduce(_ and _))
   }
 
   // covers: place overwrites every element's focused field with a constant, transfer lifts C => A

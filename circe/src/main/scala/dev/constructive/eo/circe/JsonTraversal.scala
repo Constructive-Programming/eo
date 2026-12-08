@@ -20,10 +20,11 @@ import JsonWalk.{getOrElse, settle}
   * Writes are '''all-or-nothing''': every element's refusal is collected into one
   * [[dev.constructive.eo.data.Rejection]] (in element order) and no partially rewritten document is
   * ever returned. What counts as a refusal follows the [[missMode]] (inherited from the prism it
-  * came from): under `MissMode.Strict` a missing prefix and an element whose focus is missing or
-  * does not decode are refusals; under `MissMode.Lenient` they are skipped (the prefix miss returns
-  * the input, the element keeps its JSON). A refusal from the caller's function is always one.
-  * Reads stay `Ior`-bearing ([[getAll]]) or silent ([[getAllUnsafe]]).
+  * came from): under `MissMode.Strict` a missing prefix and an element whose focus is missing are
+  * refusals; under `MissMode.Lenient` they are skipped (the prefix miss returns the input, the
+  * element keeps its JSON). An element whose focus is there but does not decode refuses `modify` /
+  * `place` in either mode; `create` overwrites it. A refusal from the caller's function is always
+  * one. Reads stay `Ior`-bearing ([[getAll]]) or silent ([[getAllUnsafe]]).
   */
 final class JsonTraversal[A] private[circe] (
     private[circe] val prefix: Array[PathStep],
@@ -166,8 +167,8 @@ final class JsonTraversal[A] private[circe] (
   protected def transformJson(json: Json, f: Json => Json): Written[JsonFailure, Json] =
     mapElements(json)(focus.transform(_, f, missMode))
 
-  protected def placeJson(json: Json, a: A): Written[JsonFailure, Json] =
-    mapElements(json)(focus.place(_, a, missMode))
+  protected def createJson(json: Json, a: A): Written[JsonFailure, Json] =
+    mapElements(json)(focus.create(_, a, missMode))
 
   /** One fused prefix walk: rewrite every element of the focused array all-or-nothing and splice
     * the new array back on the way up. A non-array terminal is a miss.

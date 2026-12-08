@@ -80,8 +80,17 @@ class JsonPrismSuite extends munit.DisciplineSuite:
   }
 
   locally {
+    // Items are mostly orders, sometimes one without a name (a miss) or with a name that does not
+    // decode (a read failure: every write refuses it, in both modes).
+    val item: Gen[Json] = Gen.frequency(
+      8 -> Gen.alphaStr.map(s => Order(s.take(6)).asJson),
+      1 -> Gen.const(Json.obj()),
+      1 -> Gen.const(Json.obj("name" -> Json.fromInt(1))),
+    )
     given Arbitrary[Json] = Arbitrary(
-      Gen.listOf(Gen.alphaStr.map(s => Order(s.take(6)))).map(os => Basket("o", os.toVector).asJson)
+      Gen
+        .listOf(item)
+        .map(is => Basket("o", Vector.empty).asJson.mapObject(_.add("items", Json.fromValues(is))))
     )
     for m <- MissMode.values do
       checkAll(
@@ -96,9 +105,11 @@ class JsonPrismSuite extends munit.DisciplineSuite:
   // ---- Root-level codecPrism[S] -------------------------------------
 
   // covers: codecPrism[S] modify round-trips on the happy path (strict ↔ lenient agree),
-  //   decode failure is a DecodeFailed rejection when strict and the input when lenient,
-  //   decode failure surfaces Ior.Left on get
-  property("codecPrism[S]: modify happy round-trip + decode failure strict reject / lenient pass")(
+  //   a decode failure (a focus that does not read) is a DecodeFailed rejection for modify AND
+  //   place in BOTH modes, create overwrites it in both, decode failure surfaces Ior.Left on get
+  property(
+    "codecPrism[S]: modify happy round-trip + read failure refuses (both modes), create writes"
+  )(
     forAll { (p: Person) =>
       val json = p.asJson
       val f = (q: Person) => q.copy(name = q.name.toUpperCase)
@@ -107,17 +118,48 @@ class JsonPrismSuite extends munit.DisciplineSuite:
         codecPrism[Person](MissMode.Lenient).modify(f)(json) == expected
 
       val notAPerson = Json.fromString("not a person")
-      val strictBad = codecPrism[Person].modify(identity[Person])(notAPerson)
-      val strictOk = strictBad.toEither.left.toOption.map(_.toChain.toList) match
-        case Some(List(_: JsonFailure.DecodeFailed)) => true
-        case _                                       => false
-      val lenientOk =
-        codecPrism[Person](MissMode.Lenient).modify(identity[Person])(notAPerson) == notAPerson
+      def decodeFailed(w: Written[JsonFailure, Json]) =
+        w.toEither.left.toOption.map(_.toChain.toList) match
+          case Some(List(_: JsonFailure.DecodeFailed)) => true
+          case _                                       => false
+      val refusedOk = MissMode.values.forall { m =>
+        val prism = codecPrism[Person](m)
+        decodeFailed(prism.modify(identity[Person])(notAPerson)) &&
+        decodeFailed(prism.place(p)(notAPerson))
+      }
+      val createOk =
+        MissMode.values.forall(m => codecPrism[Person](m).create(p)(notAPerson) == json)
       val getBad = codecPrism[Person].get(notAPerson).isLeft
 
-      happyOk && strictOk && lenientOk && getBad
+      happyOk && refusedOk && createOk && getBad
     }
   )
+
+  // covers: the lenient decode-failure bug (#117) — a focus that is there but does not decode
+  //   (`"pos": "neg"`) is a read failure, not a missing focus: modify and place refuse with
+  //   DecodeFailed in BOTH modes (modify used to pass the document through silently under
+  //   Lenient), create overwrites it and equals raw.replace of the encoding, and a navigation
+  //   miss still follows the mode — for create too
+  test("a focus that does not decode: modify and place refuse in both modes, create overwrites") {
+    val corrupt = Json.obj("ten" -> Json.fromInt(10), "pos" -> Json.fromString("neg"))
+    val fixed: Written[JsonFailure, Json] =
+      Json.obj("ten" -> Json.fromInt(10), "pos" -> Json.fromInt(3))
+    for m <- MissMode.values do
+      val pos = codecPrism[Box](m).field(_.pos)
+      for refused <- List(pos.modify(p => Pos(p.v + 1))(corrupt), pos.place(Pos(3))(corrupt)) do
+        refused.toEither.left.map(_.toChain.toList) match
+          case Left(List(_: JsonFailure.DecodeFailed)) => ()
+          case other => fail(s"$m: expected DecodeFailed, got $other")
+      assertEquals(pos.place(Pos(3))(corrupt), pos.replace(Pos(3))(corrupt))
+      assertEquals(pos.create(Pos(3))(corrupt), fixed)
+      assertEquals(pos.raw.replace(Json.fromInt(3))(corrupt), fixed)
+      assertEquals(pos.getOptionUnsafe(corrupt), None)
+    val missing = Json.obj("ten" -> Json.fromInt(10))
+    val lenient = codecPrism[Box](MissMode.Lenient).field(_.pos)
+    assertEquals(lenient.modify(identity)(missing), missing)
+    assertEquals(lenient.create(Pos(3))(missing), missing)
+    assert(codecPrism[Box].field(_.pos).create(Pos(3))(missing).isRejected)
+  }
 
   // ---- One-level drill (.field) -------------------------------------
 

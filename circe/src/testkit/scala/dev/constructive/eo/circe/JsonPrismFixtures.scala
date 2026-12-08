@@ -55,8 +55,9 @@ object JsonPrismFixtures:
 
   // ---- Fallible-write laws through the optic's own writes -----------
 
-  /** [[FallibleWriteLaws]] for a circe prism, writing through its own fused `modify` / `place` (the
-    * fused `place` never decodes the old focus, which the carrier seam would).
+  /** [[FallibleWriteLaws]] for a circe prism, writing through its own fused `modify` / `place`, so
+    * the laws check the fused walks against the carrier seam's reads. A focus does not read when
+    * the walk reaches it and its decode fails.
     */
   def fallibleLaws[A](p: JsonPrism[A], m: MissMode): FallibleWriteLaws[Json, A, JsonFailure] =
     new FallibleWriteLaws[Json, A, JsonFailure]:
@@ -65,9 +66,12 @@ object JsonPrismFixtures:
       override def write(f: A => Written[JsonFailure, A])(s: Json) = p.modify(f)(s)
       override def place(a: A)(s: Json) = p.place(a)(s)
 
+      override def readFails(s: Json) =
+        p.get(s).left.exists(_.exists(_.isInstanceOf[JsonFailure.DecodeFailed]))
+
   // ---- Codecs that do not round-trip --------------------------------
   //
-  // BiAffine: neither direction is assumed to invert the other, so these are LAWFUL fixtures.
+  // Neither direction is assumed to invert the other, so these are LAWFUL fixtures.
 
   /** Lossy: encodes rounded down to a multiple of 10, decodes exactly. */
   final case class Ten(v: Int)
