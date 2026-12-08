@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `decode(encode(a)) == a` — so they compare written sources only: `modify` is read-then-`place`,
   the last `place` wins, a written source is canonical (re-writing what reads back is a no-op),
   plus refusal, miss-mode and read/write-agreement laws, and for an unreadable focus
-  `unreadableModifyRefuses` / `unreadablePlaceOverwrites` (negative fixtures N11 / N12). A module whose fused writes differ from
+  `unreadableModifyRefuses` / `unreadablePlaceOverwrites` (negative fixtures N11 / N12) and, for traversals, `FallibleTraversalLaws.unreadableElementsRefuse` (N13). A module whose fused writes differ from
   the carrier seam overrides the laws' `write` / `place`.
 
 - **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`

@@ -115,18 +115,6 @@ object BiAffine:
 
     def getOption[X, A](fa: BiAffine[X, A]): Option[A] = fa.foldHit(_ => None, (_, a) => Some(a))
 
-  /** A fallible optic seen as an `Affine` one, for the multi-focus lifts only (not a `Composer`: it
-    * loses the unreadable state). An unreadable focus reads as a miss passing its read failure
-    * through, so it contributes no focus and every write returns that failure. One carrier value
-    * per read and per write, re-wrapped case for case.
-    */
-  private[eo] def unreadableAsMiss[S, T, A, B](o: Optic[S, T, A, B, BiAffine]) =
-    new Optic[S, T, A, B, Affine]:
-      type X = o.X
-      def to(s: S): Affine[X, A] =
-        o.to(s).foldHit(new Affine.Miss[X](_), new Affine.Hit[X, A](_, _))
-      def from(xb: Affine[X, B]): T = o.from(xb.fold(new Miss[X](_), new Hit[X, B](_, _)))
-
   /** Composition functor. Miss tagging as in [[Affine.assoc]], extended to unreadable foci:
     *
     *   - outer miss → miss (the outer `Miss` is the tag);

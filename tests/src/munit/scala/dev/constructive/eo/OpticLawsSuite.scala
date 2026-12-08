@@ -208,6 +208,7 @@ class OpticLawsSuite extends munit.DisciplineSuite:
           new FallibleTraversalTests[List[List[Int]], Int, String]:
             val laws = new FallibleTraversalLaws[List[List[Int]], Int, String]:
               val traversal = eachCheckedHead(m)
+              override def elementRefusals(g: List[List[Int]]) = Some(checkedHeadRefusals(m)(g))
           .fallibleTraversal,
         )
     }

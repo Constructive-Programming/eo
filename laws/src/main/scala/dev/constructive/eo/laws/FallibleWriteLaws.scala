@@ -164,6 +164,24 @@ trait FallibleTraversalLaws[S, A, E]:
         t => refusals.isEmpty && intrinsic.isEmpty && traversal.modify(identity[A])(t) == t,
       )
 
+  /** What the source's elements refuse on their own, in element order — an unreadable element's
+    * read failure, a strict element miss — when the fixture can say (it knows the element optic);
+    * `None` (the default) leaves [[unreadableElementsRefuse]] vacuous.
+    */
+  def elementRefusals(s: S): Option[List[E]] = None
+
+  /** An element that refuses on its own (an unreadable one: there is no focus for `f` to map, and
+    * its address is not written over by a `modify`) refuses the whole write with its own failure,
+    * whatever `f` is: the rejection's failures are exactly the elements' own refusals, and the
+    * write succeeds only when there are none. Precondition: as for [[allOrNothing]].
+    */
+  def unreadableElementsRefuse(s: S, f: A => A): Boolean =
+    elementRefusals(s).forall { expected =>
+      traversal
+        .modify(a => f(a): Written[E, A])(s)
+        .fold(es => es.toChain.toList == expected, _ => expected.isEmpty)
+    }
+
 /** Law equation for lifting a total lens into a fallible chain (`.failing`): composing the lifted
   * lens with a fallible optic writes through the inner optic at the lens's focus, then puts the
   * result back with the lens — or reports the inner optic's rejection.

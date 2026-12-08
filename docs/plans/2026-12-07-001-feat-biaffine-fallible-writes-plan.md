@@ -260,8 +260,12 @@ passed an undecodable focus through `modify` unchanged, so corrupt data looked l
   the outer read failure; outer hit with inner miss gives miss (written back through the outer);
   outer hit with inner unreadable gives unreadable, whose `place` writes through both seams.
 - `BiAffine.assoc` is the one associativity instance; `Affine.assoc` is the same instance re-typed.
-- Multi-focus lifts treat an unreadable element as a miss that passes its failure through, so a
-  traversal `modify` refuses it and a traversal `place` cannot overwrite it.
+- `Composer[BiAffine, MultiFocus[F]]` / `[PSVec]` are direct (no lowering to `Affine`): an element's
+  own read is its context, so an unreadable element keeps its address and read failure. It
+  contributes no focus, so a traversal `modify` (and `replace`, which is `modify` with a constant)
+  refuses it with its read failure, all-or-nothing. A core traversal has no whole-focus `place`
+  that could overwrite it: that would need an address-walking write threaded through
+  `Traversal.composed`. eo-circe's `JsonTraversal.place` does overwrite (it never decodes).
 - Laws: `getOrFailConsistent` covers unreadable sources; new `unreadableModifyRefuses` and
   `unreadablePlaceOverwrites`; negative fixtures N11 (lenient pass-through of an unreadable focus,
   the circe bug) and N12 (place refuses an unreadable focus).

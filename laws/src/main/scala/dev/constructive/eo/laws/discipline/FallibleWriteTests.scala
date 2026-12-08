@@ -42,6 +42,8 @@ abstract class FallibleTraversalTests[S, A, E] extends org.typelevel.discipline.
     new SimpleRuleSet(
       "FallibleTraversal",
       "all or nothing" -> forAll(laws.allOrNothing),
+      "unreadable elements refuse" ->
+        forAll((s: S, f: A => A) => laws.unreadableElementsRefuse(s, f)),
     )
 
 /** Discipline `RuleSet` for [[WriteComposeLaws]]. */

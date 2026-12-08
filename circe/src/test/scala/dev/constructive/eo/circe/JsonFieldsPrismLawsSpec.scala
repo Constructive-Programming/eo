@@ -1,9 +1,10 @@
 package dev.constructive.eo.circe
 
 import cats.data.Ior
-import dev.constructive.eo.data.{Affine, BiAffine, MissMode, Written}
+import dev.constructive.eo.data.{BiAffine, MissMode, Written}
+import dev.constructive.eo.forgetful.ForgetfulFunctor
 import dev.constructive.eo.laws.discipline.{FallibleWriteTests, SeamTests, TargetingTests}
-import dev.constructive.eo.laws.{FallibleWriteLaws, SeamLaws, TargetingLaws}
+import dev.constructive.eo.laws.{CarrierSeamLaws, FallibleWriteLaws, TargetingLaws}
 import dev.constructive.eo.optics.Optic
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.syntax.*
@@ -76,7 +77,9 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
   /** The shared seam laws on a lenient prism drilled into a Person document. */
   private def drilledSeam[A](prism: JsonPrism[A])(using Arbitrary[A], Cogen[A]) =
     new SeamTests[Json, A]:
-      val laws: SeamLaws[Json, A] = new SeamLaws[Json, A]:
+      val laws: CarrierSeamLaws[Json, A] = new CarrierSeamLaws[Json, A]:
+        type F[X, B] = BiAffine[X, B]
+        given carrier: ForgetfulFunctor[F] = BiAffine.map
         val optic = settled(prism)
         val eqv = (a: Json, b: Json) => a == b
     .seam(using arbPersonJson, summon[Arbitrary[A]], summon[Cogen[A]])
@@ -105,8 +108,8 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
   // prism, so a resolution mistake is a disagreement about WHICH key the focus is and fails.
   checkAll(
     "JsonPrism targeting — codecPrism[Person].field(_.name) targets circe's own name",
-    new TargetingTests[Json, String, Affine]:
-      val laws: TargetingLaws[Json, String, Affine] = new TargetingLaws[Json, String, Affine]:
+    new TargetingTests[Json, String, BiAffine]:
+      val laws: TargetingLaws[Json, String, BiAffine] = new TargetingLaws[Json, String, BiAffine]:
         val optic = settled(codecPrism[Person](MissMode.Lenient).field(_.name))
         def read(json: Json) = optic.getOption(json)
         val refGet = (json: Json) => json.as[Person].toOption.map(_.name)
@@ -159,17 +162,16 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
 
 object JsonFieldsPrismLawsSpec:
 
-  /** A circe prism read back as a total `Optic[Json, Json, A, A, Affine]` for the `T = S` law
-    * suites (seam, targeting): a write that lands is its document, and a rejection becomes
-    * `Json.Null`, which no generated source equals — so any refusal fails those laws. An unreadable
-    * focus reads as a miss passing its failure through (the generators here produce none).
+  /** A circe prism read back as a total `Optic[Json, Json, A, A, BiAffine]` for the `T = S` law
+    * suites (seam, targeting): same carrier and reads, and a write that lands is its document while
+    * a rejection becomes `Json.Null`, which no generated source equals — so any refusal (an
+    * unreadable focus included) fails those laws.
     */
-  def settled[A](p: JsonPrism[A]): Optic[Json, Json, A, A, Affine] =
-    val v = BiAffine.unreadableAsMiss(p)
-    new Optic[Json, Json, A, A, Affine]:
-      type X = v.X
-      def to(s: Json): Affine[X, A] = v.to(s)
-      def from(x: Affine[X, A]): Json = v.from(x).getOrElse(Json.Null)
+  def settled[A](p: JsonPrism[A]): Optic[Json, Json, A, A, BiAffine] =
+    new Optic[Json, Json, A, A, BiAffine]:
+      type X = p.X
+      def to(s: Json): BiAffine[X, A] = p.to(s)
+      def from(x: BiAffine[X, A]): Json = p.from(x).getOrElse(Json.Null)
 
   // `Address` / `Person` come from `JsonSpecFixtures`; `Pair` and the
   // NamedTuple aliases stay here.

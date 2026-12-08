@@ -3,6 +3,9 @@ package bench
 
 import fixture.*
 
+import data.{Affine, Written}
+import optics.{BiOptional, Optic, Optional}
+
 /** `Optional.modify` / `Optional.replace` on a `Nested0.flag: Option[String]` focus, at varying
   * composition depth, paired against Monocle's `Optional`.
   *
@@ -72,6 +75,35 @@ class OptionalBench extends JmhDefaults:
   @Benchmark def eoModify_firstQty: Order = DomainOptics.eoFirstQty.modify(_ + 1)(order)
   @Benchmark def mModify_firstQty: Order = DomainOptics.mFirstQty.modify(_ + 1)(order)
   @Benchmark def handModify_firstQty: Order = DomainOptics.handFirstQty(_ + 1)(order)
+
+  // ---- Affine ∘ BiAffine through Morph: Composer[Affine, BiAffine] (affine2bi) --------------
+  // An ordinary `Optional` (Affine carrier, `Written` result types) composed with a fallible
+  // `BiOptional` by the generic cross-carrier `andThen`: the outer is raised into `BiAffine` once
+  // at composition time, and every read / write goes through the raised optic.
+
+  private val eoFlagWritten: Optic[Nested0, Written[String, Nested0], String, Written[
+    String,
+    String,
+  ], Affine] =
+    Optional[Nested0, Written[String, Nested0], String, Written[String, String]](
+      getOrModify = n0 => n0.flag.toRight(n0),
+      reverseGet = (pair: (Nested0, Written[String, String])) =>
+        Written.rebuildWith(pair._2)(v => pair._1.copy(flag = Some(v))),
+    )
+
+  private val eoNonEmpty: BiOptional[String, String, String] =
+    BiOptional[String, String, String](
+      s => BiOptional.hit(s, s),
+      (_, a) => if a.isEmpty then Written.reject("empty") else a,
+    )
+
+  private val eoRaised = eoFlagWritten.andThen(eoNonEmpty)
+
+  @Benchmark def eoModify_raised: Written[String, Nested0] =
+    eoRaised.modify(_.toUpperCase)(leaf)
+
+  @Benchmark def eoModify_raised_empty: Written[String, Nested0] =
+    eoRaised.modify(_.toUpperCase)(leafEmpty)
 
   // ---- Depth 0 (leaf) -----------------------------------------------
 

@@ -59,6 +59,16 @@ object FallibleFixtures:
   ]] =
     Traversal.each[List, List[Int]].failing[String].andThen(checkedHead(mode))
 
+  /** What [[eachCheckedHead]]'s elements refuse on their own, in element order: a negative head's
+    * read failure, and an empty row's miss when strict. For `elementRefusals`.
+    */
+  def checkedHeadRefusals(mode: MissMode)(grid: List[List[Int]]): List[String] =
+    grid.flatMap {
+      case Nil             => if mode == MissMode.Strict then List("empty") else Nil
+      case h :: _ if h < 0 => List(s"corrupt: $h")
+      case _               => Nil
+    }
+
   /** A total head-of-pair Optional lifted with `.failing`: never refuses, lenient on a miss. */
   val liftedHead: BiOptional[List[Int], Int, String] =
     Optional[List[Int], List[Int], Int, Int](
@@ -194,3 +204,22 @@ object FallibleFixtures:
       MissMode.Strict,
       (l, h) => if l.head < 0 then Written.reject(s"corrupt: ${l.head}") else refuseNegative(l, h),
     )
+
+  /** N13: an all-or-nothing traversal over every row's head that skips an unreadable (negative)
+    * head: the row is kept as it is instead of refusing the write with its read failure.
+    */
+  val n13SkipsUnreadableElements
+      : Optic[List[List[Int]], Written[String, List[List[Int]]], Int, Written[
+        String,
+        Int,
+      ], MultiFocus[PSVec]] =
+    new Traversal[List[List[Int]], Written[String, List[List[Int]]], Int, Written[String, Int]]:
+      type X = List[List[Int]]
+      def to(g: List[List[Int]]): MultiFocus[PSVec][X, Int] =
+        MultiFocus(g, PSVec.from(g.collect { case h :: _ if h >= 0 => h }))
+      def from(xb: MultiFocus[PSVec][X, Written[String, Int]]): Written[String, List[List[Int]]] =
+        val foci = xb.foci.toList.iterator
+        xb.context.map {
+          case h :: t if h >= 0 => foci.next().getOrElse(h) :: t
+          case row              => row
+        }

@@ -3,6 +3,7 @@ package laws
 
 import _root_.dev.constructive.eo.data.Affine
 
+import forgetful.ForgetfulFunctor
 import optics.Optic
 import optics.Optic.*
 
@@ -22,12 +23,18 @@ import optics.Optic.*
   * `IndexedRecord` uses schema-instance-sensitive `equals`, so pass a structural comparison; circe
   * `Json` and most value types can pass `_ == _`.
   */
-trait SeamLaws[S, A]:
+trait CarrierSeamLaws[S, A]:
+
+  /** The optic's carrier. */
+  type F[_, _]
+
+  /** The carrier's functor: the seam the generic `.modify` / `.replace` write through. */
+  given carrier: ForgetfulFunctor[F]
 
   /** The optic under test, as its BARE `Optic` supertype — so `.modify` / `.replace` resolve to the
     * generic seam extension, not a shadowing member.
     */
-  def optic: Optic[S, S, A, A, Affine]
+  def optic: Optic[S, S, A, A, F]
 
   /** Structural equality on `S`. */
   def eqv: (S, S) => Boolean
@@ -44,3 +51,8 @@ trait SeamLaws[S, A]:
   /** put-put through the seam: the last replace wins, with the surrounding context preserved. */
   def seamReplaceOverwrite(s: S, a1: A, a2: A): Boolean =
     eqv(optic.replace(a2)(optic.replace(a1)(s)), optic.replace(a2)(s))
+
+/** [[CarrierSeamLaws]] on the `Affine` carrier (`Optional`-family optics). */
+trait SeamLaws[S, A] extends CarrierSeamLaws[S, A]:
+  type F[X, B] = Affine[X, B]
+  given carrier: ForgetfulFunctor[F] = Affine.map
