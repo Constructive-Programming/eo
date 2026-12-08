@@ -1,6 +1,6 @@
 package dev.constructive.eo.circe
 
-import dev.constructive.eo.data.{BiAffine, MissMode, Written}
+import dev.constructive.eo.data.{MissMode, Written}
 import dev.constructive.eo.laws.FallibleWriteLaws
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.syntax.*
@@ -60,7 +60,7 @@ object JsonPrismFixtures:
     */
   def fallibleLaws[A](p: JsonPrism[A], m: MissMode): FallibleWriteLaws[Json, A, JsonFailure] =
     new FallibleWriteLaws[Json, A, JsonFailure]:
-      val optic = p.morph[BiAffine]
+      val optic = p
       val mode = m
       override def write(f: A => Written[JsonFailure, A])(s: Json) = p.modify(f)(s)
       override def place(a: A)(s: Json) = p.place(a)(s)
@@ -95,10 +95,13 @@ object JsonPrismFixtures:
   object Box:
     given Codec.AsObject[Box] = KindlingsCodecAsObject.derived
 
-  /** Box documents: written ones (so `"neg"` appears), plus a missing field and a wrong shape. */
+  /** Box documents: written ones (so `"neg"` appears: an unreadable `pos`), one whose fields are
+    * both unreadable, plus a missing field and a wrong shape.
+    */
   val boxJson: Gen[Json] =
     Gen.oneOf(
       Gen.zip(Arbitrary.arbitrary[Ten], Arbitrary.arbitrary[Pos]).map((t, p) => Box(t, p).asJson),
+      Gen.const(Json.obj("ten" -> Json.fromString("x"), "pos" -> Json.fromString("neg"))),
       Gen.choose(-100, 100).map(i => Json.obj("ten" -> Json.fromInt(i))),
       Gen.const(Json.fromString("not a box")),
     )

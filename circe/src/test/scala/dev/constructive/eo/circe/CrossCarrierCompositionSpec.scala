@@ -1,6 +1,6 @@
 package dev.constructive.eo.circe
 
-import dev.constructive.eo.data.{Affine, BiAffine, Written}
+import dev.constructive.eo.data.{BiAffine, Written}
 import dev.constructive.eo.generics.lens
 import dev.constructive.eo.optics.{AffineFold, Lens, Optic, PickFold}
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
@@ -187,7 +187,7 @@ class CrossCarrierCompositionSpec extends Specification:
         def to(xs: List[Int]): MultiFocus[List][X, List[Int]] = MultiFocus((), List(xs))
         def from(pair: MultiFocus[List][X, W[List[Int]]]): W[List[Int]] = pair.foci.head
 
-    // The cross-carrier .andThen resolves through the Affine → MultiFocus[List] composer.
+    // The cross-carrier .andThen resolves through the BiAffine → MultiFocus[List] composer.
     val chain: Optic[Json, W[Json], List[Int], W[List[Int]], MultiFocus[List]] =
       tagsPrism.andThen(tagsMF)
 
@@ -201,7 +201,7 @@ class CrossCarrierCompositionSpec extends Specification:
 object CrossCarrierCompositionSpec:
 
   /** A circe single-focus optic as its bare `Optic` supertype. */
-  type JOptic[A] = Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], Affine]
+  type JOptic[A] = Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], BiAffine]
 
   case class MItem(name: String, price: Double, qty: Int)
 

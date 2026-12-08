@@ -551,12 +551,13 @@ final private class JsonAvroFace(
 
   def to(json: Json): Affine[X, AvroBytes] =
     rawPrism.to(json) match
-      case _: Affine.Miss[rawPrism.X]      => new Affine.Miss[X](json)
       case h: Affine.Hit[rawPrism.X, Json] =>
         AvroJson.jsonToValue(h.b, schema, AbsentField.Refuse) match
           case Some(value) =>
             new Affine.Hit[X, AvroBytes]((h.b, h.snd), AvroBinaryCursor.writeDatum(value, schema))
           case None => new Affine.Miss[X](json)
+      // A miss, or (never, with `raw`'s identity decoder) an unreadable focus.
+      case _ => new Affine.Miss[X](json)
 
   def from(aff: Affine[X, AvroBytes]): Json =
     aff match

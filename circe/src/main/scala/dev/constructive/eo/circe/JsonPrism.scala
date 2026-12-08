@@ -1,23 +1,29 @@
 package dev.constructive.eo.circe
 
 import cats.data.{Chain, Ior}
-import dev.constructive.eo.data.{Affine, MissMode, Written}
+import dev.constructive.eo.data.{BiAffine, MissMode, Written}
 import io.circe.{Decoder, Encoder, Json}
 
 /** Specialised optic from [[io.circe.Json]] to native `A`, whose writes can be refused.
   *
   * {{{
-  *   JsonPrism[A] <: Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], Affine]
+  *   JsonPrism[A] <: Optic[Json, Written[JsonFailure, Json], A, Written[JsonFailure, A], BiAffine]
   *   type X = (Written[JsonFailure, Json], A => Json)  // Fst = miss pass-through; Snd = writer
   * }}}
   *
   * A write returns `Written[JsonFailure, Json]`: the rewritten document itself on success (no
   * wrapper), or a [[dev.constructive.eo.data.Rejection]] listing why it was refused — the focus was
-  * missing or did not decode (under `MissMode.Strict`), the caller's function refused, or a
-  * `String` input did not parse. Under `MissMode.Lenient` a missing focus passes the input through
-  * instead. The mode is fixed at construction (`codecPrism[S]` is `Strict`;
-  * `codecPrism[S](MissMode.Lenient)` or [[withMissMode]] picks the other) and every derived optic
-  * (`.field`, `.at`, `.each`, `.fields`, [[raw]]) keeps it.
+  * missing (under `MissMode.Strict`), the focus did not decode (in either mode), the caller's
+  * function refused, or a `String` input did not parse. Under `MissMode.Lenient` a missing focus
+  * passes the input through instead.
+  *
+  * '''Three read states''' ([[dev.constructive.eo.data.BiAffine]]): a navigation miss (the path is
+  * not there) follows the mode; a focus that is there but does not decode is UNREADABLE — `modify`
+  * refuses it with `DecodeFailed` in both modes (corrupt data never passes through silently), and
+  * `place` / `replace` overwrite it (they never decode the old focus). The mode is fixed at
+  * construction (`codecPrism[S]` is `Strict`; `codecPrism[S](MissMode.Lenient)` or [[withMissMode]]
+  * picks the other) and every derived optic (`.field`, `.at`, `.each`, `.fields`, [[raw]]) keeps
+  * it.
   *
   * '''Two usage modes''' — pick deliberately:
   *
@@ -38,10 +44,10 @@ import io.circe.{Decoder, Encoder, Json}
   *
   * '''An Optional, not a Prism.''' A drilled focus lives INSIDE a document, so rebuilding needs the
   * siblings — which a `Prism`'s `from(reverseGet)` cannot see (it gets the focus alone). Carrying
-  * the source on the `Affine` seam fixes that at the carrier level: `to` captures a writer over the
-  * walk it already did, and `from(Hit)` applies it — so `.modify` / `.replace` preserve siblings
-  * whether called directly, upcast to `Optic[…, Affine]`, or composed via `andThen`. Only the root
-  * full-cover prism is also a lawful Prism, and [[reverseGet]] stays for it. Mirrors
+  * the source on the `BiAffine` seam fixes that at the carrier level: `to` captures a writer over
+  * the walk it already did, and `from(Hit)` applies it — so `.modify` / `.replace` preserve
+  * siblings whether called directly, upcast to `Optic[…, BiAffine]`, or composed via `andThen`.
+  * Only the root full-cover prism is also a lawful Prism, and [[reverseGet]] stays for it. Mirrors
   * `dev.constructive.eo.avro.AvroRecordPrism`.
   *
   * Reads stay `Ior`-bearing: [[get]] accumulates `Chain[JsonFailure]`; [[getOptionUnsafe]] is the
@@ -59,10 +65,11 @@ import io.circe.{Decoder, Encoder, Json}
 final class JsonPrism[A] private[circe] (
     private[circe] val focus: JsonFocus[A],
     final val missMode: MissMode,
-) extends JsonOpticOps[A, Affine]:
+) extends JsonOpticOps[A, BiAffine]:
 
   /** Existential seam: `Fst[X]` = the miss's pass-through (the source when lenient, a rejection
-    * when strict); `Snd[X]` = the single-walk sibling-preserving writer captured by [[to]].
+    * when strict) or an unreadable focus's `DecodeFailed` rejection; `Snd[X]` = the single-walk
+    * sibling-preserving writer captured by [[to]].
     */
   type X = (Written[JsonFailure, Json], A => Json)
 
@@ -85,16 +92,16 @@ final class JsonPrism[A] private[circe] (
   // ---- Abstract Optic members ---------------------------------------
 
   /** Navigate + decode in ONE walk. Hit carries the decoded focus and a writer that splices a new
-    * focus back into the SOURCE json (siblings preserved); Miss carries the source (lenient) or the
-    * reason as a rejection (strict).
+    * focus back into the SOURCE json (siblings preserved); Unreadable carries the same writer and
+    * the decode failure; Miss carries the source (lenient) or the reason as a rejection (strict).
     */
-  def to(json: Json): Affine[X, A] = focus.to(json, missMode)
+  def to(json: Json): BiAffine[X, A] = focus.to(json, missMode)
 
   /** Rebuild: Hit applies the captured writer to the new focus, unless that focus is already a
-    * rejection, which is returned as is; Miss returns its pass-through.
+    * rejection, which is returned as is; Miss and Unreadable return their pass-through.
     */
-  def from(aff: Affine[X, Written[JsonFailure, A]]): Written[JsonFailure, Json] =
-    aff.fold(identity, (write, b) => Written.rebuildWith(b)(write))
+  def from(aff: BiAffine[X, Written[JsonFailure, A]]): Written[JsonFailure, Json] =
+    aff.foldHit(identity, (write, b) => Written.rebuildWith(b)(write))
 
   /** This prism with another [[dev.constructive.eo.data.MissMode]]; same path and codecs. */
   def withMissMode(mode: MissMode): JsonPrism[A] = new JsonPrism[A](focus, mode)
