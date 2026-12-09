@@ -44,6 +44,15 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `readFailureRefuses` requires every write on them to refuse in either mode, so `replace` is a
   partial put; writing over a focus that does not read is build-then-write,
   `path.replace(codec.reverseGet(a))`. `ConditionalTraversalLaws` gains `unreadableElementsRefuse`.
+- **eo-jsoniter: why a write was refused (#117).** `JsoniterFailure` (`PathMissing`, `WrongShape`,
+  `Malformed`, `DecodeFailed`, `EncodeRefused`; each with the path up to the step where it
+  happened, `message` renders it as JSONPath). Every root constructor takes a `ConditionalMode`
+  (`JsoniterPrism.path[A]("$.a", mode)`, `fromPath(raw, mode)`, `JsoniterPrism[A](mode)`,
+  `JsoniterPrism.inPlace[A](mode)`, the same on `JsoniterTraversal`; `Strict` by default), every
+  derived optic keeps it, and `.withConditionalMode(mode)` re-targets one. `create(a)` on prisms and
+  traversals (and their in-place faces) writes at the path without decoding the old focus.
+  `JsonPathScanner.find` / `findAll` take `detail`: a detailed miss is `Span(-code, step)` (`Absent`
+  / `WrongShape` / `Malformed`); without it a miss is the `Miss` sentinel, as before.
 
 - **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
   with a `Basis[F, S]`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,
@@ -122,6 +131,23 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `.toEither` instead of `Ior.Both` / `Ior.Left`; compose a total optic in front with
   `lens.conditional[JsonFailure].andThen(jsonPrism)`; consume with `CanWrite[T, JsonFailure, A]`
   instead of `CanModify[T, A]`. On `OrderCirceBench.eoStreet` a hit allocates as before.
+- **BREAKING — eo-jsoniter: fallible writes (#117).** `JsoniterPrism[A]` is now
+  `Optic[Array[Byte], Conditional[JsoniterFailure, Array[Byte]], A, Conditional[JsoniterFailure, A], Affine]`,
+  `JsoniterTraversal[A]` the same on `MultiFocus[PSVec]`, and their in-place faces the same over
+  `JsonSlice`. `modify` / `replace` return the new bytes or a `Rejection`, and `reverseGet` returns
+  `Conditional` (`EncodeRefused` when the codec throws). A miss used to pass the bytes through; it
+  is now refused under the default `ConditionalMode.Strict` (`PathMissing` / `WrongShape` /
+  `Malformed`), and passes them through under `Lenient`. A focus that is there but does not decode
+  used to be a silent miss; it now refuses the write with `DecodeFailed` in either mode (`create`
+  overwrites it). Traversal writes are all-or-nothing: an element that does not decode used to
+  keep its bytes, and an encode that threw kept that element's old bytes while its siblings were
+  written; now any refusal makes the whole write one `Rejection` with every refusal, in document
+  order. Reads are unchanged. Migration: read a write's result with
+  `.fold(failures => …, bytes => …)`, `.toEither` or `.getOrElse(input)`; build the optic with
+  `ConditionalMode.Lenient` to keep the old pass-through on a miss; write template placeholders
+  with `create` instead of `replace`; consume with `CanWrite[T, JsoniterFailure, A]` instead of
+  `CanModify[T, A]`. On `JsoniterBench` a hit allocates as before (`jReplaceId` 936 B/op,
+  `jModifyId` 968 B/op) and a lenient miss nothing.
 - **eo-laws: `ConditionalWriteLaws.optic`** is any `Optic[S, Conditional[E, S], A, Conditional[E, A], Affine]`
   (was `ConditionalOptional`), so module optics such as `JsonPrism` run the laws directly.
 - **BREAKING — core: `Unfold` has no read side.** `Unfold[T, B, F]` is now

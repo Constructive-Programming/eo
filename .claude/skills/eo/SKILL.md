@@ -121,6 +121,10 @@ val idP = JsoniterPrism.path[Long]("$.payload.user.id")
 
 idP.foldMap(identity[Long])(bytes)   // ~50 ns/op (16× eo-circe)
 idP.replace(99L)(bytes)              // ~100 ns/op (14× eo-circe)
+// Writes return Conditional[JsoniterFailure, Array[Byte]]: the new bytes, or a Rejection.
+// A miss is refused (Strict, default) or passes the bytes through
+// (JsoniterPrism.path[Long]("$.a", ConditionalMode.Lenient)); an undecodable focus refuses
+// in both modes; `create(a)` overwrites without decoding; traversal writes are all-or-nothing.
 ```
 
 Wildcards `[*]` route through `JsoniterTraversal.path[A]` /

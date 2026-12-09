@@ -80,7 +80,8 @@ path comes from:
 Every path on this page is a literal, so the examples use `path`:
 
 ```scala mdoc:silent
-import dev.constructive.eo.jsoniter.{JsoniterCodec, JsoniterPrism, JsoniterTraversal}
+import dev.constructive.eo.data.{Conditional, ConditionalMode}
+import dev.constructive.eo.jsoniter.{JsoniterCodec, JsoniterFailure, JsoniterPrism, JsoniterTraversal}
 import dev.constructive.eo.optics.Optic.*
 
 given JsoniterCodec[Long]   = JsoniterCodec.derived
@@ -115,32 +116,37 @@ the underlying `Affine` carrier — no separate code path.
 
 ### Writing — `.replace` / `.modify`
 
-The Hit branch encodes the new focus via `JsonValueCodec[A]` and
-splices into the source bytes at the recorded `[start, end)` span.
-Three `arraycopy`s into a fresh `Array[Byte]`. Length-changing
-encodings (number widening, string growth/shrinkage) are handled
-transparently:
+A write returns `Conditional[JsoniterFailure, Array[Byte]]`: the new
+bytes, or a `Rejection` saying why the write was refused (see
+[When a write is refused](#when-a-write-is-refused)). The Hit branch
+encodes the new focus via `JsonValueCodec[A]` and splices it into the
+source bytes at the recorded `[start, end)` span: three `arraycopy`s
+into a fresh `Array[Byte]`. Length-changing encodings (number widening,
+string growth/shrinkage) are handled transparently:
 
 ```scala mdoc
 import dev.constructive.eo.data.Affine.given
 
-new String(idP.replace(99L)(sample), "UTF-8")
-new String(idP.replace(1234567L)(sample), "UTF-8")  // longer
-new String(emailP.replace("bob@x.org")(sample), "UTF-8")  // shorter
+idP.replace(99L)(sample).map(new String(_, "UTF-8"))
+idP.replace(1234567L)(sample).map(new String(_, "UTF-8"))      // longer
+emailP.replace("bob@x.org")(sample).map(new String(_, "UTF-8")) // shorter
 ```
 
 `.modify` runs `f` on the decoded focus, then encodes the result and
 splices:
 
 ```scala mdoc
-new String(idP.modify(_ * 10)(sample), "UTF-8")
+idP.modify(_ * 10)(sample).map(new String(_, "UTF-8"))
 ```
 
-Miss path is a no-op — the original bytes pass through unchanged:
+A path that does not resolve is refused, with the path, by default.
+Built `ConditionalMode.Lenient`, the prism passes the original bytes
+through instead:
 
 ```scala mdoc
-val sameBytes = absentP.replace(99L)(sample)
-sameBytes.toSeq == sample.toSeq
+absentP.replace(99L)(sample)
+
+absentP.withConditionalMode(ConditionalMode.Lenient).replace(99L)(sample) == sample  // the input array itself
 ```
 
 ## Typed cursors
@@ -172,7 +178,7 @@ val streetP = JsoniterPrism[Person].address.street          // Dynamic sugar
 val ageP    = JsoniterPrism[Person].field(_.age)            // explicit form
 
 streetP.foldMap(identity[String])(aliceBytes)
-new String(ageP.modify(_ + 1)(aliceBytes), "UTF-8")
+ageP.modify(_ + 1)(aliceBytes).map(new String(_, "UTF-8"))
 JsoniterPrism[Person].headOption(aliceBytes)                // whole-document decode
 ```
 
@@ -246,8 +252,8 @@ val planP = JsoniterPrism.path[String]("$.plan")
 ```
 
 ```scala mdoc
-planP.headOption(userBytes)                          // read one field
-new String(planP.replace("pro")(userBytes), "UTF-8") // write it back, siblings untouched
+planP.headOption(userBytes)                                 // read one field
+planP.replace("pro")(userBytes).map(new String(_, "UTF-8")) // write it back, siblings untouched
 ```
 
 The consuming code then follows the standard doctrine —
@@ -260,7 +266,8 @@ that never name the optic or the wire format:
 import dev.constructive.eo.*
 
 // These know NOTHING about JSON, jsoniter, or Array[Byte] — only
-// that a String plan can be read out of / rewritten inside a T.
+// that a String plan can be read out of a T, and rewritten inside
+// one by a write that may be refused for a reason E.
 // That generic T is what buys you:
 //   - testing:    unit-test the logic with a plain case class + lens,
 //                 no JSON fixtures or byte buffers involved;
@@ -272,8 +279,8 @@ import dev.constructive.eo.*
 def currentPlan[T](t: T)(using CanGetOption[T, String]): Option[String] =
   t.getOption[String]
 
-def upgradePlan[T](t: T)(using CanModify[T, String]): T =
-  t.replace[String]("pro")
+def upgradePlan[T, E](t: T)(using CanWrite[T, E, String]): Conditional[E, T] =
+  t.write[String, E](_ => "pro")
 
 // The prism given IS the capability evidence for T = Array[Byte]
 // (one optic given per (S, A) pair — the coherence rule applies):
@@ -282,33 +289,36 @@ given JsoniterPrism[String] = planP
 
 ```scala mdoc
 currentPlan(userBytes)
-new String(upgradePlan(userBytes), "UTF-8")
+upgradePlan(userBytes).map(new String(_, "UTF-8"))
 ```
 
 And the same consumers serve the mode-1 materialised model unchanged —
-an [eo-generics lens](generics.md) on the case class is equally
-valid evidence, which is also the natural way to unit-test them:
+an [eo-generics lens](generics.md) on the case class, lifted with
+`.conditional[E]` (a write that never refuses, typed like one that may),
+is equally valid evidence, which is also the natural way to unit-test
+them:
 
 ```scala mdoc:silent
 import dev.constructive.eo.generics.lens
 
 case class User(id: Long, email: String, plan: String)
 
-given CanModify[User, String] = lens[User](_.plan)
+given CanWrite[User, JsoniterFailure, String] = lens[User](_.plan).conditional[JsoniterFailure]
 ```
 
 ```scala mdoc
 upgradePlan(User(7, "a@x.org", "free"))
-User(7, "a@x.org", "free").replace[String]("pro")
 ```
 
 The corners that trip a mechanical migration:
 
 - **Optional fields**: `JsonCodecMaker` omits `None` on the wire, so an
-  absent field is a Miss — `.headOption` returns `None`, writes
-  pass through. There is no way to *add* a missing field through a
-  prism (splice needs a span); keep a template with the field present,
-  or fall through to eo-circe for structural edits.
+  absent field is a Miss — `.headOption` returns `None`, and a write
+  is refused (`PathMissing`) or, built `ConditionalMode.Lenient`, passes
+  the bytes through. There is no way to *add* a missing field through a
+  prism (splice needs a span, and so does `create`); keep a template
+  with the field present, or fall through to eo-circe for structural
+  edits.
 - **Discriminated unions** (`"type"`-tagged enums): read the
   discriminator with a `String` prism at the tag path, then apply the
   per-variant prisms. A whole-variant focus works too — derive the
@@ -341,28 +351,33 @@ itemsT.foldMap(identity[Long])(cart)            // sum, via Monoid[Long]
 itemsT.foldMap(_ => 1)(cart)                    // count, via Monoid[Int]
 ```
 
-Spans whose decode throws are silently dropped — `foldMap` reads the
-focuses that exist and ignores the rest. `JsoniterPrism` rejects
-wildcard paths at construction with an explicit redirect to this
-factory.
+Reads skip what they can't read: `foldMap` folds the elements that
+decode and ignores the rest. `JsoniterPrism` rejects wildcard paths at
+construction with an explicit redirect to this factory.
 
 `.modify` writes back over `[*]` too: every focus is re-encoded and
 all spans are spliced in a single pass (segments between spans are
 copied verbatim, so later spans can't be invalidated by earlier
-splices). Elements whose decode refused are dropped from the focus
-set together with their span and stay byte-untouched:
+splices):
 
 ```scala mdoc
-new String(itemsT.modify(_ * 10)(cart), "UTF-8")
+itemsT.modify(_ * 10)(cart).map(new String(_, "UTF-8"))
 ```
 
-The two failure directions are deliberately asymmetric, because
-`Optic.from` is total by type — a write has nowhere to report a
-failure. A decode failure DROPS the element from the focus set; an
-ENCODE failure keeps that element's ORIGINAL bytes while its siblings
-are written, so a partially applied write still reports success. Read
-first (`foldMap` / `getAll`) when you need to know which elements were
-really there.
+A traversal write is **all or nothing**. It rewrites every element, or
+it writes nothing and returns one `Rejection` carrying every refusal,
+in document order: elements that do not decode (in either mode),
+elements whose path misses (under `Strict`), values the codec refuses
+to encode, and the foci your function refuses. A partially applied
+write is never returned as a success:
+
+```scala mdoc:silent
+val mixed = """{"cart":{"items":[1,"two",3]}}""".getBytes("UTF-8")
+```
+
+```scala mdoc
+itemsT.modify(_ * 10)(mixed).fold(_.iterator.map(f => s"${f.productPrefix} at ${f.path}").toList, _ => Nil)
+```
 
 ## Reading in place from a larger buffer
 
@@ -398,13 +413,12 @@ emailP.inPlace.foldMap(identity[String])(second)
 - **Writes never mutate the source.** A write that splices returns a
   slice over a **fresh** array holding only the slice's bytes, with the
   new focus spliced in (offset 0). A write that changes nothing (a
-  miss) hands back the input slice itself:
+  lenient miss) hands back the input slice itself:
 
 ```scala mdoc
-val written = idP.inPlace.replace(99L)(second)
-(written.offset, written.length == written.array.length)
+idP.inPlace.replace(99L)(second).map(w => (w.offset, w.length == w.array.length))
 
-absentP.inPlace.replace(99L)(second) eq second
+absentP.withConditionalMode(ConditionalMode.Lenient).inPlace.replace(99L)(second) == second
 
 new String(buffer, "UTF-8") == new String(other ++ sample, "UTF-8")  // untouched
 ```
@@ -444,11 +458,11 @@ optics, through ordinary `andThen`:
 val addressJson = JsoniterPrism.inPlace[Person].field(_.address).raw
 val zipOfAddress = JsoniterPrism.inPlace[Address].field(_.zip).field(_.code)
 
-val zipCode = addressJson.andThen(zipOfAddress)   // one Optic[JsonSlice, JsonSlice, Int, Int, Affine]
+val zipCode = addressJson.andThen(zipOfAddress)   // one fallible Optic[JsonSlice, …, Int, …, Affine]
 
 zipCode.foldMap(identity[Int])(alices)
 addressJson.headOption(alices).map(_.array eq people)  // the focus shares the source array
-new String(zipCode.replace(54321)(alices).toArray, "UTF-8")
+zipCode.replace(54321)(alices).map(w => new String(w.toArray, "UTF-8"))
 ```
 
 A raw focus is under the same rules as any slice (don't mutate the
@@ -458,8 +472,9 @@ validation, as the whole-array `.raw` writes — into a fresh array, so
 neither the source array nor the new focus's own array changes. A
 composed write re-encodes only the leaf: the inner prism splices it
 into a fresh copy of the focused span, and the outer one splices that
-into a fresh copy of the document. The Optional laws hold for it, and
-for the composed chain (pinned by `JsonSliceSpec`).
+into a fresh copy of the document. The fallible-write laws
+(`ConditionalWriteLaws`) hold for it, and for the composed chain
+(pinned by `JsonSliceSpec`).
 
 ### Making slices
 
@@ -500,10 +515,11 @@ Some ground rules:
   a bug at the call site; no optic ever runs on one.
 - **Why a view type, not `(array, offset, length)` arguments**: an optic
   has one source type. An in-place prism is an ordinary
-  `Optic[JsonSlice, JsonSlice, A, A, Affine]` (a `MultiFocus[PSVec]`
-  traversal for `JsoniterTraversal`), so `CanGetOption[JsonSlice, A]`
-  and the rest of the capability surface derive from it as from any
-  other optic.
+  `Optic[JsonSlice, Conditional[JsoniterFailure, JsonSlice], A,
+  Conditional[JsoniterFailure, A], Affine]` (a `MultiFocus[PSVec]`
+  traversal for `JsoniterTraversal`), so `CanGetOption[JsonSlice, A]`,
+  `CanWrite` and the rest of the capability surface derive from it as
+  from any other optic.
 
 eo-jsoniter has no streaming dependency. From an fs2 `Chunk[Byte]`,
 `JsonSlice(chunk.toByteBuffer)` reads it in place when the chunk is one
@@ -511,6 +527,121 @@ array slice, as a socket read is (fs2 wraps the slice's own array), and
 copies it once otherwise. The
 [stream triage demo](../cookbook/grpc-filter.md) judges every message
 that way.
+
+## When a write is refused
+
+Every write — `.modify` / `.replace` / `create` on `JsoniterPrism`
+and `JsoniterTraversal`, their in-place faces, and anything composed
+from them — returns `Conditional[JsoniterFailure, S]`: the new
+document, or a `Rejection` whose `failures` is a
+`NonEmptyChain[JsoniterFailure]`. A write is refused for:
+
+- a **miss** under `ConditionalMode.Strict`: the path is not there
+  (`PathMissing`), a step meets the wrong kind of value (`WrongShape`:
+  a field step on a non-object, an index or `[*]` on a non-array), or
+  the bytes the walk had to read are not JSON (`Malformed`).
+- a **focus that does not decode** (`DecodeFailed`), in either mode:
+  the focus is there, so it is a read failure, not a miss — see
+  [Replace and create](#replace-and-create).
+- a **value the codec refuses to encode** (`EncodeRefused`), in either
+  mode.
+- a **refusal from your function**: `modify` takes
+  `A => Conditional[JsoniterFailure, A]`, so a plain `A => A` works and
+  `Conditional.reject(failure)` refuses that focus.
+
+Each failure carries the path up to the step where it happened (and,
+for the codec's two, the exception it threw); `message` renders it as
+JSONPath:
+
+```scala mdoc
+val noFreeEmail: String => Conditional[JsoniterFailure, String] = e =>
+  if e.endsWith("@example.com") then
+    Conditional.reject(JsoniterFailure.EncodeRefused(Nil, IllegalArgumentException("example address")))
+  else e
+emailP.modify(noFreeEmail)(sample)
+
+absentP.replace(99L)(sample).fold(_.iterator.map(_.message).toList, _ => Nil)
+```
+
+A Rejection is never a legitimate focus: the laws
+(`ConditionalWriteLaws`, `ConditionalTraversalLaws`) assume the codec
+never decodes one, and that is the precondition for the prisms to be
+lawful. They don't assume the codec round-trips (`decode(encode(a)) ==
+a`): the suites run them over lossy, asymmetric and refusing codecs.
+
+### Strict and lenient misses
+
+`ConditionalMode` picks what a write that finds no focus returns:
+
+| Mode | A miss returns | Pick it when |
+|------|----------------|--------------|
+| `ConditionalMode.Strict` (default) | a `Rejection` with the reason and path | a missing field is a bug you want to hear about |
+| `ConditionalMode.Lenient` | the input bytes, unchanged | the field is optional and "no focus, no edit" is the intent |
+
+The mode is fixed when the root optic is built —
+`JsoniterPrism.path[A]("$.a", mode)`, `fromPath(raw, mode)`,
+`JsoniterPrism[A](mode)`, `JsoniterPrism.inPlace[A](mode)`, and the
+same on `JsoniterTraversal` — and every optic derived from it
+(`.field`, `.at`, `.each`, `.raw`, `.inPlace`) keeps it.
+`.withConditionalMode(mode)` re-targets an existing optic. A hit costs
+the same in both modes; a lenient scan asks no reason, so its miss
+allocates nothing.
+
+| On a missing focus      | Strict                         | Lenient     |
+|-------------------------|--------------------------------|-------------|
+| absent field / index    | `PathMissing`                  | input bytes |
+| wrong shape             | `WrongShape`                   | input bytes |
+| malformed JSON          | `Malformed`                    | input bytes |
+| present, doesn't decode | `DecodeFailed`                 | `DecodeFailed` |
+
+```scala mdoc:silent
+val wrongShape = """{"payload":{"user":[1,2]}}""".getBytes("UTF-8")
+val truncated  = """{"payload":{"user":{"email":"alice""".getBytes("UTF-8")
+```
+
+```scala mdoc
+idP.replace(1L)(wrongShape)
+idP.withConditionalMode(ConditionalMode.Lenient).replace(1L)(wrongShape) == wrongShape
+
+idP.replace(1L)(truncated)
+```
+
+The scan reads only what the path needs: bytes past the focus are not
+checked, so a document cut short after its focus still splices.
+
+A traversal reports an element that misses under `Strict` too, and its
+write is refused with the rest of the refusals. Under `Lenient` such
+an element keeps its bytes and the others are rewritten; an element
+that is there but does not decode refuses the write in both modes.
+
+### Replace and create
+
+A `JsoniterPrism[A]` is a path into the document (`.raw`, the focused
+value's own bytes) and the codec for `A`. The whole-focus writes differ
+in which of the two they use:
+
+| Write | Old focus | A focus that does not decode |
+|-------|-----------|------------------------------|
+| `replace(a)` | decoded (`modify(_ => a)`) | refused with `DecodeFailed`, in either mode |
+| `create(a)` | not read | overwritten |
+
+`replace` is a partial put: it writes where the focus reads. `create`
+encodes `a` and splices it at the path, whatever is there — it is
+`raw.replace(encode(a))`, and it pays for no decode. A missing path
+follows the mode for both. On a traversal, `create(a)` writes `a` over
+every element.
+
+```scala mdoc:silent
+val corruptId = """{"payload":{"user":{"id":"seven","email":"alice@example.com"}}}""".getBytes("UTF-8")
+```
+
+```scala mdoc
+idP.replace(7L)(corruptId).fold(_.iterator.map(f => s"${f.productPrefix} at ${f.path}").toList, _ => Nil)
+idP.create(7L)(corruptId).map(new String(_, "UTF-8"))
+```
+
+Reads are unchanged: `getOption` / `foldMap` / `headOption` read what
+decodes and treat the rest as a miss.
 
 ## JSONPath subset
 
@@ -544,7 +675,8 @@ The
 is a hand-rolled byte walker (~325 LoC) that resolves a path to a
 `(start, end)` byte span without parsing the document. It skips JSON
 strings (with all backslash escapes), numbers, objects, arrays, and
-literals; reports a Miss on the first structural mismatch. The
+literals; reports a Miss on the first structural mismatch (with its
+reason and the step it stopped at, when a strict optic asks). The
 existential `X` on `JsoniterPrism` carries `(bytes, start, end)` —
 just enough context for phase-2 splice writes to memcpy three slices
 into a fresh buffer.
@@ -558,8 +690,10 @@ cons-cell.
 ## Carrier reuse
 
 This module ships zero new carriers. `JsoniterPrism` is an
-`Optic[Array[Byte], Array[Byte], A, A, Affine]`; `JsoniterTraversal`
-is an `Optic[Array[Byte], Array[Byte], A, A, MultiFocus[PSVec]]`.
+`Optic[Array[Byte], Conditional[JsoniterFailure, Array[Byte]], A,
+Conditional[JsoniterFailure, A], Affine]`; `JsoniterTraversal` is the
+same over `MultiFocus[PSVec]`. A refusal lives in the write's result
+type, not in the carrier.
 Their [in-place faces](#reading-in-place-from-a-larger-buffer) are the
 same carriers over `JsonSlice` instead of `Array[Byte]`.
 The standard eo extensions on those carriers light up
@@ -591,7 +725,9 @@ per-element reassembly, no Composer hop required.
 | Same, compile-time checked against the case-class schema | `JsoniterPrism[S].field(_.x)` / `JsoniterPrism[S].x` |
 | Decode / encode the whole document (`Prism[Array[Byte], A]`) | `JsoniterPrism[A]`                  |
 | Replace a `JsonCodecMaker` model with bytes + optics  | [migration recipe](#migrating-a-jsoncodecmaker-model-optics-as-evidence) |
-| Write one scalar back into a JSON byte buffer         | `JsoniterPrism.fromPath[A]("$.path")` → `.replace(b)(bytes)` |
+| Write one scalar back into a JSON byte buffer         | `JsoniterPrism.path[A]("$.path")` → `.replace(b)(bytes)` |
+| Overwrite a focus that may not decode                 | `prism.create(b)(bytes)` |
+| Edit an optional field ("absent: leave it")           | `JsoniterPrism.path[A]("$.path", ConditionalMode.Lenient)` |
 | Sum / count over an array on the wire                 | `JsoniterTraversal.path[A]("$.path[*]")` → `.foldMap(...)` |
 | Read a document in place from a larger buffer (no copy) | `JsoniterPrism.inPlace[A]…`, `prism.inPlace`, `traversal.inPlace` over `JsonSlice(…)` |
 | Drill into dynamic shapes (no codec for surrounding)  | eo-circe `codecPrism[…]` — different module |
@@ -603,8 +739,9 @@ For eo-jsoniter in a streaming service, see the
 classifies and filters 64-field messages straight off a socket, reading three
 values per message instead of decoding it.
 
-For the full failure-mode matrix (decode failures silently dropping
-to Miss, malformed JSON, length-changing splice mechanics) see the
+For the full failure-mode matrix (strict and lenient misses, decode
+and encode refusals, malformed JSON, length-changing splice mechanics)
+see the
 [`JsoniterPrismSuite`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/munit/scala/dev/constructive/eo/jsoniter/JsoniterPrismSuite.scala),
 [`JsoniterPrismWriteSuite`](https://github.com/Constructive-Programming/eo/blob/main/jsoniter/src/munit/scala/dev/constructive/eo/jsoniter/JsoniterPrismWriteSuite.scala),
 and
