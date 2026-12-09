@@ -10,9 +10,9 @@ the counterpart of `JsonPath.root.address.street.string` and of an
 `hcursor.downField("address").downField("street")` chain. The
 differences: paths are compile-time checked against the case-class
 schema, every step carries a typed `Encoder` / `Decoder` rather
-than a stringly key, and writes rebuild in a single walk with
-[`Ior` diagnostics](#reading-diagnostics-from-the-default-ior-surface)
-on the default surface. There is deliberately no dynamic
+than a stringly key, and writes rebuild in a single walk and
+[report every refusal](#when-a-write-is-refused) instead of
+dropping it. There is deliberately no dynamic
 string-path API — for shapes unknown at compile time, stay on
 cursors or reach for `Plated[Json]` (below).
 
@@ -76,27 +76,19 @@ Construct a Prism to the root type, then drill into fields.
 The `.address.street` sugar is macro-powered — it compiles to
 `.field(_.address).field(_.street)`.
 
-A note before the examples: they use the `*Unsafe` variants for
-brevity. In application code, start on the default `Ior` surface —
-`Ior.Right` is clean success, `Ior.Both` partial success plus the
-failure chain, `Ior.Left` nothing producible (see
-[Reading diagnostics from the default Ior surface](#reading-diagnostics-from-the-default-ior-surface))
-— and reach for `*Unsafe` only where you've measured and don't
-want the `Ior` allocation.
-
 ```scala mdoc
 val alice   = Person("Alice", 30, Address("Main St", 12345))
 val json    = alice.asJson
 val streetP = codecPrism[Person].address.street
 
-streetP.modifyUnsafe(_.toUpperCase)(json).noSpacesSortKeys
+streetP.modify(_.toUpperCase)(json).map(_.noSpacesSortKeys)
 ```
 
-The default `modify` returns `Ior[Chain[JsonFailure], Json]` —
-failures are surfaced rather than silently swallowed. The
-`*Unsafe` variants preserve the pre-v0.2 silent behaviour.
-Full coverage of both surfaces lives in the "Observable-by-default
-failures" section of the v0.2 release notes.
+`modify` returns `Conditional[JsonFailure, Json]`: on success that is
+the rewritten `Json` itself (no wrapper, no allocation), and when
+the write is refused it is a `Rejection` carrying every reason —
+see [When a write is refused](#when-a-write-is-refused). `.map`,
+`.fold`, `.toEither`, `.toOption` and `.getOrElse` read it.
 
 One law-level caveat: a *drilled* prism like `streetP` is an
 Optional, not a lawful Prism. The focus lives inside a document,
@@ -108,21 +100,26 @@ there — never use it as the write path on a drilled prism (it
 would fabricate a document from the focus alone, dropping every
 sibling).
 
-Other operations (all the silent escape hatches):
+Other operations:
 
 ```scala mdoc
+streetP.get(json)
 streetP.getOptionUnsafe(json)
-streetP.placeUnsafe("Broadway")(json).noSpacesSortKeys
-streetP.transformUnsafe(_.mapString(_.reverse))(json).noSpacesSortKeys
+streetP.place("Broadway")(json).map(_.noSpacesSortKeys)
+streetP.transform(_.mapString(_.reverse))(json).map(_.noSpacesSortKeys)
 ```
 
-Forgiving semantics on the `*Unsafe` surface — missing paths leave
-the Json unchanged:
+By default a missing path refuses the write (`ConditionalMode.Strict`); a
+lenient prism leaves the Json unchanged instead — see
+[Strict and lenient misses](#strict-and-lenient-misses):
 
 ```scala mdoc
 import io.circe.Json
+import dev.constructive.eo.data.ConditionalMode
+
 val stump = Json.obj("name" -> Json.fromString("Alice"))
-streetP.modifyUnsafe(_.toUpperCase)(stump).noSpacesSortKeys
+streetP.modify(_.toUpperCase)(stump)
+streetP.withConditionalMode(ConditionalMode.Lenient).modify(_.toUpperCase)(stump).map(_.noSpacesSortKeys)
 ```
 
 ## Array indexing
@@ -142,11 +139,12 @@ val basket     = Basket("Alice", Vector(Order("X"), Order("Y"), Order("Z")))
 val basketJson = basket.asJson
 val secondName = codecPrism[Basket].items.at(1).name
 
-secondName.modifyUnsafe(_.toUpperCase)(basketJson).noSpacesSortKeys
+secondName.modify(_.toUpperCase)(basketJson).map(_.noSpacesSortKeys)
 ```
 
-Out-of-range / negative / non-array positions pass through
-unchanged.
+Out-of-range / negative / non-array positions are misses: an
+`IndexOutOfRange` / `NotAnArray` rejection when strict, the Json
+unchanged when lenient.
 
 ## JsonTraversal (`.each`)
 
@@ -158,11 +156,20 @@ per-element suffix:
 ```scala mdoc
 val everyName = codecPrism[Basket].items.each.name
 
-everyName.modifyUnsafe(_.toUpperCase)(basketJson).noSpacesSortKeys
+everyName.modify(_.toUpperCase)(basketJson).map(_.noSpacesSortKeys)
+everyName.getAll(basketJson)
 everyName.getAllUnsafe(basketJson)
 ```
 
-Empty arrays and missing paths leave the Json unchanged.
+An empty array leaves the Json unchanged. Writes are
+**all-or-nothing**: if any element's write is refused, the result
+is one `Rejection` carrying every element's failure, and no
+partially rewritten document is ever returned. A missing prefix is
+a miss like any other (strict: refused; lenient: unchanged), and so
+is an element whose focus is missing or does not decode — under
+`ConditionalMode.Lenient` that element is skipped and keeps its Json.
+`JsonTraversal` is an `Optic` on the `MultiFocus[PSVec]` carrier,
+so the generic `.all` / `.foldMap` / `.modify` work on it too.
 
 ## Multi-field focus — `.fields(_.a, _.b)`
 
@@ -203,8 +210,8 @@ import dev.constructive.eo.docs.NameAgeCodec.given
 val nameAge = codecPrism[Person].fields(_.name, _.age)
 
 nameAge
-  .modifyUnsafe(nt => (name = nt.name.toUpperCase, age = nt.age + 1))(json)
-  .noSpacesSortKeys
+  .modify(nt => (name = nt.name.toUpperCase, age = nt.age + 1))(json)
+  .map(_.noSpacesSortKeys)
 ```
 
 Full-cover selection — spanning every field of `Person` — still
@@ -250,80 +257,41 @@ codecPrism[MultiBasket]
   .items
   .each
   .fields(_.name, _.price)
-  .modifyUnsafe(nt => (name = nt.name.toUpperCase, price = nt.price * 2))(mbJson)
-  .noSpacesSortKeys
+  .modify(nt => (name = nt.name.toUpperCase, price = nt.price * 2))(mbJson)
+  .map(_.noSpacesSortKeys)
 ```
 
-## Reading diagnostics from the default Ior surface
+## When a write is refused
 
-The default `modify` / `transform` / `place` / `transfer` / `get`
-methods on `JsonPrism`, `JsonFieldsPrism`, `JsonTraversal`, and
-`JsonFieldsTraversal` all return `Ior[Chain[JsonFailure], Json]`
-(or `, A]` / `, Vector[A]]` for the reads). Three observable
-shapes:
+Every write — `modify` / `transform` / `place` / `transfer` on
+`JsonPrism` and `JsonTraversal`, and the generic `.modify` /
+`.replace` through the `Optic` supertype — returns
+`Conditional[JsonFailure, Json]`. A refusal is a `Rejection` whose
+`failures` is a `NonEmptyChain[JsonFailure]`; it is returned for:
 
-- `Ior.Right(json)` — clean success.
-- `Ior.Both(chain, json)` — partial success. The `json` reflects
-  every update that did succeed; the `chain` lists every skip.
-- `Ior.Left(chain)` — no result producible. Typical for `get`
-  misses and for traversal-prefix misses where there's nothing
-  to iterate.
-
-### Failure flow
-
-The diagram below traces the path a `Json | String` input takes
-through a default-surface read/modify, showing which
-`JsonFailure` case lands in the chain at each refusal point and
-which `Ior` shape the caller observes.
-
-```mermaid
-flowchart TD
-  input["Json | String input"] --> parsed{parses?}
-  parsed -- "no (String only)" --> parseFail["ParseFailed"]
-  parseFail --> iorLeft(["Ior.Left(chain)"])
-  parsed -- yes --> walk{prefix walk}
-  walk -- "field on non-object" --> notObj["NotAnObject"]
-  walk -- "field absent" --> pathMissing["PathMissing"]
-  walk -- "at on non-array" --> notArr["NotAnArray"]
-  walk -- "index out of range" --> idxOOR["IndexOutOfRange"]
-  walk -- "decoder refused" --> decodeFail["DecodeFailed"]
-  walk -- "clean path" --> travStep{traversal?}
-  notObj --> opShape1{operation}
-  pathMissing --> opShape1
-  notArr --> opShape1
-  idxOOR --> opShape1
-  decodeFail --> opShape1
-  opShape1 -- "get / prefix-miss traversal" --> iorLeft
-  opShape1 -- "modify / place / transform" --> iorBoth(["Ior.Both(chain, inputJson)"])
-  travStep -- "no (scalar)" --> iorRight(["Ior.Right(json)"])
-  travStep -- "yes" --> perElt{per-element walk}
-  perElt -- "every element OK" --> iorRight
-  perElt -- "some elements skip" --> iorBothPartial(["Ior.Both(chain, partialJson)"])
-  perElt -- "empty array" --> iorRight
-```
-
-- Prefix-walk failures (the `NotAnObject` / `PathMissing` /
-  `NotAnArray` / `IndexOutOfRange` / `DecodeFailed` branches) surface
-  as `Ior.Left` on read operations and `Ior.Both(chain, inputJson)`
-  on modify operations — the unchanged input Json rides along so
-  the caller can keep walking.
-- Per-element traversal skips (the `.each` path) accumulate one
-  `JsonFailure` per refused element and land in `Ior.Both`
-  together with the partially-updated Json — every element that
-  *did* succeed is reflected in the payload.
-- `ParseFailed` is the only case that can fire on string inputs;
-  when the caller hands in a `Json` directly, that branch is
-  unreachable.
+- a **miss** under `ConditionalMode.Strict`: the walk's reason
+  (`PathMissing`, `NotAnObject`, `NotAnArray`, `IndexOutOfRange`). A
+  `.fields` focus reports every missing field.
+- a **focus that does not decode** (`DecodeFailed`), in either
+  mode: the focus is there, so it is a read failure, not a miss —
+  see [Place and create](#place-and-create).
+- a **refusal from your function**: `modify` takes
+  `A => Conditional[JsonFailure, A]`, so a plain `A => A` works and
+  `Conditional.reject(failure)` refuses that focus.
+- a `String` input that does not parse (`ParseFailed`), in either
+  mode.
 
 ```scala mdoc
-import cats.data.Ior
 import dev.constructive.eo.circe.{JsonFailure, PathStep}
+import dev.constructive.eo.data.Conditional
 
 val stumpJson = Json.obj("name" -> Json.fromString("Alice"))
-
-// default modify returns Ior.Both on a failure — the Json is
-// unchanged, the chain documents the miss
 streetP.modify(_.toUpperCase)(stumpJson)
+
+// The caller's function can refuse a focus, too.
+val noEmptyStreet: String => Conditional[JsonFailure, String] = s =>
+  if s.isEmpty then Conditional.reject(JsonFailure.PathMissing(PathStep.Field("street"))) else s
+streetP.modify(noEmptyStreet)(streetP.place("")(json).getOrElse(json))
 ```
 
 Each `JsonFailure` case carries the `PathStep` at which the walk
@@ -335,10 +303,8 @@ val miss: JsonFailure = JsonFailure.PathMissing(PathStep.Field("street"))
 miss.message
 ```
 
-Traversal-side accumulation collects one `JsonFailure` per
-skipped element — on a mixed-failure array, the `Ior.Both` Json
-reflects the successful updates and the chain lists every element
-that was left unchanged:
+A traversal collects one failure per refused element, in element
+order, and refuses the whole write:
 
 ```scala mdoc
 val brokenArr = Json.arr(
@@ -349,20 +315,108 @@ val brokenArr = Json.arr(
 val brokenBasket =
   Json.obj("owner" -> Json.fromString("Alice"), "items" -> brokenArr)
 
-codecPrism[Basket]
-  .items
-  .each
-  .name
-  .modify(_.toUpperCase)(brokenBasket)
+codecPrism[Basket].items.each.name.modify(_.toUpperCase)(brokenBasket)
 ```
+
+### Strict and lenient misses
+
+`ConditionalMode` picks what a write that finds no focus returns:
+
+| Mode | A miss returns | Pick it when |
+|------|----------------|--------------|
+| `ConditionalMode.Strict` (default) | a `Rejection` with the walk's reason | a missing field is a bug you want to hear about |
+| `ConditionalMode.Lenient` | the input Json, unchanged | the field is optional and "no focus, no edit" is the intent |
+
+The mode is fixed when the root prism is built —
+`codecPrism[S]` is strict, `codecPrism[S](ConditionalMode.Lenient)` (or
+`JsonPrism[S](mode)`) picks it explicitly — and every optic derived
+from it (`.field`, `.at`, `.each`, `.fields`, `.raw`) keeps it.
+`.withConditionalMode(mode)` re-targets an existing optic. A hit costs the
+same in both modes, and a lenient miss allocates no rejection.
+
+```scala mdoc
+val lenientNames = codecPrism[Basket](ConditionalMode.Lenient).items.each.name
+lenientNames.modify(_.toUpperCase)(brokenBasket).map(_.noSpacesSortKeys)
+```
+
+Under `Lenient`, the element that is not an `Order` keeps its Json
+and the others are rewritten — the traversal's "no focus, no edit".
+A refusal from your function is still a refusal in either mode.
+
+### Place and create
+
+A `JsonPrism[A]` is two optics fused: a path into the document
+(`.raw`, an Optional onto the `Json` there) and the codec for `A`.
+The whole-focus writes differ in which of the two they use:
+
+| Write | Old focus | A focus that does not decode |
+|-------|-----------|------------------------------|
+| `place(a)` / `replace(a)` | decoded (`modify(_ => a)`) | refused with `DecodeFailed`, in either mode |
+| `create(a)` | not read | overwritten |
+
+`place` is a partial put: it writes where the focus reads. `create`
+encodes `a` and writes it at the path, whatever is there — it is
+`raw.replace(encode(a))`, and it pays for no decode. A missing path
+follows the mode for both.
+
+```scala mdoc
+val corruptStreet = streetP.raw.replace(Json.fromInt(1))(json).getOrElse(json)
+
+streetP.place("Broadway")(corruptStreet)
+streetP.withConditionalMode(ConditionalMode.Lenient).modify(_.toUpperCase)(corruptStreet)
+streetP.create("Broadway")(corruptStreet).map(_.noSpacesSortKeys)
+```
+
+### Reads keep their `Ior`
+
+Reads are unchanged: `get` returns `Ior[Chain[JsonFailure], A]`
+(`Ior.Left(chain)` when nothing can be read) and `getAll` returns
+`Ior[Chain[JsonFailure], Vector[A]]`, where `Ior.Both` lists the
+elements that did not decode next to the ones that did.
+`getOptionUnsafe` / `getAllUnsafe` are the silent reads, and the
+generic `getOption` / `foldMap` work through the `Optic` supertype.
+
+```scala mdoc
+codecPrism[Basket].items.each.name.getAll(brokenBasket)
+streetP.get(stumpJson)
+```
+
+### Failure flow
+
+```mermaid
+flowchart TD
+  input["Json | String input"] --> parsed{parses?}
+  parsed -- "no (String only)" --> parseFail["ParseFailed"]
+  parseFail --> rejected(["Rejection"])
+  parsed -- yes --> walk{walk + decode}
+  walk -- "field on non-object" --> notObj["NotAnObject"]
+  walk -- "field absent" --> pathMissing["PathMissing"]
+  walk -- "at on non-array" --> notArr["NotAnArray"]
+  walk -- "index out of range" --> idxOOR["IndexOutOfRange"]
+  walk -- "decoder refused" --> decodeFail["DecodeFailed"]
+  notObj --> mode{ConditionalMode}
+  pathMissing --> mode
+  notArr --> mode
+  idxOOR --> mode
+  decodeFail --> mode
+  mode -- Strict --> rejected
+  mode -- Lenient --> unchanged(["input Json"])
+  walk -- "focus found" --> f{"your function"}
+  f -- "Conditional.reject(e)" --> rejected
+  f -- "new focus" --> written(["rewritten Json"])
+```
+
+For a traversal the walk runs per element; any element that ends
+in a rejection makes the whole write one `Rejection` with every
+element's failures.
 
 ## String input — parse on the fly
 
-Every edit and read method on `JsonPrism` / `JsonFieldsPrism` /
-`JsonTraversal` / `JsonFieldsTraversal` accepts `Json | String` as
-the source. When you hand in a `String`, the library parses it
-first and surfaces parse errors through the same `JsonFailure`
-accumulator as every other failure mode.
+Every edit and read method on `JsonPrism` / `JsonTraversal`
+accepts `Json | String` as the source. When you hand in a
+`String`, the library parses it first and reports a parse error as
+a `ParseFailed` failure — in the write's `Rejection`, or in the
+read's `Ior.Left`.
 
 ```scala mdoc:silent
 val incoming: String =
@@ -372,69 +426,35 @@ val upperName = codecPrism[Person].field(_.name).modify(_.toUpperCase)
 ```
 
 ```scala mdoc
-// Happy path: parsed, modified, Ior.Right.
+// Happy path: parsed, modified.
 upperName(incoming).map(_.noSpacesSortKeys)
 
-// Parse failure: Ior.Left(Chain(JsonFailure.ParseFailed(_))).
-upperName("not json at all")
+// Parse failure: a Rejection with JsonFailure.ParseFailed(_).
+upperName("not json at all").isRejected
 ```
 
-Handing in a `Json` directly still works unchanged — the widened
-`(Json | String) => _` signature is a supertype of the old `Json =>
-_`, so every pre-existing call site compiles without change. The
-parse cost is zero when the input is already a `Json`; it's one
-`io.circe.parser.parse` invocation when it's a `String`.
+The parse cost is zero when the input is already a `Json`; it's one
+`io.circe.parser.parse` invocation when it's a `String`. An
+unparseable `String` is refused under both `ConditionalMode`s: there is no
+input Json to pass through. (`getOptionUnsafe` / `getAllUnsafe` read
+it as `Json.Null`, which no focus matches.)
 
-On the `*Unsafe` surface, unparseable strings fall back to
-`Json.Null` — there's no meaningful "input unchanged" semantic for
-text that isn't JSON, and the whole point of `*Unsafe` is to drop
-failure detail. Callers who need parse diagnostics stay on the
-default Ior-bearing surface.
+## Migrating from the `Ior` writes and `*Unsafe` (2.0)
 
-## Ignoring failures (the `*Unsafe` escape hatch)
+2.0 removes the `Ior`-bearing write tier and the silent `*Unsafe`
+writes. Reads are unchanged.
 
-For callers who have measured and know they don't want the Ior
-allocation, every default method has a sibling `*Unsafe` variant
-that preserves the pre-v0.2 silent-forgiving behaviour
-byte-for-byte:
-
-```scala mdoc
-// Pre-v0.2 shape: modifyUnsafe, silent pass-through on miss.
-streetP.modifyUnsafe(_.toUpperCase)(stumpJson).noSpacesSortKeys
-
-// Equivalent via the default surface:
-streetP.modify(_.toUpperCase)(stumpJson).getOrElse(stumpJson).noSpacesSortKeys
-```
-
-Both spellings produce the same Json. The first pays nothing for
-diagnostics; the second gives an observable `Ior` at the price of
-one allocation.
-
-## Migration notes (v0.2 rename)
-
-v0.2 renames the silent methods to `*Unsafe` and repurposes the
-clean name for the Ior-bearing surface. The mechanical replacement
-is: swap the method name for its `*Unsafe` sibling if you want
-the pre-v0.2 behaviour preserved exactly.
-
-| Class                     | v0.1 (silent)  | v0.2 default (Ior-bearing)              | v0.2 `*Unsafe` (silent) |
-|---------------------------|-----------------|------------------------------------------|-------------------------|
-| `JsonPrism[A]`            | `modify(f)`     | `modify(f): Json => Ior[Chain[JsonFailure], Json]` | `modifyUnsafe(f)`       |
-| `JsonPrism[A]`            | `transform(f)`  | `transform(f): Json => Ior[...]`          | `transformUnsafe(f)`    |
-| `JsonPrism[A]`            | `place(a)`      | `place(a): Json => Ior[...]`              | `placeUnsafe(a)`        |
-| `JsonPrism[A]`            | `transfer(f)`   | `transfer(f): Json => C => Ior[...]`      | `transferUnsafe(f)`     |
-| `JsonPrism[A]`            | `getOption`     | `get(j): Ior[..., A]`                     | `getOptionUnsafe`       |
-| `JsonFieldsPrism[A]`      | (new)           | same five                                 | same five               |
-| `JsonTraversal[A]`        | `modify(f)`     | `modify(f): Json => Ior[...]`             | `modifyUnsafe(f)`       |
-| `JsonTraversal[A]`        | `transform(f)`  | `transform(f): Json => Ior[...]`          | `transformUnsafe(f)`    |
-| `JsonTraversal[A]`        | `getAll`        | `getAll(j): Ior[..., Vector[A]]`          | `getAllUnsafe`          |
-| `JsonTraversal[A]`        | (new in v0.2)   | `place(a)` / `transfer(f)` (Ior-bearing)  | `placeUnsafe` / `transferUnsafe` |
-| `JsonFieldsTraversal[A]`  | (new)           | same five                                 | same five               |
-
-The `*Unsafe` bodies are byte-identical to the pre-v0.2 silent
-shape — no behaviour change, just the rename. The default Ior
-surface is a new option: reach for it when you want to see the
-path-level diagnostic.
+| Before (1.x) | After (2.0) |
+|--------------|-------------|
+| `modify(f): (Json \| String) => Ior[Chain[JsonFailure], Json]` | `modify(f): (Json \| String) => Conditional[JsonFailure, Json]` (also `transform`, `place`, `transfer`) |
+| `Ior.Right(json)` | `json` itself |
+| `Ior.Both(chain, inputJson)` on a miss | strict: `Rejection(chain)`; lenient: the input Json. A focus that does not decode is `Rejection(DecodeFailed)` in both |
+| `place(a)` on a focus that may not decode | `create(a)` (no decode; `place` is now `modify(_ => a)`) |
+| `Ior.Both(chain, partialJson)` on a traversal | strict: `Rejection(every element's failures)`, no partial Json; lenient: the rewritten Json, unfocusable elements kept |
+| `modifyUnsafe(f)` / `transformUnsafe` / `placeUnsafe` / `transferUnsafe` | `codecPrism[S](ConditionalMode.Lenient)…modify(f)` (or `.withConditionalMode(ConditionalMode.Lenient)`), then `.getOrElse(input)` |
+| `Optic[Json, Json, A, A, Affine]` | `Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], Affine]` |
+| `lens.andThen(jsonPrism)` | `lens.conditional[JsonFailure].andThen(jsonPrism)` |
+| `CanModify[T, A]` evidence from a `JsonPrism` | `CanWrite[T, JsonFailure, A]` (`t.write[A, JsonFailure](f)`) |
 
 ## Recursive edits — `Plated[Json]`
 
@@ -505,7 +525,7 @@ Two usage modes — pick deliberately:
   the `Json` and read/write individual fields through
   `codecPrism`, and let the consuming code follow the standard
   doctrine —
-  [consume via capability, construct via optic](../capabilities.md).
+  [consume via capability, construct via optic](../decisions/capabilities.md).
 
 Signatures demand the weakest capability that covers what they do;
 the prism *is* the evidence, so the `Json` holder slots into
@@ -515,12 +535,14 @@ functions that never name the optic or circe:
 import dev.constructive.eo.*
 
 // Knows NOTHING about JSON, circe, or this library's optics —
-// only that a String street can be rewritten inside a T. That
-// generic T is what buys you: unit-testing the logic with a plain
-// case class + lens, and re-using the same function for the
-// materialised model, the Json, or any other T with the evidence.
-def widenStreet[T](t: T)(using CanModify[T, String]): T =
-  t.replace[String]("Broadway")
+// only that a String street can be rewritten inside a T, by a
+// write that may be refused for a reason E. That generic T is what
+// buys you: unit-testing the logic with a plain case class + a
+// lens lifted by `.conditional[E]`, and re-using the same function for
+// the materialised model, the Json, or any other T with the
+// evidence.
+def widenStreet[T, E](t: T)(using CanWrite[T, E, String]): Conditional[E, T] =
+  t.write[String, E](_ => "Broadway")
 
 // The prism given IS the capability evidence for T = Json
 // (one optic given per (S, A) pair — the coherence rule applies):
@@ -528,13 +550,14 @@ given dev.constructive.eo.circe.JsonPrism[String] = streetP
 ```
 
 ```scala mdoc
-widenStreet(json).noSpacesSortKeys
-json.replace[String]("Broadway").noSpacesSortKeys
+widenStreet(json).map(_.noSpacesSortKeys)
+json.write[String, JsonFailure](_.toUpperCase).map(_.noSpacesSortKeys)
 ```
 
 The same consumer serves the mode-1 materialised model unchanged —
-an [eo-generics lens](../generics.md) on the case class is equally
-valid evidence, which is also the natural way to unit-test it.
+an [eo-generics lens](generics.md) on the case class, lifted with
+`.conditional[E]`, is equally valid evidence, which is also the natural
+way to unit-test it.
 
 ## When to reach for which
 
@@ -545,11 +568,12 @@ valid evidence, which is also the natural way to unit-test it.
 | Edit every element of a JSON array                    | `codecPrism[…].items.each.…` + `modify` |
 | Read every element's focus                            | `codecPrism[…].items.each.…` + `getAll` |
 | Edit multiple fields atomically                       | `codecPrism[…].fields(_.a, _.b).modify(...)` |
-| Observe why a modify was a silent no-op               | default Ior-bearing `.modify(...)` — inspect the `Ior.Both` / `Ior.Left` chain |
-| Edit the whole root record (and you have a Codec)     | `codecPrism[Person].modifyUnsafe(f)` |
-| Keep the wire Json as the model (no whole-document decode) | hold `Json` + `codecPrism`; consumers demand `CanGetOption` / `CanModify` |
+| Find out why a write did nothing                      | `.modify(...)` on a strict prism (the default) — read the `Rejection`'s failures |
+| Edit only where the field exists, silently            | `codecPrism[S](ConditionalMode.Lenient)…modify(...)` |
+| Edit the whole root record (and you have a Codec)     | `codecPrism[Person].modify(f)` |
+| Keep the wire Json as the model (no whole-document decode) | hold `Json` + `codecPrism`; consumers demand `CanGetOption` / `CanWrite` |
 
 For the full failure-mode matrix (missing paths, non-array
 focuses, empty collections, out-of-range indices), see the
 behaviour
-[spec](https://github.com/Constructive-Programming/eo/blob/main/circe/src/munit/scala/dev/constructive/eo/circe/JsonPrismSuite.scala).
+[suite](https://github.com/Constructive-Programming/eo/blob/main/circe/src/munit/scala/dev/constructive/eo/circe/JsonPrismSuite.scala).

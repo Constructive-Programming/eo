@@ -1,17 +1,13 @@
 package dev.constructive.eo.circe
 
-import scala.language.implicitConversions
-
-import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.syntax.*
-import io.circe.{Codec, Json}
 
 /** Behaviour spec for the `Json | String` union-input overloads on every public JSON optic.
   *
   * '''2026-04-25 consolidation.''' 12 → 4 named blocks. One block per class (JsonPrism /
   * JsonFieldsPrism / JsonTraversal) collapses 6 / 2 / 3 sub-specs into composite tests covering
-  * happy-path, Ior.Left(ParseFailed), and Json.Null/empty fallbacks. The Json-input pass-through
-  * test stays separate.
+  * happy-path, the `ParseFailed` rejection (in either `ConditionalMode`), and the silent reads'
+  * fallbacks. The Json-input pass-through test stays separate.
   */
 class StringInputSpec extends JsonSpecBase:
 
@@ -19,71 +15,68 @@ class StringInputSpec extends JsonSpecBase:
   import StringInputSpec.*
   import StringInputSpec.given
 
-  // covers: JsonPrism String-input — happy parse + modify (Ior.Right), .get round-trips, .place,
-  //   bad-string surfaces Ior.Left(ParseFailed), modifyUnsafe on bad string returns Json.Null,
+  // covers: JsonPrism String-input — happy parse + modify, .get round-trips, .place,
+  //   bad-string is a ParseFailed rejection (strict and lenient alike),
   //   getOptionUnsafe on bad string returns None;
-  //   JsonFieldsPrism String-input — happy multi-field parse + modify (Ior.Right),
-  //   bad-string surfaces Ior.Left(ParseFailed) on the multi-field surface;
+  //   JsonFieldsPrism String-input — happy multi-field parse + modify,
+  //   bad-string is a ParseFailed rejection on the multi-field surface;
   //   Json input still routes through the widened signatures (parity with String input)
   "JsonPrism + JsonFieldsPrism String-input: parse+modify, ParseFailed on bad input, Json pass-through" >> {
+    def parseFailed(w: Conditional[JsonFailure, Json]) =
+      w.toEither.left.toOption.map(_.toChain.toList) match
+        case Some(List(_: JsonFailure.ParseFailed)) => true
+        case _                                      => false
+
     val str = """{"name":"Alice","age":30,"address":{"street":"Main St","zip":12345}}"""
     val expectedUpper = Person("ALICE", 30, Address("Main St", 12345)).asJson
 
     val modOk =
-      codecPrism[Person].field(_.name).modify(_.toUpperCase)(str) === Ior.Right(expectedUpper)
+      codecPrism[Person].field(_.name).modify(_.toUpperCase)(str) === expectedUpper
     val getOk = codecPrism[Person].field(_.name).get(str) === Ior.Right("Alice")
     val placeOk = codecPrism[Person].field(_.name).place("Bob")(str) ===
-      Ior.Right(Person("Bob", 30, Address("Main St", 12345)).asJson)
-    val badIor = codecPrism[Person].field(_.name).modify(_.toUpperCase)("not json at all")
-    val badIorOk = (badIor.left.map(_.size) === Some(1L))
-      .and(
-        badIor.left.flatMap(_.headOption).collect { case _: JsonFailure.ParseFailed => "yes" } ===
-          Some("yes")
-      )
-      .and(badIor.right === None)
-    val unsafeNullOk =
-      codecPrism[Person].field(_.name).modifyUnsafe(_.toUpperCase)("still not json") === Json.Null
+      Person("Bob", 30, Address("Main St", 12345)).asJson
+    val badOk =
+      parseFailed(codecPrism[Person].field(_.name).modify(_.toUpperCase)("not json at all"))
+    val lenientBadOk = parseFailed(
+      codecPrism[Person](ConditionalMode.Lenient)
+        .field(_.name)
+        .modify(_.toUpperCase)("still not json")
+    )
     val unsafeNoneOk = codecPrism[Person].field(_.name).getOptionUnsafe("not json") === None
 
     val p = codecPrism[Person].fields(_.name, _.age)
     val fieldsOk = p.modify(nt => (name = nt.name.toUpperCase, age = nt.age + 1))(str) ===
-      Ior.Right(Person("ALICE", 31, Address("Main St", 12345)).asJson)
-    val fieldsBadOk = p
-      .modify(identity)("{ malformed")
-      .left
-      .flatMap(_.headOption)
-      .collect { case _: JsonFailure.ParseFailed => "yes" } === Some("yes")
+      Person("ALICE", 31, Address("Main St", 12345)).asJson
+    val fieldsBadOk = parseFailed(p.modify(identity)("{ malformed"))
 
     val passThruJson = Person("Alice", 30, Address("Main St", 12345)).asJson
     val passThruOk = codecPrism[Person].field(_.name).modify(_.toUpperCase)(passThruJson) ===
-      Ior.Right(Person("ALICE", 30, Address("Main St", 12345)).asJson)
+      Person("ALICE", 30, Address("Main St", 12345)).asJson
 
     modOk
       .and(getOk)
       .and(placeOk)
-      .and(badIorOk)
-      .and(unsafeNullOk)
+      .and(badOk must beTrue)
+      .and(lenientBadOk must beTrue)
       .and(unsafeNoneOk)
       .and(fieldsOk)
-      .and(fieldsBadOk)
+      .and(fieldsBadOk must beTrue)
       .and(passThruOk)
   }
 
-  // covers: JsonTraversal String-input — happy parse + per-element modify (Ior.Right with the
-  //   uppercased basket), bad-string surfaces Ior.Left(ParseFailed), getAllUnsafe on bad string
-  //   returns Vector.empty
-  "JsonTraversal String-input: parse+modify + Ior.Left(ParseFailed) + getAllUnsafe-empty on bad input" >> {
+  // covers: JsonTraversal String-input — happy parse + per-element modify (the uppercased
+  //   basket), bad-string is a ParseFailed rejection, getAllUnsafe on bad string returns
+  //   Vector.empty
+  "JsonTraversal String-input: parse+modify + ParseFailed rejection + getAllUnsafe-empty on bad input" >> {
     val str = """{"items":[{"name":"a","qty":1},{"name":"b","qty":2}]}"""
     val expected = Basket(List(Item("A", 1), Item("B", 2))).asJson
     val modOk =
-      codecPrism[Basket].items.each.name.modify(_.toUpperCase)(str) === Ior.Right(expected)
+      codecPrism[Basket].items.each.name.modify(_.toUpperCase)(str) === expected
 
-    val badIor =
-      codecPrism[Basket].items.each.name.modify(_.toUpperCase)("totally not json")
-    val badIorOk = badIor
-      .left
-      .flatMap(_.headOption)
-      .collect { case _: JsonFailure.ParseFailed => "yes" } === Some("yes")
+    val bad = codecPrism[Basket].items.each.name.modify(_.toUpperCase)("totally not json")
+    val badIorOk = bad.toEither.left.toOption.map(_.head).collect {
+      case _: JsonFailure.ParseFailed => "yes"
+    } === Some("yes")
 
     val unsafeEmptyOk =
       codecPrism[Basket].items.each.name.getAllUnsafe("not json") === Vector.empty
@@ -92,6 +85,9 @@ class StringInputSpec extends JsonSpecBase:
   }
 
 object StringInputSpec:
+
+  import hearth.kindlings.circederivation.KindlingsCodecAsObject
+  import io.circe.Codec
 
   given Codec.AsObject[NamedTuple.NamedTuple[("name", "age"), (String, Int)]] =
     KindlingsCodecAsObject.derived

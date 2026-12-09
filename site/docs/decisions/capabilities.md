@@ -1,7 +1,7 @@
 # Capabilities
 
 The capability traits — `CanGet`, `CanGetOption`, `CanReverseGet`, `CanModify`, `CanFold`,
-`CanPut`, `CanModifyF`, `CanPlace`, `CanTransform` — are the **consuming
+`CanPut`, `CanModifyF`, `CanPlace`, `CanTransform`, `CanWrite` — are the **consuming
 surface** of eo, living at the top of the package hierarchy (`dev.constructive.eo`)
 because they are how most code should *reference* optics:
 
@@ -103,12 +103,13 @@ reschedule("retro", Duration.ofMinutes(30))(standup)
 | `CanModifyF[S, A, C]` | `s.modifyF[A](f)` | `s.modifyFP[T, A, B](f)` |
 | `CanPlace[T, B]` | `t.place[B](b)`, `t.transfer[B](f)` | — |
 | `CanTransform[T, D, B]` | `t.transform[B](f)` | `t.transformP[D, B](f)` |
+| `CanWrite[S, E, A]` | `s.write[A, E](f)` | — |
 
 ## The capability × family matrix
 
 Every concrete optic class **implements** its capabilities directly, so a capability call on
 a Lens, Prism, Getter, … dispatches straight into the same fused method a direct call uses —
-no wrapper, no allocation (see [Benchmarks](benchmarks.md#capability-dispatch)). Optics that
+no wrapper, no allocation (see [Benchmarks](../benchmarks.md#capability-dispatch)). Optics that
 implement no capability directly — results of generic composition, and the concrete
 `Traversal` class, which declares no capability mixins yet — are served by a **derived
 given** in each capability's companion instead — a thin wrapper delegating to the same
@@ -167,6 +168,33 @@ effect that is only a `Functor`, while a prism asks for an `Applicative`.
 `Optic` the same operation is spelled `all` — an alias of `foci`, available on any carrier
 with a `ForgetfulFold` instance.
 
+### Writes that can fail: `CanWrite`
+
+`CanWrite[S, E, A]` is the capability of a fallible optic (see
+[Writes that can fail](../optics/fallible.md)): an alias of
+`CanModifyP[S, Conditional[E, S], A, Conditional[E, A]]`, so any fallible optic in scope provides it.
+`s.write[A, E](f)` returns the new `S`, or the `Rejection` saying why the write was refused;
+`f` may itself refuse by returning `Conditional.reject(e)`.
+
+```scala mdoc:silent
+import dev.constructive.eo.data.Conditional
+import dev.constructive.eo.optics.{ConditionalOptional, Optional}
+
+def rename[T](t: T, label: String)(using CanWrite[T, String, String]): Conditional[String, T] =
+  t.write[String, String](_ => label)
+
+case class Tag(label: String)
+given ConditionalOptional[Tag, String, String] = Optional.conditional[Tag, String, String](
+  t => Right(t.label),
+  (t, l) => if l.isEmpty then Conditional.reject("empty label") else t.copy(label = l),
+)
+```
+
+```scala mdoc
+rename(Tag("draft"), "final")
+rename(Tag("draft"), "")
+```
+
 ## Coherence: one optic given per `(S, A)`
 
 A capability is keyed by its type parameters only — *which* optic backs it is erased. Treat
@@ -217,7 +245,7 @@ mean and declare the given in your own scope — exactly the
 
 `Indexed` has dedicated indexed operations; its inclusion above
 does not imply generic `Can*` derivations or classical-family composition
-bridges; see [Indexed limitations](indexed.md#limitations).
+bridges; see [Indexed limitations](../optics/indexed.md#limitations).
 
 For the capability-backed constructors, two ways to turn one into evidence — bind it as an optic given (the
 capability derivations do the rest), or skip optics entirely with a direct capability
@@ -261,4 +289,4 @@ In a hot inner loop where the optic is statically known, call the concrete optic
 the fused members and `inline` composition are the fastest path, and a capability bound
 through the *derived given* pays a per-summon wrapper. On concrete optics the capability
 methods **are** the fused members, so ordinary API seams lose nothing. Numbers:
-[capability dispatch benchmarks](benchmarks.md#capability-dispatch).
+[capability dispatch benchmarks](../benchmarks.md#capability-dispatch).

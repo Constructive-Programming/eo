@@ -23,7 +23,7 @@ This is the inventory, the verdict per site, and what changed.
   success while writing nothing — a product decision, not a mechanical fix (P1 below).
 - **`core`, `laws`, `zio`, `kyo`, `schemes`, `generics` contain no exception-based control flow at
   all.** Every `throw` there is a JDK collection contract, an unreachable invariant guard, or the
-  documented poisoned read of `Unfold.algebra`.
+  documented poisoned read of `Unfold.algebra` (since removed: #117 P1 made it unrepresentable).
 
 ## How to re-run the inventory
 
@@ -136,7 +136,7 @@ the name.
 | `core/.../MultiFocus.scala:94` (`MultiFocusFromList[Option]`) | **Keep.** `Option`'s carrier cardinality is 0/1 by construction; reachable only if a user hand-writes an optic that lies about its focus count. |
 | `core/.../PSVec.scala:191`, `:194`, `:204` | **Keep.** JDK collection contract (`apply` out of bounds, `head` on empty). Anything else makes `PSVec` the odd collection out. |
 | `jsoniter/.../JsonSlice.scala` (`JsonSlice.apply(bytes, offset, length)`, `Objects.checkFromIndexSize`; added 2026-10-25, and reached by the `bytes.jsonSlice(offset, length)` extension; `JsonSlice(ByteBuffer)` takes its range from the buffer and cannot fail) | **Keep.** JDK range contract (`Arrays.copyOfRange`, `ByteBuffer.wrap`, jsoniter-scala's own `readFromSubArray`): a fail-fast check at the boundary, so no optic ever scans an out-of-range slice. Offsets are the caller's arithmetic over an array it holds, not data read off the wire — unlike a path (B), there is no input a caller would want to recover from. |
-| `core/.../optics/Unfold.scala:127` | **Keep.** `Unfold.algebra` has no `Applicative[F]`, so the vestigial `to: () => F[Unit]` has no lawful inhabitant; the throw marks the read side unavailable and no build-only operation touches it. Pinned by `UnfoldSpec`. |
+| `core/.../optics/Unfold.scala:127` | **Fixed (#117 P1).** `Unfold` is now `Optic[Nothing, T, Nothing, B, Forget[F]]`: the read side is unrepresentable (`to(s: Nothing) = s`), so the vestigial `to` and its throw are gone. `UnfoldSpec` pins that read-side operations do not type-check. |
 
 ### G. Throwing callback contracts (user code must throw)
 

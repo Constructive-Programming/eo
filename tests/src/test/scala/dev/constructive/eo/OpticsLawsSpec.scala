@@ -225,14 +225,14 @@ class OpticsLawsSpec extends Specification with CheckAllHelpers:
 
   val sumUnfold: Unfold[Int, Int, List] = Unfold((xs: List[Int]) => xs.sum)
 
-  // covers: Unfold.apply over List (Applicative carrier — full RuleSet incl. the vestigial law)
+  // covers: Unfold.apply over List
   checkAll(
     "Unfold[Int, Int, List] — sum",
     new UnfoldTests[Int, Int, List]:
       val laws = new UnfoldLaws[Int, Int, List]:
         val unfold = sumUnfold
         val reference = (xs: List[Int]) => xs.sum
-    .unfoldApplicative,
+    .unfold,
   )
 
   val evalUnfold: Unfold[Int, Int, BinF] = Unfold.algebra[Int, Int, BinF] {
@@ -240,7 +240,7 @@ class OpticsLawsSpec extends Specification with CheckAllHelpers:
     case BinF.BranchF(l, r) => l + r
   }
 
-  // covers: Unfold.algebra over a pattern functor (Functor-only RuleSet — no Applicative[BinF])
+  // covers: Unfold.algebra over a pattern functor (no Applicative[BinF])
   checkAll(
     "Unfold[Int, Int, BinF] — pattern-functor algebra",
     new UnfoldTests[Int, Int, BinF]:

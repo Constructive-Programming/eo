@@ -55,7 +55,7 @@ optic composes across the seam through the same `.andThen` as
 everything else on this page. When you need a Prism the macro can't
 express — a validating match, a normalising re-build — the
 hand-rolled `Prism[S, A](sel, emb)` constructor takes the match
-explicitly; see [Generics → `prism[S, A]`](../generics.md) for what
+explicitly; see [Generics → `prism[S, A]`](../integrations/generics.md) for what
 the derivation covers (enums, sealed traits, union types) and the
 full story on the NamedTuple focus.
 
@@ -115,10 +115,10 @@ to a fixpoint. `plate[S]` descends into direct `S` fields, containers
 (`Option[S]`, `List[S]`, `Vector[S]`, `ArraySeq[S]`, `Seq[S]`, `Array[S]`,
 or any `F[S]: Traverse`), and Scala 3 union types — `plate[Stm | Expr | Var]`,
 O'Connor's *Multiplate* (see
-[Generics → Multiplate families](../generics.md#multiplate-families)),
+[Generics → Multiplate families](../integrations/generics.md#multiplate-families)),
 rewritten at one root sort via `Plated.everywhereIn` — leaving non-`S`
 fields like `Lam`'s `bind: String` as skeleton. See
-[Generics → `plate[S]`](../generics.md).
+[Generics → `plate[S]`](../integrations/generics.md).
 
 **Source:** Mitchell & Runciman — *Uniform Boilerplate and List
 Processing* (Uniplate),
@@ -206,7 +206,7 @@ The focus arrives in selector order, so `nt.quantity` and
 `nt.price` are named — the lambda reads like the business rule it
 encodes. The same `lineValue` optic also writes (`.modify` to
 re-price every line); the fold is just the read-side escape. See
-[Generics → Multi-field Lens](../generics.md) for the full treatment
+[Generics → Multi-field Lens](../integrations/generics.md) for the full treatment
 of the NamedTuple focus.
 
 **Source:** eo internal; fold framing from Penner — *Optics
@@ -217,7 +217,7 @@ By Example* ch. 7, <https://leanpub.com/optics-by-example/>.
 A `Lens` sees one value; a `Traversal` visits a container's elements.
 `Indexed` addresses a fixed index space, while `MultiFocus[F]`
 supports container traversal and aggregation. The two recipes below
-show that distinction; see the [MultiFocus reference](../multifocus.md).
+show that distinction; see the [MultiFocus reference](../optics/multifocus.md).
 
 ### Recipe A — Adjust a fixed-index configuration
 
@@ -272,7 +272,7 @@ open. For effectful per-element rewrites, use container traversal.
 
 For nested environment/channel settings, type-changing writes, and
 labelled sensor grids that retain per-row metadata, continue with
-[Indexed: Grates and Glasses](../indexed.md).
+[Indexed: Grates and Glasses](../optics/indexed.md).
 
 **Source:** Penner — *Grate: yet another optic*,
 <https://chrispenner.ca/posts/grate>.
@@ -349,7 +349,7 @@ val stdDev   = math.sqrt(variance)
   can express.
 
 Why distinct flavours, rather than one derived automatically? The
-[MultiFocus reference](../multifocus.md#why-two-collect-variants) has
+[MultiFocus reference](../optics/multifocus.md#why-two-collect-variants) has
 the answer.
 
 **Sources:** Penner — *Kaleidoscopes: lenses that never die*,
@@ -385,7 +385,7 @@ val userStreet = codecPrism[SiteUser].address.street
 
 ```scala mdoc
 val userJson = SiteUser("Alice", UserAddress("Main St", 12345)).asJson
-userStreet.modifyUnsafe(_.toUpperCase)(userJson).noSpacesSortKeys
+userStreet.modify(_.toUpperCase)(userJson).map(_.noSpacesSortKeys)
 ```
 
 The
@@ -396,10 +396,11 @@ whole payload, so the gap grows from ~3× on a tiny record to ~190× on a large
 one. circe-optics' analogous `root.user.address.street` surface forces a full
 decode per level; eo's cursor walk does not.
 
-The `*Unsafe` suffix opts out of the failure channel; the default
-`modify` returns `Ior[Chain[JsonFailure], Json]`, so a silent
-no-op edit tells you which step refused — the
-[circe integration's failure flow](../integrations/circe.md#failure-flow)
+`modify` returns `Conditional[JsonFailure, Json]` — the new document
+itself, or a `Rejection` naming the step that refused (a missing
+path is refused under the default `ConditionalMode.Strict`; build the prism
+with `ConditionalMode.Lenient` to pass such documents through unchanged).
+The [circe integration's failure flow](../integrations/circe.md#failure-flow)
 covers routing it.
 
 **Source:** eo internal (`JsonPrism`); related to circe-optics'
@@ -423,12 +424,13 @@ import dev.constructive.eo.docs.{Basket, Item}
 val basket = Basket("Alice", Vector(Item("apple", 1.0), Item("pear", 2.0)))
 val everyItemName = codecPrism[Basket].items.each.name
 
-everyItemName.modifyUnsafe(_.toUpperCase)(basket.asJson).noSpacesSortKeys
+everyItemName.modify(_.toUpperCase)(basket.asJson).map(_.noSpacesSortKeys)
 ```
 
-Per-element failures to decode accumulate into
-`Ior.Both(chain, partialJson)` on the default surface — the
+The array write is all-or-nothing: elements that fail to decode
+are collected into one `Rejection` and no partial document is
+returned (under `ConditionalMode.Lenient` they are skipped instead) — the
 [circe integration's failure flow](../integrations/circe.md#failure-flow)
-shows how to route the chain.
+shows how to route the failures.
 
 **Source:** eo internal (`JsonTraversal`).

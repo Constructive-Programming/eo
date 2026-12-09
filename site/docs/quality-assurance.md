@@ -33,7 +33,7 @@ see [Regenerating these numbers](#regenerating-these-numbers).
 
 Every `(outer family ∘ inner family)` pair either composes — *import-free and
 without a type ascription*, landing at the strength described in the
-[optic taxonomy](optics.md) — or it does **not** compile, because the cell is
+[optic taxonomy](optics/README.md) — or it does **not** compile, because the cell is
 void by design (building through a non-invertible optic, writing through a
 read-only one, reading through a write-only one). The grid is the pass/fail
 projection of
@@ -57,7 +57,7 @@ ascription, that spec goes red.
 | **review** | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
 | **unfold** | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
 
-*✓ composes import-free at the strength shown in the [optic taxonomy](optics.md); ✗ does not compile (void by design — building through a read-only optic, reading through a write-only one, etc.). 87 composing / 34 void cells, pinned by `CompositionMatrixSpec`.*
+*✓ composes import-free at the strength shown in the [optic taxonomy](optics/README.md); ✗ does not compile (void by design — building through a read-only optic, reading through a write-only one, etc.). 87 composing / 34 void cells, pinned by `CompositionMatrixSpec`.*
 
 *✓ is a **typing claim**: the chain resolves with no expected-type ascription and no `given` imports, landing at the family shown. It does not say the composite is *behaved* — runtime semantics are pinned by behaviour specs (`MultiFocusCrossFamilySpec` for the container carrier's composition rules). The grid is also carrier-level: `trav` and `fold` describe `MultiFocus[PSVec]` (the `Traversal` class, `each`, `Plated`); the fixed-index `Indexed` prototype has its own table below.*
 
@@ -79,8 +79,8 @@ writable-outer `Optic` extension, not a Glass Composer bridge;
 `modify.andThen(glass)` is not supported.
 
 <p align="center">
-  <a href="optics.md#indexed">Indexed reference</a> ·
-  <a href="multifocus.md#composition-limits">Composition limits</a>
+  <a href="optics/indexed.md">Indexed reference</a> ·
+  <a href="optics/multifocus.md#composition-limits">Composition limits</a>
 </p>
 
 <!-- BEGIN GENERATED: grate -->
@@ -354,19 +354,24 @@ A deep-`transform` test is still worth having as a **stack-safety** test — but
 it will not kill the four `Plated:250` mutants, so it must be justified on its
 own terms.
 
-#### `circe` — 6 (all of circe's survivors)
+#### `circe` — 4 (all of circe's survivors)
+
+Measured on 2026-12-08, after the fallible-write rework (`project
+circeIntegrationJVM; stryker`): 54 killed, 4 survived, none uncovered. The
+generated table above still shows the last release's run.
 
 | file | line:col | mutation | why it cannot be killed |
 |---|---|---|---|
-| `JsonFocus.scala` | 79:10 | `path.length == 0` → `false` (`navigateForWrite`) | Falls through to `readPath(json, [])`, which returns `Right(json)` at `i = 0`; the deferred writer then evaluates to `encoder(b)`, exactly the shortcut's value. |
-| `JsonFocus.scala` | 103:10 | `path.length == 0` → `false` (`modifyImpl`) | `modifyPath(json, [])(f)` applies `f` at `i = 0`; a decode failure still aborts via `miss` and `getOrElse(json)` returns the input, as the shortcut does. |
-| `JsonFocus.scala` | 117:10 | `path.length == 0` → `false` (`placeImpl`) | `modifyPath(json, [])(_ => encoder(a))` is `encoder(a)`. |
-| `JsonFocus.scala` | 138:10 | `path.length == 0` → `false` (`placeIor`) | Same, wrapped as `Ior.Right`. |
-| `JsonWalk.scala` | 37:12 | `i >= path.length` → `==` (`readPath` loop) | `i` starts at 0 and the only recursive call is `i + 1` from inside the `i < path.length` arm. |
-| `JsonWalk.scala` | 89:12 | `i >= path.length` → `==` (`modifyPath` loop) | Same. |
+| `JsonFocus.scala` | 121:10 | `path.length == 0` → `false` (`Leaf.to`) | Falls through to `readPath(json, [])`, which returns `Right(json)` at `i = 0`; the same decode runs, and the deferred writer evaluates `modifyPath(json, [])(_ => encoder(b))`, which is `encoder(b)` — exactly the shortcut's value. |
+| `JsonFocus.scala` | 141:10 | `path.length == 0` → `false` (`Leaf.create`) | `modifyPath(json, [])(_ => encoder(a))` is `encoder(a)`, and settling a walk that did not miss returns it unchanged. |
+| `JsonWalk.scala` | 39:12 | `i >= path.length` → `==` (`readPath` loop) | `i` starts at 0 and the only recursive call is `i + 1` from inside the `i < path.length` arm. |
+| `JsonWalk.scala` | 100:12 | `i >= path.length` → `==` (`modifyPath` loop) | Same. |
 
-The *other* array-bounds check in this file (`JsonWalk.scala:51`,
-`readPath`'s `idx` guard) is **not** equivalent — it survived for years because
+The fused `write` and `transform` have no root shortcut, so the two mutants the
+old `modifyImpl` / `placeIor` shortcuts carried are gone with them.
+
+The *other* copy of the array-bounds check in this file (`JsonWalk.scala:53`,
+`readPath`) is **not** equivalent — it survived for years because
 `JsonIndexBoundsSpec` drove only the write twin, and a differential oracle
 killed all six of its variants in 2026-09.
 

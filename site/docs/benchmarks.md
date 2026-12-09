@@ -192,7 +192,7 @@ copy that dwarfs the carrier difference).
 
 ## Capability dispatch
 
-`CapsBench` backs the [capabilities](capabilities.md) doctrine — "consume via capability,
+`CapsBench` backs the [capabilities](decisions/capabilities.md) doctrine — "consume via capability,
 construct via optic" — with four variants per operation on the canonical `Order`:
 
 - `*Direct` — receiver typed as the concrete class (`GetReplaceLens`, `ForgetFold`): the
@@ -237,8 +237,7 @@ re-deriving the capability on every call of a generic method, costs ~0.35 ns ove
 The three integration benches share **one realistic `Order` document** — deep
 (`customer.address.street`, depth 3), wide (≥5 fields per level), and arrayed
 (`lines`) — so the JSON/Avro backends are directly comparable. Baselines per
-metric: `eo` (this library's optic, plus the default `Ior`-bearing surface where it
-differs), `naive` (`decode → copy → re-encode`), `monocle` (decode → Monocle
+metric: `eo` (this library's optic), `naive` (`decode → copy → re-encode`), `monocle` (decode → Monocle
 optic → encode), and backend-specific honest comparators (circe's `hcursor` /
 `direct` AST edits; jsoniter's hand-rolled partial-scan `native`).
 
@@ -251,35 +250,45 @@ work, where every approach must visit every element.
 
 Scalar deep edit, `customer.address.street`:
 
-| size | eo (Unsafe) | eo (Ior) | hcursor | direct | naive | monocle | eo vs naive |
-|--:|--:|--:|--:|--:|--:|--:|--:|
-| 8   | 789 | 762 | 818 | 767 |   2 568 |   2 580 |   3.3× |
-| 64  | 783 | 776 | 819 | 772 |  17 028 |  17 115 |    22× |
-| 512 | 768 | 758 | 808 | 770 | 146 554 | 139 478 |   191× |
+| size | eo | hcursor | direct | naive | monocle | eo vs naive |
+|--:|--:|--:|--:|--:|--:|--:|
+| 8   | 1 358 | 1 369 | 1 256 |   3 347 |   3 582 |  2.5× |
+| 64  | 1 317 | 1 357 | 1 235 |  21 584 |  22 447 |   16× |
+| 512 | 1 318 | 1 397 | 1 275 | 243 972 | 259 473 |  185× |
 
-The edit is **flat** (~0.78 µs and 2 720 B/op at any size); `naive` / `monocle`
-scale with the whole payload (908 040 B/op for `naive` at 512). `direct`
-`JsonObject` surgery is the hand form `JsonPrism` mirrors, and the two are within
-noise of each other; `hcursor` is ~5 % slower. On this scalar path the `Ior`
-surface is within noise of `*Unsafe` (≤~30 ns); the per-element `Ior` cost shows
-up only on the array traversal below.
+The edit is **flat** (~1.3 µs and 2 720 B/op at any size); `naive` / `monocle`
+scale with the whole payload (17 KB/op at 8 line items, 908 KB/op at 512).
+`direct` `JsonObject` surgery is the fastest hand form (what `JsonPrism`
+mirrors); `hcursor` is competitive. There is one `eo` column: since 2.0 every
+write returns `Conditional[JsonFailure, Json]`, and a hit costs the same in
+`ConditionalMode.Strict` and `ConditionalMode.Lenient` — the mode only decides what a miss
+returns. A write that does not land is cheap: a lenient miss allocates 72 B/op,
+a strict miss 104 B/op, and a focus that does not decode refuses in ~50 ns
+(232 B/op) without rebuilding anything.
 
 Array write-traversal, `lines[*].name`:
 
-| size | eo (Unsafe) | eo (Ior) | hcursor | direct | naive | monocle |
-|--:|--:|--:|--:|--:|--:|--:|
-| 8   |   3 024 |   3 201 |   3 024 |   3 037 |   2 726 |   2 980 |
-| 64  |  22 509 |  24 182 |  22 534 |  21 997 |  18 528 |  19 849 |
-| 512 | 184 007 | 195 919 | 185 295 | 182 919 | 155 784 | 186 156 |
+| size | eo | hcursor | direct | naive | monocle |
+|--:|--:|--:|--:|--:|--:|
+| 8   |   4 869 |   5 141 |   4 722 |   3 586 |   4 095 |
+| 64  |  37 218 |  38 112 |  33 874 |  25 124 |  28 566 |
+| 512 | 301 760 | 296 217 | 287 325 | 260 230 | 357 921 |
+
+These two tables were re-measured on 2026-12-08, on a different machine from
+the rest of this page (2 forks × 5 iterations; the error is up to ±10% on the
+array rows): compare within a table, not with the Avro and jsoniter numbers
+below.
 
 Honest result: a whole-array rewrite is O(elements) for everyone, so the cursor
-walk has no *structural* edge. EO's `JsonTraversal` lands on the hand-written
-cursor / AST forms (`eo` ≈ `hcursor` ≈ `direct`, within ~2 %) and within ~±13 % of
-decode-modify-encode through Monocle, but it trails `naive` by ~1.1–1.2× — a bulk
-decode-map-encode is the most cache-friendly way to rewrite *every* element. It
-does allocate less: 622 195 B/op at 512 against `naive`'s 965 273 and Monocle's
-1 121 776. The `Ior` surface adds ~6–7 % on this path. Reach for JSON traversals
-for composition, diagnostics, and pinpoint edits, not raw whole-array throughput.
+walk has no *structural* edge — but EO's `JsonTraversal` now lands right on the
+hand-written cursor / AST forms (`eo` ≈ `hcursor` ≈ `direct`), after the
+per-element path stopped re-allocating its walk state (`JsonWalk` uses flat
+index loops, not per-element `Array→Vector`/`zip`/`foldRight`). It trails
+`naive` by 1.2–1.5× — a bulk decode-map-encode is the most cache-friendly way
+to rewrite *every* element — and allocates about a third less (620 KB/op
+against 965 KB/op at 512) — so reach for JSON traversals for composition, diagnostics, and
+pinpoint edits, not raw whole-array throughput. (Avro below is the opposite,
+because its per-element decode is so costly.)
 
 ### avro — `AvroPrism` / `AvroTraversal` over `IndexedRecord`
 
@@ -511,7 +520,7 @@ fold the `cata` tree, `elgot` runs from the `hylo` seed, `apo` / `futu` build th
 
 (— = no monadic variant benched.) The honest reading: typed eo allocates exactly
 what droste does on all three schemes — one layer per node, the floor for an
-`F[A] => A` algebra (see [Recursion schemes](schemes.md)) — but takes ~1.3–1.5×
+`F[A] => A` algebra (see [Recursion schemes](optics/schemes.md)) — but takes ~1.3–1.5×
 droste's time; the untyped form allocates ~40 % less than droste on `cata` yet is
 slower everywhere, and on `ana` it costs ~2.1× droste's time and ~1.8× its bytes,
 so prefer the typed form for builds. Plain recursion beats typed eo by ~3–7.5× (droste

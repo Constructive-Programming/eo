@@ -78,7 +78,7 @@ end AvroOpticOps
 
 /** Per-element accumulator for [[AvroTraversal]] — folds an `Ior`-bearing element rewrite over a
   * `Vector[Any]` (the runtime element values of an Avro array) and lifts the (chain, vector) pair
-  * to a single `Ior`. Mirrors `dev.constructive.eo.circe.JsonTraversalAccumulator` line-for-line.
+  * to a single `Ior`. Mirrors the element read of `dev.constructive.eo.circe.JsonTraversal.getAll`.
   */
 private[avro] object AvroTraversalAccumulator:
 

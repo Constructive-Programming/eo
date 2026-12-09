@@ -1,9 +1,9 @@
 package dev.constructive.eo.circe
 
 import cats.data.Ior
-import dev.constructive.eo.data.Affine
-import dev.constructive.eo.laws.discipline.{OptionalTests, SeamTests, TargetingTests}
-import dev.constructive.eo.laws.{OptionalLaws, SeamLaws, TargetingLaws}
+import dev.constructive.eo.data.{Affine, Conditional, ConditionalMode}
+import dev.constructive.eo.laws.discipline.{ConditionalWriteTests, SeamTests, TargetingTests}
+import dev.constructive.eo.laws.{ConditionalWriteLaws, SeamLaws, TargetingLaws}
 import dev.constructive.eo.optics.Optic
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.syntax.*
@@ -14,43 +14,42 @@ import org.specs2.ScalaCheck
 import org.specs2.mutable.Specification
 import org.typelevel.discipline.specs2.mutable.Discipline
 
-/** Unit 6: witness that [[JsonPrism]] is a lawful Optional (`Affine`-carried), plus ScalaCheck
-  * property coverage against both the default Ior surface and the `*Unsafe` escape hatches.
+/** Unit 6: witness that [[JsonPrism]] is a lawful fallible optic (`Affine`-carried, writes
+  * `Conditional[JsonFailure, Json]`), plus ScalaCheck property coverage of the member write
+  * surface.
   *
-  * The discipline `OptionalTests` RuleSet runs against the *trait binding* — the generic
-  * `Optic[Json, Json, A, A, Affine]` supertype — on a full-cover fixture. Beyond it, the root
-  * reverseGet round-trips (still honest for the full-cover prism) and the drilled-seam Optional
-  * laws (the sibling-preserving generic-extension path the old `Either` carrier got wrong) are
-  * witnessed explicitly. forAll properties exercise the Ior-bearing default surface.
+  * The discipline `ConditionalWriteTests` RuleSet runs against the generic `Optic` supertype on a
+  * full-cover fixture, in both `ConditionalMode`s. Beyond it, the root reverseGet round-trips
+  * (still honest for the full-cover prism) and the drilled-seam laws (the sibling-preserving
+  * generic-extension path the old `Either` carrier got wrong) are witnessed explicitly on a lenient
+  * prism read back through [[JsonFieldsPrismLawsSpec.settled]].
   */
 class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCheck:
 
   import JsonSpecFixtures.Person
   import JsonFieldsPrismLawsSpec.*
   import JsonFieldsPrismLawsSpec.given
+  import JsonPrismFixtures.given_Arbitrary_JsonFailure
 
-  // ---- discipline OptionalLaws ------------------------------------
+  // ---- discipline ConditionalWriteLaws --------------------------------
   //
-  // JsonPrism is now `Affine`-carried (an Optional, not a Prism): a drilled focus lives inside a
-  // document, so rebuilding needs the siblings, which a Prism's reverseGet can't see. The honest
-  // discipline ruleset is `OptionalTests`, run against a FULL-COVER fixture where
-  // `modify(identity)` reproduces the source Json structurally (circe `Json` `==` is structural,
-  // so this holds cleanly).
+  // JsonPrism is `Affine`-carried (an Optional, not a Prism): a drilled focus lives inside a
+  // document, so rebuilding needs the siblings, which a Prism's reverseGet can't see. Its writes
+  // can be refused, so the honest discipline ruleset is `ConditionalWriteTests`, run against a
+  // full-cover fixture, through the prism's own fused writes — once per `ConditionalMode`.
   //
   // Migrating Prism→Optional drops the two reverseGet round-trip laws — but those were only ever
   // honest for a full-cover / root prism, and we RE-ADD them explicitly below (root reverseGet
   // round-trips) PLUS gain new drilled-seam Optional coverage (the drilled generic extension,
   // which the old Either carrier got wrong: siblings dropped). Net: more laws, not fewer.
-  val pairPrism: Optic[Json, Json, PairFocus, PairFocus, Affine] =
-    codecPrism[Pair].fields(_.a, _.b)
-
-  checkAll(
-    "JsonPrism — codecPrism[Pair].fields(_.a, _.b) (full cover, Optional)",
-    new OptionalTests[Json, PairFocus]:
-      val laws: OptionalLaws[Json, PairFocus] = new OptionalLaws[Json, PairFocus]:
-        val optional = pairPrism
-    .optional,
-  )
+  for m <- ConditionalMode.values do
+    checkAll(
+      s"JsonPrism — codecPrism[Pair].fields(_.a, _.b) (full cover, ConditionalWrite, $m)",
+      new ConditionalWriteTests[Json, PairFocus, JsonFailure]:
+        val laws: ConditionalWriteLaws[Json, PairFocus, JsonFailure] =
+          JsonPrismFixtures.fallibleLaws(codecPrism[Pair](m).fields(_.a, _.b), m)
+      .fallibleWrite,
+    )
 
   // Retain the two Prism round-trip laws the discipline migration drops — still honest for the
   // ROOT full-cover prism, whose `reverseGet` re-encodes the whole document.
@@ -75,13 +74,17 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
   // Hits (a Pair JSON would Miss and the law would pass vacuously).
   private val arbPersonJson: Arbitrary[Json] = Arbitrary(arbPerson.arbitrary.map(_.asJson))
 
+  /** The shared seam laws on a lenient prism drilled into a Person document. */
+  private def drilledSeam[A](prism: JsonPrism[A])(using Arbitrary[A], Cogen[A]) =
+    new SeamTests[Json, A]:
+      val laws: SeamLaws[Json, A] = new SeamLaws[Json, A]:
+        val optic = settled(prism)
+        val eqv = (a: Json, b: Json) => a == b
+    .seam(using arbPersonJson, summon[Arbitrary[A]], summon[Cogen[A]])
+
   checkAll(
     "JsonPrism drilled seam — codecPrism[Person].field(_.name)",
-    new SeamTests[Json, String]:
-      val laws: SeamLaws[Json, String] = new SeamLaws[Json, String]:
-        val optic = codecPrism[Person].field(_.name)
-        val eqv = (a: Json, b: Json) => a == b
-    .seam(using arbPersonJson, summon[Arbitrary[String]], summon[Cogen[String]]),
+    drilledSeam(codecPrism[Person](ConditionalMode.Lenient).field(_.name)),
   )
 
   // The multi-field drilled analogue: `.fields(_.name, _.age)` on a Person leaves `address` as the
@@ -92,12 +95,7 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
   // across a MULTI-focus rebuild, which the single-`.field` seam above cannot.
   checkAll(
     "JsonPrism drilled .fields seam — codecPrism[Person].fields(_.name, _.age) (sibling: address)",
-    new SeamTests[Json, NameAge]:
-      val laws: SeamLaws[Json, NameAge] = new SeamLaws[Json, NameAge]:
-        val optic: Optic[Json, Json, NameAge, NameAge, Affine] =
-          codecPrism[Person].fields(_.name, _.age)
-        val eqv = (a: Json, b: Json) => a == b
-    .seam(using arbPersonJson, summon[Arbitrary[NameAge]], summon[Cogen[NameAge]]),
+    drilledSeam(codecPrism[Person](ConditionalMode.Lenient).fields(_.name, _.age)),
   )
 
   // ---- discipline TargetingLaws: the EXTRINSIC reference -----------
@@ -110,7 +108,7 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
     "JsonPrism targeting — codecPrism[Person].field(_.name) targets circe's own name",
     new TargetingTests[Json, String, Affine]:
       val laws: TargetingLaws[Json, String, Affine] = new TargetingLaws[Json, String, Affine]:
-        val optic = codecPrism[Person].field(_.name)
+        val optic = settled(codecPrism[Person](ConditionalMode.Lenient).field(_.name))
         def read(json: Json) = optic.getOption(json)
         val refGet = (json: Json) => json.as[Person].toOption.map(_.name)
         val refReplace = (json: Json, name: String) =>
@@ -121,48 +119,56 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
     .targeting(using arbPersonJson, summon[Arbitrary[String]], summon[Cogen[String]]),
   )
 
-  // ---- forAll properties on the default Ior surface ---------------
+  // ---- forAll properties on the member write surface -------------
   //
-  // 2026-04-29 consolidation: 5 forAll-property blocks → 1 composite forAll. The discipline
-  // PrismTests checkAll above stays 1:1 (each named law preserved).
+  // 2026-04-29 consolidation: 5 forAll-property blocks → 1 composite forAll.
 
-  // covers: modify(identity) on valid Person JSON === Ior.Right(inputJson),
-  //   modify(f) on valid Person JSON === Ior.Right(modifyUnsafe(f)) on the happy path,
+  // covers: modify(identity) on valid Person JSON returns the input,
+  //   member modify(f) == the generic Optic-seam modify(f) on the happy path,
   //   get(valid json) decodes to a NameAge whose name/age match the Person,
-  //   placeUnsafe-then-getOptionUnsafe round-trips the focus,
+  //   place-then-getOptionUnsafe round-trips the focus,
   //   two-step modify on disjoint fields == composed single .fields modify
-  "JsonFieldsPrism default-Ior surface forAll: modify-id / parity / get / round-trip / compose" >> forAll {
+  "JsonFieldsPrism member write surface forAll: modify-id / parity / get / round-trip / compose" >> forAll {
     (p: Person, suffix: String, newName: String, newAge: Int) =>
       val json = p.asJson
-      val L = codecPrism[Person].fields(_.name, _.age)
-      val f: NameAge => NameAge = nt => (name = nt.name + suffix, age = nt.age)
+      val nameAge = codecPrism[Person].fields(_.name, _.age)
+      val seam: Optic[Json, Conditional[JsonFailure, Json], NameAge, Conditional[
+        JsonFailure,
+        NameAge
+      ], Affine] =
+        nameAge
+      val addSuffix: NameAge => NameAge = nt => (name = nt.name + suffix, age = nt.age)
+      val written: NameAge = (name = newName, age = newAge)
 
-      val modIdOk = L.modify(identity[NameAge])(json) == Ior.Right(json)
-      val parityOk = L.modify(f)(json) == Ior.Right(L.modifyUnsafe(f)(json))
+      val modIdOk = nameAge.modify(identity[NameAge])(json) == json
+      val parityOk = nameAge.modify(addSuffix)(json) == seam.modify(addSuffix)(json)
+      val getOk = nameAge.get(json) == Ior.Right((name = p.name, age = p.age))
+      val roundTripOk =
+        nameAge.place(written)(json).toEither.toOption.flatMap(nameAge.getOptionUnsafe(_)) ==
+          Some(written)
 
-      val getOk = L.get(json) match
-        case Ior.Right(nt) => nt.name == p.name && nt.age == p.age
-        case _             => false
-
-      val nt: NameAge = (name = newName, age = newAge)
-      val roundTripOk = L.getOptionUnsafe(L.placeUnsafe(nt)(json)) match
-        case Some(read) => read.name == newName && read.age == newAge
-        case None       => false
-
-      val nameL = codecPrism[Person].field(_.name)
-      val ageL = codecPrism[Person].field(_.age)
-      val stepByStep =
-        ageL.modifyUnsafe((i: Int) => i + 1)(nameL.modifyUnsafe((s: String) => s.toUpperCase)(json))
-      val both =
-        L.modifyUnsafe((nt: NameAge) => (name = nt.name.toUpperCase, age = nt.age + 1): NameAge)(
-          json
+      val upperName = codecPrism[Person].field(_.name).modify((s: String) => s.toUpperCase)
+      val incAge = codecPrism[Person].field(_.age).modify((i: Int) => i + 1)
+      val composeOk = upperName(json).toEither.toOption.map(incAge) ==
+        Some(
+          nameAge
+            .modify((nt: NameAge) => (name = nt.name.toUpperCase, age = nt.age + 1): NameAge)(json)
         )
-      val composeOk = stepByStep == both
 
       modIdOk && parityOk && getOk && roundTripOk && composeOk
   }
 
 object JsonFieldsPrismLawsSpec:
+
+  /** A circe prism read back as a total `Optic[Json, Json, A, A, Affine]` for the `T = S` law
+    * suites (seam, targeting): a write that lands is its document, and a rejection becomes
+    * `Json.Null`, which no generated source equals — so any refusal fails those laws.
+    */
+  def settled[A](p: JsonPrism[A]): Optic[Json, Json, A, A, Affine] =
+    new Optic[Json, Json, A, A, Affine]:
+      type X = p.X
+      def to(s: Json): Affine[X, A] = p.to(s)
+      def from(x: Affine[X, A]): Json = p.from(x).getOrElse(Json.Null)
 
   // `Address` / `Person` come from `JsonSpecFixtures`; `Pair` and the
   // NamedTuple aliases stay here.

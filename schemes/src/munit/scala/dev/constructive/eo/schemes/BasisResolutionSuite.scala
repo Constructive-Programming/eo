@@ -1,7 +1,7 @@
 package dev.constructive.eo
 package schemes
 
-import optics.{Fold, Getter, Unfold}
+import optics.{Fold, Getter}
 import samples.{Bin, BinF}
 import samples.TypedFixtures.*
 
@@ -28,11 +28,6 @@ class BasisResolutionSuite extends munit.FunSuite:
     assert(compileErrors("summon[CanGet[Bin, BinF[Bin]]]").nonEmpty)
     assert(compileErrors("summon[CanReverseGet[Bin, BinF[Bin]]]").nonEmpty)
     assert(compileErrors("summon[CanFold[Unit, Unit]]").nonEmpty)
-  }
-
-  test("an Unfold.algebra made a given is reachable by CanFold, and its vestigial read throws") {
-    given Unfold[Int, Int, BinF] = binSum
-    intercept[UnsupportedOperationException](().foci[Unit])
   }
 
   test("explicit type arguments select the scheme's own parameters") {

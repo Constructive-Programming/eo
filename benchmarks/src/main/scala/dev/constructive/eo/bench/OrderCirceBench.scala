@@ -3,20 +3,28 @@ package bench
 
 import scala.compiletime.uninitialized
 
-import cats.data.{Chain, Ior}
 import io.circe.Json
 import io.circe.syntax.*
 
 import fixture.*
 import circe.JsonFailure
+import data.Conditional
 
 /** Canonical-schema circe bench (plan 009, Phase 1 proof-of-concept).
   *
   * One realistic [[Order]] document, two foci, four baselines side-by-side per metric so a single
   * JMH report row tells the whole story:
   *
-  *   - `eo*` / `eoIor*` — the EO `JsonPrism` / `JsonTraversal` (silent `*Unsafe` hot path and the
-  *     default `Ior`-bearing surface).
+  *   - `eo*` — the EO `JsonPrism` / `JsonTraversal` `modify`, returning
+  *     `Conditional[JsonFailure, Json]` (the document itself on success). The street focus adds
+  *     three failure rows: `eoStreetStrictMiss` (the street is absent: a `Rejection` with the
+  *     walk's reason), `eoStreetLenientMiss` (same document, `ConditionalMode.Lenient`: the input
+  *     passes through) and `eoStreetRejected` (a hit whose write function refuses). The whole-focus
+  *     writes are paired: `eoStreetPlace` (a partial put: decodes the old street, then writes)
+  *     against `eoStreetCreate` (writes at the path, decoding nothing). Two more cover a street
+  *     that does not decode (present but not a string): `eoStreetUnreadable` (a lenient `modify`
+  *     refuses with `DecodeFailed` — it used to pass the document through) and
+  *     `eoStreetCreateUnreadable` (`create` overwrites it).
   *   - `naive*` — decode the whole `Order`, rebuild via `copy`, re-encode (what you'd write without
   *     optics).
   *   - `hcursor*` — circe's `HCursor` navigation. `.top` replays the zipper to rebuild the root, so
@@ -35,7 +43,7 @@ import circe.JsonFailure
   */
 class OrderCirceBench extends JmhDefaults:
 
-  import DomainCirce.{namesTraversal, namesTraversalIor, streetPrism, given}
+  import DomainCirce.{namesTraversal, refuseStreet, streetPrism, streetPrismLenient, given}
 
   @Param(Array("8", "64", "512"))
   var size: Int = uninitialized
@@ -43,18 +51,54 @@ class OrderCirceBench extends JmhDefaults:
   var order: Order = uninitialized
   var json: Json = uninitialized
 
+  /** [[json]] without `customer.address.street` — the miss rows' document. */
+  var streetless: Json = uninitialized
+
+  /** [[json]] with `customer.address.street` a number — the document of the rows whose street does
+    * not decode.
+    */
+  var streetCorrupt: Json = uninitialized
+
   @Setup(Level.Iteration)
   def init(): Unit =
     order = Domain.mkOrder(size)
     json = order.asJson
+    streetless =
+      json.hcursor.downField("customer").downField("address").downField("street").delete.top.get
+    streetCorrupt = json
+      .hcursor
+      .downField("customer")
+      .downField("address")
+      .downField("street")
+      .set(Json.fromInt(1))
+      .top
+      .get
 
   // ---- depth-3 scalar: customer.address.street ----------------------
 
-  @Benchmark def eoStreet: Json =
-    streetPrism.modifyUnsafe(_.toUpperCase)(json)
-
-  @Benchmark def eoStreetIor: Ior[Chain[JsonFailure], Json] =
+  @Benchmark def eoStreet: Conditional[JsonFailure, Json] =
     streetPrism.modify(_.toUpperCase)(json)
+
+  @Benchmark def eoStreetStrictMiss: Conditional[JsonFailure, Json] =
+    streetPrism.modify(_.toUpperCase)(streetless)
+
+  @Benchmark def eoStreetLenientMiss: Conditional[JsonFailure, Json] =
+    streetPrismLenient.modify(_.toUpperCase)(streetless)
+
+  @Benchmark def eoStreetRejected: Conditional[JsonFailure, Json] =
+    streetPrism.modify(refuseStreet)(json)
+
+  @Benchmark def eoStreetUnreadable: Conditional[JsonFailure, Json] =
+    streetPrismLenient.modify(_.toUpperCase)(streetCorrupt)
+
+  @Benchmark def eoStreetCreateUnreadable: Conditional[JsonFailure, Json] =
+    streetPrismLenient.create("Broadway")(streetCorrupt)
+
+  @Benchmark def eoStreetPlace: Conditional[JsonFailure, Json] =
+    streetPrismLenient.place("Broadway")(json)
+
+  @Benchmark def eoStreetCreate: Conditional[JsonFailure, Json] =
+    streetPrismLenient.create("Broadway")(json)
 
   @Benchmark def naiveStreet: Json =
     json
@@ -102,11 +146,8 @@ class OrderCirceBench extends JmhDefaults:
 
   // ---- array traversal: lines[*].name -------------------------------
 
-  @Benchmark def eoNames: Json =
+  @Benchmark def eoNames: Conditional[JsonFailure, Json] =
     namesTraversal(json)
-
-  @Benchmark def eoNamesIor: Ior[Chain[JsonFailure], Json] =
-    namesTraversalIor(json)
 
   @Benchmark def naiveNames: Json =
     json

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Generate the isometric 3-axis optic-family taxonomy SVG for site/docs/optics.md.
+"""Generate the isometric 3-axis optic-family taxonomy SVG for site/docs/optics/README.md.
 
 Axes:
   u (lower-right)  : FOCUS nature   — total, fallible, multiple   (the ReadCompose join lattice)
-  v (upper-right)  : SOURCE nature  — total, contextual, fallible (fallible = WriteCompose /
-                                                                   BiAffine plan)
+  v (upper-right)  : SOURCE nature  — total, contextual, conditional (T = Conditional[E, S])
   vertical (layers): capability     — read-only (top), read-write (middle),
                                       write/build-only (bottom)
 
@@ -13,8 +12,7 @@ not Nothing), so their vestigial `from` is vacuously satisfied at every source
 nature — each spans the source axis as a bar (the dual of Modify spanning the
 focus axis). Write-only families keep a real `from`, so each sits directly
 below the read-write cell(s) whose build half it is. The middle layer is the
-FULL focus x source grid — every cell is shipped or scoped to the
-failure-typed-build (BiAffine) plan; no accidental holes.
+FULL focus x source grid — every cell is shipped; no accidental holes.
 
 The three planes are emitted back-to-front — write/build-only, then read-write,
 then read-only — because the viewer sits above the stack: where two planes
@@ -67,8 +65,7 @@ parts.append('''<style>
   .rw    { fill: #dcdcf2; stroke: #3b3b8c; stroke-width: 1.6; }
   .bo    { fill: #e3ecf6; stroke: #5e5eb8; stroke-width: 1.6; }
   .mod   { fill: #ebebee; stroke: #6a6f78; stroke-width: 1.6; }
-  .plan  { fill: #faf3e8; stroke: #b8893a; stroke-width: 1.3; }
-  .plan-t { font-size: 12.5px; font-weight: 600; fill: #a3742a; }
+  .fam-s { font-size: 14px; font-weight: 600; }
   .empty { fill: none; stroke: #b9bdd8; stroke-width: 1; }
   .empty-t { font-size: 13px; fill: #b9bdd8; }
   .drop  { stroke: #8585c5; stroke-width: 1; stroke-dasharray: 3 5; fill: none; }
@@ -83,8 +80,6 @@ parts.append('''<style>
     .rw    { fill: #34344f; stroke: #7878d6; }
     .bo    { fill: #2d3a4a; stroke: #a3a3e6; }
     .mod   { fill: #30343a; stroke: #8b93a1; }
-    .plan  { fill: #3a3326; stroke: #c89a4a; }
-    .plan-t { fill: #d8ae62; }
     .empty { stroke: #4a4f66; }
     .empty-t { fill: #4a4f66; }
     .drop  { stroke: #7878d6; }
@@ -128,13 +123,13 @@ rw_layer.append(tile(1, 1, MID, 'rw'))
 rw_layer.append(label(1, 1, MID, 'Optional', 'Affine carrier'))
 rw_layer.append(tile(2, 0, MID, 'rw', vspan=2))
 rw_layer.append(label(2, 0, MID, 'Grate / Traversal', 'Grate: total · Traversal: contextual', vspan=2))
-# fallible-source row — the failure-typed-build (BiAffine) plan
-rw_layer.append(tile(0, 2, MID, 'plan', dash=True))
-rw_layer.append(label(0, 2, MID, 'fallible write', 'planned', cls='plan-t'))
-rw_layer.append(tile(1, 2, MID, 'plan', dash=True))
-rw_layer.append(label(1, 2, MID, 'BiAffine', 'planned', cls='plan-t'))
-rw_layer.append(tile(2, 2, MID, 'plan', dash=True))
-rw_layer.append(label(2, 2, MID, 'fallible each', 'planned', cls='plan-t'))
+# fallible-source row — the rebuild can refuse: T = Conditional[E, S], carriers unchanged (#117)
+rw_layer.append(tile(0, 2, MID, 'rw'))
+rw_layer.append(label(0, 2, MID, 'fallible write', 'lens.conditional ∘ …', cls='fam-s'))
+rw_layer.append(tile(1, 2, MID, 'rw'))
+rw_layer.append(label(1, 2, MID, 'Conditional', 'Conditional{Prism, Optional}', cls='fam-s'))
+rw_layer.append(tile(2, 2, MID, 'rw'))
+rw_layer.append(label(2, 2, MID, 'fallible each', 'Traversal.conditional', cls='fam-s'))
 
 # ---------- BOTTOM layer: write/build-only — a FULL plane (from is real, to is vestigial) ----------
 # Each cell sits directly below the read-write cell(s) whose build half it is.
@@ -144,8 +139,8 @@ bo_layer.append(tile(2, 0, BOT, 'bo'))
 bo_layer.append(label(2, 0, BOT, 'Unfold', None))
 bo_layer.append(tile(0, 1, BOT, 'mod', uspan=3))
 bo_layer.append(label(0, 1, BOT, 'Modify', 'the contextual write half — focus-agnostic', uspan=3))
-bo_layer.append(tile(0, 2, BOT, 'plan', dash=True, uspan=3))
-bo_layer.append(label(0, 2, BOT, 'fallible build', 'planned', cls='plan-t', uspan=3))
+bo_layer.append(tile(0, 2, BOT, 'bo', uspan=3))
+bo_layer.append(label(0, 2, BOT, 'fallible build', 'a build that may refuse', uspan=3))
 
 # emit back-to-front: write/build-only, then read-write, then read-only in front
 parts += bo_layer + rw_layer + ro_layer
@@ -169,7 +164,7 @@ parts.append(f'<text class="axis" x="{am[0] - 14:.1f}" y="{am[1] + 22:.1f}" tran
 b0, b1 = pt(-0.4, 0, MID), pt(-0.4, 3.05, MID)
 parts.append(arrow(*b0, *b1))
 bm = ((b0[0] + b1[0]) / 2, (b0[1] + b1[1]) / 2)
-parts.append(f'<text class="axis" x="{bm[0] - 12:.1f}" y="{bm[1] - 26:.1f}" transform="rotate(-30 {bm[0] - 12:.1f} {bm[1] - 26:.1f})">source nature:  total  →  contextual  →  fallible (WriteCompose — planned)</text>')
+parts.append(f'<text class="axis" x="{bm[0] - 12:.1f}" y="{bm[1] - 26:.1f}" transform="rotate(-30 {bm[0] - 12:.1f} {bm[1] - 26:.1f})">source nature:  total  →  contextual  →  conditional</text>')
 
 # capability axis: vertical, far left
 rx = MX - 120

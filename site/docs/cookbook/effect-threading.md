@@ -227,4 +227,4 @@ without the id field; the shape of the pipeline doesn't change.
 
 **Source:** the lens-stamps-the-effect-result pattern,
 <https://gist.github.com/kryptt/af0a626849f0e3f5b16fcd161a5545e4>;
-see also [Generics → Composing into pipelines](../generics.md#composing-derived-optics-into-pipelines).
+see also [Generics → Composing into pipelines](../integrations/generics.md#composing-derived-optics-into-pipelines).

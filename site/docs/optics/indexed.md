@@ -20,6 +20,30 @@ the source and focus types unchanged. For type-changing writes, use
 `Indexed.PGrate[S, T, A, B, I]`, which also has `X = Unit`.
 `Indexed.Aux[S, T, A, B, I, X0]` exposes a particular residual type.
 
+## The smallest glass
+
+The shortest complete example: a glass over `Boolean => Int`, built
+from a cats `Representable` witness. `at` reads one coordinate,
+`modify` sees the index, and `replace` fills every coordinate.
+
+```scala mdoc:silent
+import cats.Representable
+import cats.instances.function.given
+import dev.constructive.eo.optics.Indexed
+
+val booleanReader = summon[Representable.Aux[[a] =>> Boolean => a, Boolean]]
+val paymentGlass = Indexed.representable[[a] =>> Boolean => a, Int](booleanReader)
+val payment: Boolean => Int = b => if b then 100 else 0
+```
+
+```scala mdoc
+paymentGlass.at(true)(payment)
+val adjusted = paymentGlass.modify((i, a) => if i then a + 1 else a)(payment)
+(adjusted(false), adjusted(true))
+val cleared = paymentGlass.replace(0)(payment)
+(cleared(false), cleared(true))
+```
+
 ## Environment-dependent settings
 
 A reader over named environments is a small, useful product. Rather than
@@ -400,5 +424,5 @@ own residual label before reconstructing the outer structure. Indexed
   three-level composition needs an explicit reassociation.
 
 For variable-shape containers and aggregations, see [MultiFocus](multifocus.md).
-For the surrounding optic families, see the [Optics reference](optics.md#indexed);
-for task-oriented examples, see the [Cookbook](cookbook/README.md).
+For the surrounding optic families, see the [Optics reference](README.md);
+for task-oriented examples, see the [Cookbook](../cookbook/README.md).

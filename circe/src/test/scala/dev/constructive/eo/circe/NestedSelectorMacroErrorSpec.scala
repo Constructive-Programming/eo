@@ -1,7 +1,6 @@
 package dev.constructive.eo.circe
 
 import scala.compiletime.testing.typeCheckErrors
-import scala.language.implicitConversions
 
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.Codec

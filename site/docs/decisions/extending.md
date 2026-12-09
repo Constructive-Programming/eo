@@ -1,4 +1,4 @@
-# Extensibility
+# Extending eo
 
 How you build a custom optic tuned for your domain's hot path,
 keep full integration with the rest of the Optic universe, and
@@ -76,92 +76,65 @@ directly via `Json.asObject` and `JsonObject.add`, bypassing
 
 ```scala
 final class JsonPrism[A] private[circe] (
-    private[circe] val focus: JsonFocus[A]    // Leaf (flat path) or Fields (parent path + codecs)
-) extends Optic[Json, Json, A, A, Affine],    // same carrier as Optional
-      JsonOpticOps[A],                        // the public modify / transform / place surface
-      Dynamic:                                // `.field` selector sugar
-  type X = (Json, A => Json)                  // Miss: the source; Hit: a writer captured by `to`
-
-  def to(json: Json): Affine[X, A] =
-    focus.navigateForWrite(json) match
-      case Left(_)            => new Affine.Miss[X](json)
-      case Right((a, writer)) => new Affine.Hit[X, A](writer, a)
-
-  def from(aff: Affine[X, A]): Json =
-    aff match
-      case m: Affine.Miss[X]   => m.fst          // miss: pass the source through
-      case h: Affine.Hit[X, A] => h.snd(h.b)     // hit: splice the new focus into the source
+    private[circe] val focus: JsonFocus[A],   // Leaf (flat path) or Fields (parent path + codecs)
+    final val conditionalMode: ConditionalMode,             // Strict: a miss is a Rejection; Lenient: pass-through
+) extends JsonOpticOps[A, Affine]:            // the public modify / transform / place surface
+  // JsonOpticOps[A, F] extends Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], F]
+  // and Dynamic (the `.field` selector sugar).
+  type X = (Conditional[JsonFailure, Json], A => Json)  // miss pass-through, sibling-preserving writer
 ```
 
 Look at what's picked here and what's not.
 
 - **Carrier.** `Affine` — the same one `Optional` uses. No new
-  carrier, no new typeclass instances. Every capability
-  `Affine` already ships — `ForgetfulFunctor`, `ForgetfulFold`,
-  `ForgetfulTraverse`, `AssociativeFunctor` — applies verbatim.
-- **Why not `Either`.** A drilled focus lives *inside* a
-  document, so rebuilding it needs the siblings. A Prism's
-  `from` sees only the new focus, so it could encode the leaf
-  standalone but never put it back in its record. Carrying the
-  source on the `Affine` seam fixes that at the carrier level:
-  `.modify` / `.replace` keep the siblings whether called on the
-  concrete class, on the value upcast to `Optic[…, Affine]`, or
-  through `.andThen`.
-- **Composition.** JsonPrism composes with the other optic
-  families through the existing cross-carrier `Morph`
-  instances: a Lens or Prism before it lifts into `Affine`
-  through the stock `Composer[Tuple2, Affine]` /
-  `Composer[Either, Affine]`, and `Affine` itself lifts into
-  `MultiFocus` for traversals. `eo-circe` contains no
-  `Composer` code of its own.
+  carrier, no new typeclass instances. A drilled focus lives inside
+  a document, so the hit arm keeps a writer that splices a new focus
+  back among its siblings.
+- **Fallible writes in `T` and `B`.** A write returns
+  `Conditional[JsonFailure, Json]`: the new document, or a `Rejection`.
+  A strict miss is an `Affine.Miss` whose pass-through *is* the
+  rejection; a focus that is already a rejection is returned by
+  `from` unwritten (`Conditional.rebuildWith`). See
+  [Writes that can fail](../optics/fallible.md).
+- **Composition.** JsonPrism composes with every other optic
+  family through the existing `Affine` composers. A Lens chain over
+  native Scala values joins it with `.conditional[JsonFailure]` and
+  `.andThen`; the cross-carrier machinery handles the rest, without
+  a single line of new `Composer` code in `eo-circe`.
 - **Storage.** A `JsonFocus[A]` — either a `Leaf` (a flat
   `Array[PathStep]` root-to-leaf path) or a `Fields` (a parent
   path plus per-field codecs). The path is a cheap flat
   representation that copies-and-extends on each `.field(_.x)`
   step, stored once at construction; no closure allocation
   per call.
-- **Existential `X`.** `(Json, A => Json)`. A miss stores the
-  source `Json`, so `from` returns the input unchanged. A hit
-  stores a writer built by the same walk that read the focus:
-  `to` walks the path and decodes once, and the writer re-walks
-  the same immutable document only if `from` is reached with a
-  new focus. Nothing per hop is kept on the heap.
 
 The full code is
 [`circe/src/main/scala/dev/constructive/eo/circe/JsonPrism.scala`](https://github.com/Constructive-Programming/eo/blob/main/circe/src/main/scala/dev/constructive/eo/circe/JsonPrism.scala).
 
 ### The fused hot path
 
-The concrete class supplies six per-`Json` hooks — three
-Ior-bearing and three silent — that walk the path directly, and
-`JsonOpticOps[A]` wires them into the public surface:
+The concrete class supplies three per-`Json` hooks that walk the
+path directly, and `JsonOpticOps[A]` wires them into the public
+surface:
 
 ```scala
-// Hooks the carrier supplies (JsonPrism's class body):
-protected def modifyImpl(json: Json, f: A => A): Json                          // silent hot path
-protected def modifyIor (json: Json, f: A => A): Ior[Chain[JsonFailure], Json] // failure-accumulating
-// …transformImpl / placeImpl and their *Ior counterparts likewise.
+// Hooks the optic supplies (JsonPrism's class body):
+protected def writeJson(json: Json, f: A => Conditional[JsonFailure, A]): Conditional[JsonFailure, Json]
+// …transformJson / placeJson likewise.
 
 // Public surface JsonOpticOps derives from those hooks:
-def modify(f: A => A):       (Json | String) => Ior[Chain[JsonFailure], Json]  // observable default
-def modifyUnsafe(f: A => A): (Json | String) => Json                           // silent escape hatch
+def modify(f: A => Conditional[JsonFailure, A]): (Json | String) => Conditional[JsonFailure, Json]
 ```
 
-`modifyImpl` is one recursive walk: each frame steps into a
-`JsonObject` field or a `Vector[Json]` element, the last frame
-decodes the leaf, applies `f` and re-encodes it, and each frame
-splices the result back as the recursion returns, via
-`JsonObject.add` / `Vector.updated` (both keep circe's internal
-`LinkedHashMap` representation). The containers live on the call
-stack, so nothing per hop is allocated beyond the rebuilt nodes. A
-decode failure at the leaf aborts the walk and the input passes
-through untouched.
+`writeJson` is one recursive walk: descend the path, decode the
+leaf, apply `f`, re-encode, and splice back up via
+`JsonObject.add` / `Vector.updated` on the way out of each frame.
 
-Zero `HCursor` allocation. Zero carrier `Affine`
-materialisation. One `JsonObject.add` per path step on the way
-up.
+Zero `HCursor` allocation. Zero carrier materialisation. One
+`JsonObject.add` per path step on the way up, and nothing extra on
+success: the `Conditional` result is the `Json` itself.
 
-### Two tiers, both correct
+### Two bindings, both correct
 
 A JsonPrism caller binds in one of two ways:
 
@@ -171,19 +144,14 @@ A JsonPrism caller binds in one of two ways:
 val streetP: JsonPrism[String] =
   codecPrism[Person].address.street
 
-streetP.modifyUnsafe(_.toUpperCase)(json)
-//       ^— dispatches to JsonPrism.modifyImpl: the fused walk,
-//          passing the input through on any failure.
+streetP.modify(_.toUpperCase)(json)
+//       ^— dispatches to JsonPrism.writeJson: the fused path.
 ```
-
-The default equivalent — `streetP.modify(_.toUpperCase)(json)` —
-returns `Ior[Chain[JsonFailure], Json]` and reports each failed
-step instead of dropping it.
 
 **Trait binding** — you get the generic carrier path:
 
 ```scala
-val streetP: Optic[Json, Json, String, String, Affine] =
+val streetP: Optic[Json, Conditional[JsonFailure, Json], String, Conditional[JsonFailure, String], Affine] =
   codecPrism[Person].address.street
 
 streetP.modify(_.toUpperCase)(json)
@@ -207,18 +175,8 @@ contract that cross-carrier composition relies on.
 
 ## Worked example: JsonTraversal
 
-Some domain optics don't need the full Optic trait integration.
-`JsonTraversal` — the multi-focus edit under `.each` — is one
-of them.
-
-### Why not `MultiFocus[PSVec]`
-
-eo's generic multi-focus carrier is `MultiFocus[PSVec]`. You
-could express `codecPrism[Basket].items.each.name` as a
-`MultiFocus[PSVec]`-carrier optic — but that carrier pays per-element
-bookkeeping to support arbitrary downstream composition, and
-for the JSON-array case you know the structure: a flat array
-under a known prefix, with a fixed per-element suffix.
+`JsonTraversal` — the multi-focus edit under `.each` — is the same
+recipe on the multi-focus carrier.
 
 ### The chosen shape
 
@@ -226,31 +184,25 @@ under a known prefix, with a fixed per-element suffix.
 final class JsonTraversal[A] private[circe] (
     private[circe] val prefix: Array[PathStep],   // root → array, walked once
     private[circe] val focus:  JsonFocus[A],       // per-element (Leaf or Fields)
-) extends JsonOpticOps[A],                          // same Ior + *Unsafe surface as JsonPrism
-      Dynamic:                                      // NOT Optic
+    final val conditionalMode: ConditionalMode,
+) extends JsonOpticOps[A, MultiFocus[PSVec]]:      // same write surface as JsonPrism
 ```
 
-`JsonTraversal` does **not** extend `Optic`. It reuses the same
-`JsonOpticOps` surface as `JsonPrism` — the Ior-bearing
-`modify` / `transform` / `place` plus their `*Unsafe` escapes, and a
-multi-focus `getAll` read — over its own path walker that traverses
-the prefix once, maps the array, and unwinds. For a traversal whose
-only integration surface is "call me from a JsonPrism via `.each`" and
-whose exit point is a normal `Json`, stepping outside the Optic *trait*
-is the correct call: you pay zero overhead for the trait contract you
-weren't going to use, while still sharing the failure-aware call
-surface.
+Its `to` walks the prefix once and runs each element's focus seam;
+its `from` is **all-or-nothing**: every element's refusal is
+collected into one `Rejection`, and no partially rewritten document
+is built. The `JsonOpticOps` members take a fused path that maps
+the array inside a single walk instead of materialising the focus
+vector — the same split as `JsonPrism`, with the generic `.all` /
+`.foldMap` / `.modify` available through the `Optic` supertype.
 
-This is axis 4 — a new domain-specific carrier — but the
-"carrier" here is JSON-specific and doesn't need to integrate
-with `AssociativeFunctor` or `Morph` because the use site is
-closed. The handoff from JsonPrism to JsonTraversal happens at
-`.each`, which is a plain method, not an `Optic.andThen`.
+The handoff from JsonPrism to JsonTraversal happens at `.each`,
+which is a plain method, not an `Optic.andThen`: the prism's path
+becomes the traversal's prefix.
 
 So the library-design principle is: **extend as little as you
-need**. The JsonPrism path goes through axis 1+2 for full
-Optic integration. The JsonTraversal path goes off-piste
-because nothing downstream of it needs the integration.
+need**. Both optics go through axis 1+2 — an existing carrier, a
+concrete subclass — and add only a fused member surface on top.
 
 ## Measurable outcome
 
@@ -260,11 +212,11 @@ factor. The
 suite measures a deep scalar edit as flat in document size, so the gap over the
 naive baseline grows from ~3× on a small record to ~190× on a large one;
 [`OrderAvroBench`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/src/main/scala/dev/constructive/eo/bench/OrderAvroBench.scala)
-pushes the same read to ~700× because a field read skips Avro's
-whole-record decode. For array-wide *writes* the cursor walk has no structural edge over
-naive on JSON (both are O(elements)), though on Avro skipping the per-element
-decode still hands EO a ~1.3–1.5× win. See the
-[Benchmarks](benchmarks.md) page for
+pushes the same read to ~6 800× because Avro's per-field decode is so much
+costlier. For array-wide *writes* the cursor walk has no structural edge over
+naive on JSON (both are O(elements)), though on Avro the costly per-element
+decode still hands EO a ~9× win. See the
+[Benchmarks](../benchmarks.md) page for
 the full tables.
 
 ## When to reach for this pattern
@@ -295,11 +247,11 @@ the full tables.
 
 ## See also
 
-- [Concepts](concepts.md) — what a carrier is and which
+- [Carriers](carriers.md) — what a carrier is and which
   typeclasses unlock which operations.
-- [Circe integration](integrations/circe.md) — how to *use* the
+- [Circe integration](../integrations/circe.md) — how to *use* the
   JsonPrism / JsonTraversal optics described here as a design
   case study.
-- [Benchmarks](benchmarks.md) — measured numbers for both
+- [Benchmarks](../benchmarks.md) — measured numbers for both
   JsonPrism and JsonTraversal against the naive decode /
   re-encode baseline.

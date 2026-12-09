@@ -220,7 +220,7 @@ constructor (`new`, not `copy`), so enum cases work too, and generic
 case classes are fine at concrete instantiations. (`Customer` is a
 plain `case class Customer(name: String, age: Int)` hosted at package
 level — the macro's `new T(...)` needs top-level targets, the same
-rule as [the generics macros](../generics.md).)
+rule as [the generics macros](generics.md).)
 
 ```scala mdoc:silent
 import dev.constructive.eo.docs.Customer

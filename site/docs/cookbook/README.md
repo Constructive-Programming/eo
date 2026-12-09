@@ -43,7 +43,7 @@ The framing follows Hansen — *We Need More Optics*
 Penner — *Optics By Example*
 (<https://leanpub.com/optics-by-example/>). These are worked
 examples, not a tutorial — for the optic families themselves see the
-[Optics reference](../optics.md). Every recipe cites its source.
+[Optics reference](../optics/README.md). Every recipe cites its source.
 
 If you arrive with a task rather than an optic in mind, start here:
 
@@ -54,7 +54,7 @@ If you arrive with a task rather than an optic in mind, start here:
 | update only the matching elements of a collection           | [Visit through arbitrary structure](navigating-structures.md#visit-through-arbitrary-structure) |
 | fold several fields into one number                         | [Isolate what you need](navigating-structures.md#isolate-what-you-need) |
 | rewrite every slot of a fixed shape, or summarise a batch   | [Compute aggregations](navigating-structures.md#compute-aggregations) |
-| update a grid coordinate or preserve device labels           | [Indexed: Grates and Glasses](../indexed.md) |
+| update a grid coordinate or preserve device labels           | [Indexed: Grates and Glasses](../optics/indexed.md) |
 | change a field deep in JSON without decoding the payload    | [Edit JSON without decoding](navigating-structures.md#edit-json-without-decoding) |
 | depend on a relationship instead of a data type             | [Require the optic, not the type](decoupling.md#require-the-optic-not-the-type) |
 | ask for the weakest capability a function needs             | [Depend only on what's needed](decoupling.md#depend-only-on-what-s-needed) |
@@ -72,14 +72,14 @@ If you arrive with a task rather than an optic in mind, start here:
 
 ## Further reading
 
-- [Concepts](../concepts.md) — the theory behind the unified Optic
+- [Library Decisions](../decisions/README.md) — the theory behind the unified Optic
   trait and carriers; the
-  [composition lattice](../concepts.md#composition-lattice)
+  [composition lattice](../decisions/composition.md#composition-lattice)
   diagram maps out every `Composer[F, G]` bridge.
-- [Optics reference](../optics.md) — the full per-family tour,
+- [Optics reference](../optics/README.md) — the full per-family tour,
   introduced by the
-  [family taxonomy](../optics.md#family-taxonomy) diagram.
-- [Generics](../generics.md) — macro-derived `lens[S](...)` and
+  [family taxonomy](../optics/README.md#family-taxonomy) diagram.
+- [Generics](../integrations/generics.md) — macro-derived `lens[S](...)` and
   `prism[S, A]`.
 - [Circe integration](../integrations/circe.md) — cursor-backed JSON optics;
   [failure flow](../integrations/circe.md#failure-flow) for the Ior decision

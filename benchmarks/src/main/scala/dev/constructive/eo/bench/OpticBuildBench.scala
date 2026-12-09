@@ -4,8 +4,10 @@ package bench
 import io.circe.Json
 import io.circe.syntax.*
 
+import data.Conditional
+
 import fixture.*
-import circe.{codecPrism, JsonPrism}
+import circe.{codecPrism, JsonFailure, JsonPrism}
 
 /** Integration-optic construction / amortization (plan 009, Phase 2).
   *
@@ -16,8 +18,8 @@ import circe.{codecPrism, JsonPrism}
   *   - `build` — construct `codecPrism[Order].field(_.customer).field(_.address).field(_.street)`
   *     and return it (the `transparent inline` `.field` chain resolves at compile time; this row is
   *     the runtime path-array allocation).
-  *   - `buildAndUse` — construct *and* `modifyUnsafe` once (the true one-shot cost).
-  *   - `reuseUse` — `modifyUnsafe` through a pre-built prism (the amortized steady state).
+  *   - `buildAndUse` — construct *and* `modify` once (the true one-shot cost).
+  *   - `reuseUse` — `modify` through a pre-built prism (the amortized steady state).
   *
   * `reuseUse` ≪ `buildAndUse` means long-lived optics are worth caching; `buildAndUse` ≈ `reuseUse`
   * means construction is negligible and ad-hoc use is fine.
@@ -35,12 +37,8 @@ class OpticBuildBench extends JmhDefaults:
   @Benchmark def build: Any =
     codecPrism[Order].field(_.customer).field(_.address).field(_.street)
 
-  @Benchmark def buildAndUse: Json =
-    codecPrism[Order]
-      .field(_.customer)
-      .field(_.address)
-      .field(_.street)
-      .modifyUnsafe(_.toUpperCase)(json)
+  @Benchmark def buildAndUse: Conditional[JsonFailure, Json] =
+    codecPrism[Order].field(_.customer).field(_.address).street.modify(_.toUpperCase)(json)
 
-  @Benchmark def reuseUse: Json =
-    prebuilt.modifyUnsafe(_.toUpperCase)(json)
+  @Benchmark def reuseUse: Conditional[JsonFailure, Json] =
+    prebuilt.modify(_.toUpperCase)(json)

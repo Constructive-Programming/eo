@@ -1,19 +1,34 @@
 # Recursion schemes
 
-> **Status: stable from 2.0.** The API below is covered by the 2.x binary-compatibility check.
-> Every scheme runs on one stack-safe engine. Variants that skip the stack-safety machinery
-> for inputs known to be shallow may be added in a later 2.x release; they would be new names
-> next to these, not changes to them. Two layers ship side by side:
->
-> - **`Schemes`** — the zoo (`cata`, `para`, `zygo`, `mutu`, `histo`, `ana`, `hylo`, `apo`,
->   `futu`, `elgot`, and the effectful `cataM` / `paraM` / `histoM` / `hyloM` / `anaM` / `apoM` /
->   `futuM` / `elgotM`) over a **pattern functor** `F` with a `Basis[F, S]`: algebras match `F`'s
->   constructors by name, so the compiler checks them.
-> - **`Schemes.untyped`** — `cata` / `ana` / `hylo` over any `Plated[S]`, with no pattern functor.
->   Children travel through `PSVec` (an `Array[Any]`-backed vector): fast, but **type-unsafe** —
->   the combiner indexes child results positionally, so an arity mismatch is a runtime error. See
->   [Untyped schemes](#untyped-schemes) below. (Before 2.0 these were `Schemes.cata` /
->   `ana` / `hylo` / `Coalg`; 2.0 gives those names to the typed schemes.)
+`eo-schemes` ships two layers. They differ in how a scheme navigates
+from a node to its children:
+
+- **Typed — `Schemes`.** Navigation goes through a **pattern functor**
+  `F` with a `Basis[F, S]`: one layer of the recursive type, with each
+  recursive position replaced by a type parameter. Algebras match `F`'s
+  constructors by name, so the compiler checks their arity and their
+  types. The whole zoo is typed: `cata`, `para`, `zygo`, `mutu`,
+  `histo`, `ana`, `hylo`, `apo`, `futu`, `elgot`, and the effectful
+  `cataM` / `paraM` / `histoM` / `hyloM` / `anaM` / `apoM` / `futuM` /
+  `elgotM`.
+- **Untyped — `Schemes.untyped`.** Navigation goes through `PSVec`, the
+  children vector a `Plated[S]` hands out (an `Array[AnyRef]`-backed
+  vector); no pattern functor is needed. It has `cata` / `ana` / `hylo`.
+  Children are positional: the combiner indexes child results by
+  position, so an arity mismatch is a runtime error, not a compile
+  error. See [Untyped schemes](#untyped-schemes) below. (Before 2.0
+  these were `Schemes.cata` / `ana` / `hylo` / `Coalg`; 2.0 gives
+  those names to the typed schemes.)
+
+The API is stable from 2.0: the 2.x binary-compatibility check covers it.
+Every scheme runs on one stack-safe engine. Variants that skip the stack-safety
+machinery for inputs known to be shallow may come in a later 2.x release, as new
+names next to these, not changes to them.
+
+Use the typed layer when you own the recursive type and want the
+compiler to check each algebra. Use the untyped layer when a
+`Plated[S]` already exists (`Plated[Json]`, a `plate[S]` derivation)
+and writing a pattern functor is not worth it.
 
 `eo-schemes` expresses the recursion schemes **as optics**, so they compose with the rest
 of the optic algebra rather than living in a separate world:
@@ -215,9 +230,9 @@ Wire them with `discipline.BasisTests` / `SchemesTests` as for `HyloTests` below
 `Schemes.untyped` needs no pattern functor: `Plated[S]` is the **entire** requirement. The
 examples below use the circe `Plated[Json]` from `eo-circe` as a concrete recursive `S` — but that
 is only an example convenience. Any recursive type gets one: derive it with
-[`generics.plate[S]`](generics.md#plate-s-recursive-self-traversal-plated) — including a
+[`generics.plate[S]`](../integrations/generics.md#plate-s-recursive-self-traversal-plated) — including a
 mutually recursive family via a union `S` (a *Multiplate*,
-[`plate[Stm | Expr | Var]`](generics.md#multiplate-families)) — hand-write it via
+[`plate[Stm | Expr | Var]`](../integrations/generics.md#multiplate-families)) — hand-write it via
 `Plated.fromChildren`, call `.asPlated` on an already-built self-traversal optic, or derive it
 from a `Basis` with `Basis.plated`.
 
@@ -271,7 +286,7 @@ bodySum.get(Payload("p", doc))
 #### The algebra as an optic — `cata(Unfold)`
 
 The *input* of a fold is itself a citizen of the optic algebra: a pure algebra
-`PSVec[A] => A` is an [`Unfold[A, A, PSVec]`](optics.md#unfold) — the build-only/many
+`PSVec[A] => A` is an [`Unfold[A, A, PSVec]`](unfold.md) — the build-only/many
 optic — and `cata` accepts it directly. The payoff is that algebras can be **assembled
 by optic composition** (`Review ∘ Unfold` post-processes each layer's result,
 `Unfold ∘ Review` pre-processes each part) before the engine consumes them:

@@ -80,40 +80,41 @@ alice.replace[String]("Broadway")             // address.street := "Broadway"
 
 ## What's in eo
 
-- [`Iso`](https://eo.constructive.dev/optics.html#iso) — a bijective
+- [`Iso`](https://eo.constructive.dev/optics/iso.html) — a bijective
   one-focus optic; the carrier is `Forgetful`.
-- [`Lens`](https://eo.constructive.dev/optics.html#lens) — a
+- [`Lens`](https://eo.constructive.dev/optics/lens.html) — a
   one-focus optic into an always-present field of a product.
-- [`Prism`](https://eo.constructive.dev/optics.html#prism) — a
+- [`Prism`](https://eo.constructive.dev/optics/prism.html) — a
   one-focus optic into a sum-type branch.
-- [`Optional`](https://eo.constructive.dev/optics.html#optional) — a
+- [`Optional`](https://eo.constructive.dev/optics/optional.html) — a
   one-focus optic where the focus may be absent.
-- [`AffineFold`](https://eo.constructive.dev/optics.html#affinefold) —
+- [`AffineFold`](https://eo.constructive.dev/optics/affine-fold.html) —
   a read-only `Optional`; partial projection without a write side.
-- [`Getter`](https://eo.constructive.dev/optics.html#getter) — a
+- [`Getter`](https://eo.constructive.dev/optics/getter.html) — a
   read-only one-focus projection.
-- [`Modify`](https://eo.constructive.dev/optics.html#modify) — a
+- [`Modify`](https://eo.constructive.dev/optics/modify.html) — a
   write-only optic; modify without observing.
-- [`Fold`](https://eo.constructive.dev/optics.html#fold) — N foci
+- [`Fold`](https://eo.constructive.dev/optics/fold.html) — N foci
   summarised through a `Monoid`.
-- [`Traversal`](https://eo.constructive.dev/optics.html#traversal) —
+- [`Traversal`](https://eo.constructive.dev/optics/traversal.html) —
   N foci, each individually modifiable, via `.each` over the
   `MultiFocus[PSVec]` carrier.
-- [`MultiFocus`](https://eo.constructive.dev/optics.html#multifocus) —
+- [`MultiFocus`](https://eo.constructive.dev/optics/multifocus.html) —
   classifier-shaped update where the whole `F[A]` is visible (adaptive
   KNN, one-vs-rest), plus Kaleidoscope-style aggregation universals
   (`.collectMap` / `.collectList`).
-- [`Indexed`](https://eo.constructive.dev/optics.html#indexed) —
+- [`Indexed`](https://eo.constructive.dev/optics/indexed.html) —
   fixed-index tabulations with residual context and full-grid product-index
   composition; `Indexed.Grate` / `PGrate` specialize `X = Unit` for
   monomorphic / polymorphic optics.
-- [`Review`](https://eo.constructive.dev/optics.html#review) — the
+- [`Review`](https://eo.constructive.dev/optics/review.html) — the
   reverse-only half of a `Prism`; build, never observe.
-- [`Unfold`](https://eo.constructive.dev/optics.html#unfold) — the
+- [`Unfold`](https://eo.constructive.dev/optics/unfold.html) — the
   build-only many optic (`embed: F[B] => T`); assemble one whole from
   an `F`-layer of parts — the algebra of a recursion scheme.
 - [`JsonPrism`](https://eo.constructive.dev/integrations/circe.html#jsonprism) —
-  cursor-backed JSON optic with observable-by-default `Ior` failures;
+  cursor-backed JSON optic whose writes return the new document or a
+  `Rejection` with every failure (strict or lenient misses);
   [multi-field foci](https://eo.constructive.dev/integrations/circe.html#multi-field-focus----fields-_a-_b)
   via `.fields`.
 - [`JsonTraversal`](https://eo.constructive.dev/integrations/circe.html#jsontraversal-each) —
@@ -136,7 +137,7 @@ alice.replace[String]("Broadway")             // address.street := "Broadway"
   Iron refined types as lawful prisms: every runtime-checked
   refinement `A :| C` is a `Prism` `A ⇀ A :| C`, plus `RefinedType`
   newtypes and all-or-nothing container refinement (`eo-iron`).
-- [Recursion schemes](https://eo.constructive.dev/schemes.html) —
+- [Recursion schemes](https://eo.constructive.dev/optics/schemes.html) —
   cata / ana / hylo and the full typed zoo (para, apo, histo, futu,
   zygo, …) as composable optics (`eo-schemes`, laws in
   `eo-schemes-laws`).
@@ -169,8 +170,8 @@ for cats typeclasses.
 ## Where to go next
 
 - Getting started: <https://eo.constructive.dev/getting-started.html>
-- Macro-derived optics (`generics`): <https://eo.constructive.dev/generics.html>
-- Recursion schemes (`schemes`): <https://eo.constructive.dev/schemes.html>
+- Macro-derived optics (`generics`): <https://eo.constructive.dev/integrations/generics.html>
+- Recursion schemes (`schemes`): <https://eo.constructive.dev/optics/schemes.html>
 - circe integration: <https://eo.constructive.dev/integrations/circe.html>
 - Avro integration: <https://eo.constructive.dev/integrations/avro.html>
 - jsoniter-scala integration: <https://eo.constructive.dev/integrations/jsoniter.html>

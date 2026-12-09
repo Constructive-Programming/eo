@@ -30,7 +30,7 @@ demands `CanModify[T, Instant]` — proof that doesn't anchor `T` —
 and the caller supplies the optic relevant to their particular
 context. Truly modular, de-coupled code: optics passed along as
 proof of capability contracts across modules
-([Capabilities](capabilities.md)).
+([Capabilities](decisions/capabilities.md)).
 
 The whole ladder runs at hand-written speed — fused hot paths match
 or beat what's currently done on large systems, and capability calls
@@ -85,26 +85,29 @@ locally {
 One generic function, two different paths — a plain lens or a
 composed one, handed over as the proof. The optic passed at the call
 site is the entire coupling surface; that contract style is the
-library's core habit: [Capabilities](capabilities.md).
+library's core habit: [Capabilities](decisions/capabilities.md).
 
 ## Further Reading
 
 - [Getting started](getting-started.md) — install + the 60-second
   tour expanded.
-- [Capabilities](capabilities.md) — `CanGet` / `CanModify` /
-  `CanFold` & co: consume optics as `using` evidence and keep
-  modules decoupled; the availability matrix and coherence rules.
-- [Concepts](concepts.md) — what an Optic *is*, what a carrier is,
-  and how `Composer` bridges family boundaries.
-- [Optics reference](optics.md) — one section per family, with
+- [Library Decisions](decisions/README.md) — why the library is shaped
+  the way it is: the [existential encoding](decisions/encoding.md),
+  [carriers](decisions/carriers.md), how
+  [composition](decisions/composition.md) crosses family boundaries,
+  [capabilities](decisions/capabilities.md) (`CanGet` / `CanModify` /
+  `CanFold` & co as `using` evidence), and
+  [extending eo](decisions/extending.md) with a custom optic tuned for
+  your domain's hot path.
+- [Optics reference](optics/README.md) — one page per family, with
   runnable examples and the compiler-pinned 11-family
-  [composition matrix](optics.md#composition-matrix).
-- [MultiFocus](multifocus.md) — container traversal and aggregation;
-  typeclass-gated capabilities and composability profile. Fixed-index
-  tabulations use [Indexed](indexed.md).
-- [Indexed: Grates and Glasses](indexed.md) — environment-dependent
-  settings, full-grid updates, and reconstruction that preserves row metadata.
-- [Generics](generics.md) — the `lens[S](_.field)`, `prism[S, A]`, and `plate[S]`
+  [composition matrix](optics/README.md#composition-matrix). Also there:
+  [fallible writes and builds](optics/fallible.md),
+  [MultiFocus](optics/multifocus.md) (container traversal and
+  aggregation), [Indexed: Grates and Glasses](optics/indexed.md)
+  (fixed-index tabulations) and
+  [recursion schemes](optics/schemes.md).
+- [Generics](integrations/generics.md) — the `lens[S](_.field)`, `prism[S, A]`, and `plate[S]`
   macros, backed by Hearth — `plate` covers container-wrapped children and,
   over a union type (`plate[Stm | Expr | Var]`), a *Multiplate* for mutually
   recursive families.
@@ -127,9 +130,6 @@ library's core habit: [Capabilities](capabilities.md).
   chimney's result keeps its errors; `.patch` runs chimney at an optic's focus,
   and `.transformFocus` / `.transformImage` build optics written with,
   or returning, another type.
-- [Extensibility](extensibility.md) — how to ship a custom optic
-  tuned for your domain's hot path without losing the rest of the
-  eo universe.
 - [Cookbook](cookbook/README.md) — common patterns: option fields,
   composed Lens/Optional, multi-focus modify, JSON path edits, and
   `Plated` + `everywhere` — one optic applied at every depth of a

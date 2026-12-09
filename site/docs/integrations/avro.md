@@ -1138,7 +1138,7 @@ There are two ways to use this module — pick deliberately:
    ever materialised.
 
 The consuming code then follows the standard doctrine —
-[consume via capability, construct via optic](../capabilities.md).
+[consume via capability, construct via optic](../decisions/capabilities.md).
 Signatures demand the weakest capability that covers what they do;
 the drilled prism *is* the evidence, so the raw payload slots into
 functions that never name Avro, the optic, or the wire format:
@@ -1163,7 +1163,7 @@ streetP.record.get(incomingBytes.modify[String](_.toUpperCase))
 ```
 
 And the same consumer serves the mode-1 materialised model
-unchanged — an [eo-generics lens](../generics.md) on the case
+unchanged — an [eo-generics lens](generics.md) on the case
 class is equally valid evidence, which is also the natural way to
 unit-test it without Avro fixtures.
 

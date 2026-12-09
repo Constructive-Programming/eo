@@ -1,23 +1,43 @@
 package dev.constructive.eo.circe
 
-import scala.language.dynamics
+import scala.annotation.tailrec
 
-import cats.data.{Chain, Ior}
+import cats.data.{Chain, Ior, NonEmptyChain}
+import dev.constructive.eo.data.*
 import io.circe.{Decoder, Encoder, Json}
 
-import JsonWalk.{getOrElse, WalkResult}
+import JsonWalk.{getOrElse, settle}
 
 /** Multi-focus counterpart to [[JsonPrism]]: walks the JSON to some array, then applies the focus
   * update to every element. Two pieces: `prefix: Array[PathStep]` (root-to-array, walked once) and
   * `focus: JsonFocus[A]` (per-element). The Leaf-vs-Fields split lives in `focus`.
   *
-  * Two tiers (Ior-bearing default + `*Unsafe`), same shape as [[JsonPrism]].
+  * {{{
+  *   JsonTraversal[A] <: Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A],
+  *                             MultiFocus[PSVec]]
+  * }}}
+  *
+  * Writes are '''all-or-nothing''': every element's refusal is collected into one
+  * [[dev.constructive.eo.data.Rejection]] (in element order) and no partially rewritten document is
+  * ever returned. What counts as a refusal follows the [[conditionalMode]] (inherited from the
+  * prism it came from): under `ConditionalMode.Strict` a missing prefix and an element whose focus
+  * is missing are refusals; under `ConditionalMode.Lenient` they are skipped (the prefix miss
+  * returns the input, the element keeps its JSON). An element whose focus is there but does not
+  * decode refuses `modify` / `place` in either mode; `create` overwrites it. A refusal from the
+  * caller's function is always one. Reads stay `Ior`-bearing ([[getAll]]) or silent
+  * ([[getAllUnsafe]]).
   */
 final class JsonTraversal[A] private[circe] (
     private[circe] val prefix: Array[PathStep],
     private[circe] val focus: JsonFocus[A],
-) extends JsonOpticOps[A],
-      Dynamic:
+    final val conditionalMode: ConditionalMode,
+) extends JsonOpticOps[A, MultiFocus[PSVec]]:
+
+  /** Reassembly context: the source (or, on a prefix miss, the write's result already — the source
+    * when lenient, a rejection when strict) and one `Affine` seam per array element (`null` on a
+    * prefix miss).
+    */
+  type X = (Conditional[JsonFailure, Json], Array[Affine[JsonFocus.Seam[A], A]] | Null)
 
   /** Compat shim — historically the suffix was a bare `val`; the read-side accessor is preserved
     * for `widenSuffix*` macro extensions.
@@ -63,21 +83,73 @@ final class JsonTraversal[A] private[circe] (
   )(using encB: Encoder[B], decB: Decoder[B]): JsonTraversal[B] =
     widenSuffixStep[B](PathStep.Index(i))
 
-  private def widenSuffixStep[B](
-      step: PathStep
-  )(using encB: Encoder[B], decB: Decoder[B]): JsonTraversal[B] =
-    val newSuffix = new Array[PathStep](suffix.length + 1)
-    System.arraycopy(suffix, 0, newSuffix, 0, suffix.length)
-    newSuffix(suffix.length) = step
-    new JsonTraversal[B](prefix, new JsonFocus.Leaf[B](newSuffix, encB, decB))
+  private def widenSuffixStep[B: Encoder: Decoder](step: PathStep): JsonTraversal[B] =
+    new JsonTraversal[B](
+      prefix,
+      new JsonFocus.Leaf[B](suffix :+ step, Encoder[B], Decoder[B]),
+      conditionalMode
+    )
 
   /** Hand off as a multi-field traversal whose focus is `JsonFocus.Fields` over `fieldNames`. */
-  private[circe] def toFieldsTraversal[B](
+  private[circe] def toFieldsTraversal[B: Encoder: Decoder](
       fieldNames: Array[String]
-  )(using encB: Encoder[B], decB: Decoder[B]): JsonTraversal[B] =
-    new JsonTraversal[B](prefix, new JsonFocus.Fields[B](suffix, fieldNames, encB, decB))
+  ): JsonTraversal[B] =
+    new JsonTraversal[B](
+      prefix,
+      new JsonFocus.Fields[B](suffix, fieldNames, Encoder[B], Decoder[B]),
+      conditionalMode
+    )
+
+  // ---- Optic seam ---------------------------------------------------
+
+  /** Walk the prefix once and run every element's focus seam; the hits' foci, in element order. */
+  def to(json: Json): MultiFocus[PSVec][X, A] =
+    JsonWalk.readPath(json, prefix).flatMap(walkedArray) match
+      case Left(failure) =>
+        val missed: Conditional[JsonFailure, Json] =
+          if conditionalMode == ConditionalMode.Strict then Conditional.reject(failure) else json
+        MultiFocus((missed, null), PSVec.empty[A])
+      case Right(arr) =>
+        val seams = arr.iterator.map(focus.to(_, conditionalMode)).toArray
+        val foci = seams.collect { case h: Affine.Hit[JsonFocus.Seam[A], A] => h.b: Any }
+        MultiFocus((json, seams), PSVec.unsafeWrap[A](foci))
+
+  /** All-or-nothing rebuild: every element's new JSON (its writer applied to the next focus) or its
+    * refusal (a rejected focus, or a strict element miss); one rejection with every failure, or the
+    * source with the array replaced.
+    */
+  def from(mf: MultiFocus[PSVec][X, Conditional[JsonFailure, A]]): Conditional[JsonFailure, Json] =
+    val (source, seams) = mf.context
+    seams match
+      case null                                       => source
+      case seams: Array[Affine[JsonFocus.Seam[A], A]] =>
+        val foci = mf.foci
+        @tailrec def rebuild(
+            i: Int,
+            k: Int,
+            out: Vector[Conditional[JsonFailure, Json]],
+        ): Vector[Conditional[JsonFailure, Json]] =
+          if i == seams.length then out
+          else
+            seams(i) match
+              case m: Affine.Miss[JsonFocus.Seam[A]]   => rebuild(i + 1, k, out :+ m.fst)
+              case h: Affine.Hit[JsonFocus.Seam[A], A] =>
+                rebuild(i + 1, k + 1, out :+ Conditional.rebuildWith(foci(k))(h.snd))
+        // The prefix resolved in `to`, so this splice cannot miss.
+        Conditional.rebuildWith(allOrNothing(rebuild(0, 0, Vector.empty))) { arr =>
+          JsonWalk.modifyPath(source.asInstanceOf[Json], prefix)(_ => arr).getOrElse(arr)
+        }
+
+  /** This traversal with another [[dev.constructive.eo.data.ConditionalMode]]; same paths and
+    * codecs.
+    */
+  def withConditionalMode(mode: ConditionalMode): JsonTraversal[A] =
+    new JsonTraversal[A](prefix, focus, mode)
 
   // ---- Prefix walks -------------------------------------------------
+
+  private def walkedArray(cur: Json): Either[JsonFailure, Vector[Json]] =
+    cur.asArray.toRight(JsonFailure.NotAnArray(JsonWalk.terminalOf(prefix)))
 
   private def walkPrefixOpt(json: Json): Option[Vector[Json]] =
     JsonWalk.readPath(json, prefix).toOption.flatMap(_.asArray)
@@ -87,71 +159,61 @@ final class JsonTraversal[A] private[circe] (
   ): Either[Ior.Left[Chain[JsonFailure]], Vector[Json]] =
     JsonWalk
       .readPath(json, prefix)
+      .flatMap(walkedArray)
       .left
       .map(failure => Ior.Left(Chain.one(failure)))
-      .flatMap { cur =>
-        cur
-          .asArray
-          .toRight(Ior.Left(Chain.one(JsonFailure.NotAnArray(JsonWalk.terminalOf(prefix)))))
+
+  // ---- Fused writes (JsonOpticOps hooks) -----------------------------
+
+  protected def writeJson(json: Json, f: JsonFocus.Rewrite[A]): Conditional[JsonFailure, Json] =
+    mapElements(json)(focus.write(_, f, conditionalMode))
+
+  protected def transformJson(json: Json, f: Json => Json): Conditional[JsonFailure, Json] =
+    mapElements(json)(focus.transform(_, f, conditionalMode))
+
+  protected def createJson(json: Json, a: A): Conditional[JsonFailure, Json] =
+    mapElements(json)(focus.create(_, a, conditionalMode))
+
+  /** One fused prefix walk: rewrite every element of the focused array all-or-nothing and splice
+    * the new array back on the way up. A non-array terminal is a miss.
+    */
+  private def mapElements(json: Json)(
+      elemUpdate: Json => Conditional[JsonFailure, Json]
+  ): Conditional[JsonFailure, Json] =
+    JsonWalk
+      .modifyPath(json, prefix) { cur =>
+        cur.asArray match
+          case Some(arr) => allOrNothing(arr.map(elemUpdate))
+          case None      => JsonFailure.NotAnArray(JsonWalk.terminalOf(prefix))
       }
-
-  /** Fused prefix walk + array splice — `elemUpdate` maps each element of the focused array; a
-    * non-array terminal fails the walk.
-    */
-  private def spliceAtPrefix(
-      json: Json
-  )(mapArr: Vector[Json] => Vector[Json]): WalkResult =
-    JsonWalk.modifyPath(json, prefix) { cur =>
-      cur.asArray match
-        case Some(arr) => Json.fromValues(mapArr(arr))
-        case None      => JsonFailure.NotAnArray(JsonWalk.terminalOf(prefix))
-    }
-
-  // ---- *Unsafe surface — delegates to focus.modifyImpl etc. --------
-
-  override protected def modifyImpl(json: Json, f: A => A): Json =
-    mapAtPrefix(json)(elem => focus.modifyImpl(elem, f))
-
-  override protected def transformImpl(json: Json, f: Json => Json): Json =
-    mapAtPrefix(json)(elem => focus.transformImpl(elem, f))
-
-  override protected def placeImpl(json: Json, a: A): Json =
-    mapAtPrefix(json)(elem => focus.placeImpl(elem, a))
-
-  /** Walk prefix, replace the focused array by mapping each element — one fused walk. Prefix miss →
-    * input.
-    */
-  private def mapAtPrefix(json: Json)(elemUpdate: Json => Json): Json =
-    spliceAtPrefix(json)(arr => arr.map(elemUpdate)).getOrElse(json)
-
-  // ---- Default Ior surface — delegates to focus.modifyIor etc. -----
-
-  override protected def modifyIor(json: Json, f: A => A): Ior[Chain[JsonFailure], Json] =
-    iorMapElements(json)(elem => focus.modifyIor(elem, f))
-
-  override protected def transformIor(json: Json, f: Json => Json): Ior[Chain[JsonFailure], Json] =
-    iorMapElements(json)(elem => focus.transformIor(elem, f))
-
-  override protected def placeIor(json: Json, a: A): Ior[Chain[JsonFailure], Json] =
-    iorMapElements(json)(elem => focus.placeIor(elem, a))
-
-  /** Shared backbone for the three Ior-bearing modify/transform/place surfaces. */
-  private def iorMapElements(
-      json: Json
-  )(elemUpdate: Json => Ior[Chain[JsonFailure], Json]): Ior[Chain[JsonFailure], Json] =
-    walkPrefixIor(json) match
-      case Left(l)    => l
-      case Right(arr) =>
-        val (newArr, chain) = JsonTraversalAccumulator.mapElementsIor(arr, elemUpdate)
-        // Second (read-free, allocation-free-per-hop) descent splices the mapped array back.
-        val newChild =
-          spliceAtPrefix(json)(_ => newArr).getOrElse(json)
-        if chain.isEmpty then Ior.Right(newChild) else Ior.Both(chain, newChild)
+      .settle(json, conditionalMode)
 
   private def getAllIor(json: Json): Ior[Chain[JsonFailure], Vector[A]] =
     walkPrefixIor(json) match
       case Left(l)    => l
-      case Right(arr) => JsonTraversalAccumulator.collectIor(arr, focus.readIor)
+      case Right(arr) =>
+        // A failed element drops out; its failures join the chain in element order.
+        val (failures, values) =
+          arr.foldLeft((Chain.empty[JsonFailure], Vector.empty[A])) { (acc, elem) =>
+            focus.readIor(elem) match
+              case Ior.Right(a)    => (acc._1, acc._2 :+ a)
+              case Ior.Left(es)    => (acc._1 ++ es, acc._2)
+              case Ior.Both(es, a) => (acc._1 ++ es, acc._2 :+ a)
+          }
+        if failures.isEmpty then Ior.Right(values) else Ior.Both(failures, values)
+
+  /** All-or-nothing: the element vector as a new array, or one rejection carrying every element's
+    * failures in element order. A success allocates nothing beyond the array node.
+    */
+  private def allOrNothing(
+      elems: Vector[Conditional[JsonFailure, Json]]
+  ): Conditional[JsonFailure, Json] =
+    val failures =
+      elems.foldLeft(Chain.empty[JsonFailure])((acc, w) => w.fold(acc ++ _.toChain, _ => acc))
+    NonEmptyChain.fromChain(failures) match
+      case Some(es) => Conditional.rejectAll(es)
+      // No element is a rejection, so every element is a Json: the vector is reused as is.
+      case None => Json.fromValues(elems.asInstanceOf[Vector[Json]])
 
 object JsonTraversal:
 

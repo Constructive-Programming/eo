@@ -1,10 +1,12 @@
 package dev.constructive.eo
 
 import cats.instances.list.given
-import org.scalacheck.{Arbitrary, Gen}
+import org.scalacheck.{Arbitrary, Cogen, Gen}
 
-import data.{Affine, Direct}
+import data.{Affine, Conditional, ConditionalMode, Direct}
 import laws.{
+  ConditionalTraversalLaws,
+  ConditionalWriteLaws,
   GetterLaws,
   IsoLaws,
   LensLaws,
@@ -14,8 +16,11 @@ import laws.{
   ReadTargetingLaws,
   TargetingLaws,
   TraversalLaws,
+  WriteComposeLaws,
 }
 import laws.discipline.{
+  ConditionalTraversalTests,
+  ConditionalWriteTests,
   GetterTests,
   IsoTests,
   LensTests,
@@ -25,7 +30,10 @@ import laws.discipline.{
   ReadTargetingTests,
   TargetingTests,
   TraversalTests,
+  WriteComposeTests,
 }
+import optics.Optic
+import ConditionalFixtures.*
 import OpticFixtures.*
 
 /** The base optic families against the discipline laws, on the hand-built optics of
@@ -157,3 +165,84 @@ class OpticLawsSuite extends munit.DisciplineSuite:
         val refGet = (s: (Int, String)) => Some(s._1)
     .readTargeting,
   )
+
+  // ----- Fallible writes: lists of non-negative quantities, a negative write is refused -----
+
+  locally {
+    given Arbitrary[List[Int]] = Arbitrary(Gen.listOf(Gen.choose(0, 100)))
+
+    def fallible[S: Arbitrary, A: Arbitrary: Cogen](
+        name: String,
+        o: Optic[S, Conditional[String, S], A, Conditional[String, A], Affine],
+        m: ConditionalMode,
+        unreadable: S => Boolean = (_: S) => false,
+    ): Unit =
+      checkAll(
+        s"ConditionalWrite — $name ($m)",
+        new ConditionalWriteTests[S, A, String]:
+          val laws = new ConditionalWriteLaws[S, A, String]:
+            val optic = o
+            val mode = m
+            override def readFails(s: S) = unreadable(s)
+        .fallibleWrite,
+      )
+
+    fallible("Optional.conditional head", head(ConditionalMode.Strict), ConditionalMode.Strict)
+    fallible("Optional.conditional head", head(ConditionalMode.Lenient), ConditionalMode.Lenient)
+    fallible("Optional.conditional head", liftedHead, ConditionalMode.Lenient)
+    fallible("Prism.conditional right", liftedRight, ConditionalMode.Lenient)
+    fallible("Iso.conditional swap", liftedSwap, ConditionalMode.Lenient)
+    for m <- ConditionalMode.values do fallible("lens.conditional andThen head", composedHead(m), m)
+
+    checkAll(
+      "ConditionalTraversal — Traversal.each[List, Int].conditional",
+      new ConditionalTraversalTests[List[Int], Int, String]:
+        val laws = new ConditionalTraversalLaws[List[Int], Int, String]:
+          val traversal = eachFailing
+      .fallibleTraversal,
+    )
+
+    // Three read outcomes: lists of any quantities, a negative head being corrupt (does not read).
+    locally {
+      given signed: Arbitrary[List[Int]] = Arbitrary(Gen.listOf(Gen.choose(-20, 100)))
+      for m <- ConditionalMode.values do
+        fallible("Optional.conditional checked head", checkedHead(m), m, corruptHead)
+
+      given grids: Arbitrary[List[List[Int]]] =
+        Arbitrary(Gen.listOf(Gen.listOf(Gen.choose(-20, 100))))
+      // allOrNothing's `f` must map to values the write accepts (checked head refuses negatives):
+      // the rule set builds `f` from this generator.
+      given accepted: Arbitrary[Int] = Arbitrary(Gen.choose(0, 100))
+      for m <- ConditionalMode.values do
+        checkAll(
+          s"ConditionalTraversal — each.conditional andThen checked head ($m)",
+          new ConditionalTraversalTests[List[List[Int]], Int, String]:
+            val laws = new ConditionalTraversalLaws[List[List[Int]], Int, String]:
+              val traversal = eachCheckedHead(m)
+              override def elementRefusals(g: List[List[Int]]) = Some(checkedHeadRefusals(m)(g))
+          .fallibleTraversal,
+        )
+    }
+
+    // A fallible prism (partial read, refusing build): every miss is a read failure.
+    locally {
+      given Arbitrary[String] =
+        Arbitrary(Gen.oneOf(Gen.choose(0, 70000).map(_.toString), Gen.alphaNumStr))
+      fallible(
+        "Prism.conditional port",
+        port.morph[Affine],
+        ConditionalMode.Strict,
+        port.getOption(_).isEmpty,
+      )
+    }
+
+    for m <- ConditionalMode.values do
+      checkAll(
+        s"WriteCompose — lens.conditional andThen head ($m)",
+        new WriteComposeTests[(String, List[Int]), List[Int], Int, String]:
+          val laws = new WriteComposeLaws[(String, List[Int]), List[Int], Int, String]:
+            val lens = listLens
+            val inner = head(m)
+        .writeCompose,
+      )
+  }

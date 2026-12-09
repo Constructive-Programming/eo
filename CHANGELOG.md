@@ -22,6 +22,29 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
 
 ### Added
 
+- **core: fallible writes (#117).** `data.Conditional[E, T]` (the written `T` itself, or a
+  `data.Rejection` carrying one or more failures; accumulating `Applicative`),
+  `optics.ConditionalOptional[S, A, E]` (an `Optional` whose `T` / `B` are `Conditional`: still the `Affine`
+  carrier, so fallible optics chain through the ordinary fused `andThen`), `Optional.conditional`,
+  `.conditional[E]` on single-focus optics and `Optional` (a total optic joins a fallible chain),
+  `Traversal#conditional[E]` (all-or-nothing: one rejection with every refusal, never a partial
+  write), `data.ConditionalMode` (`Strict` / `Lenient`), and the `CanWrite[S, E, A]` capability with
+  `s.write[A, E](f)`. eo-laws adds `ConditionalWriteLaws`, `ConditionalTraversalLaws` and
+  `WriteComposeLaws` (with `discipline.ConditionalWriteTests` / `ConditionalTraversalTests` /
+  `WriteComposeTests`). The laws assume no round trip — a codec need not satisfy
+  `decode(encode(a)) == a` — so they compare written sources only: `modify` is read-then-`place`,
+  the last `place` wins, a written source is canonical (re-writing what reads back is a no-op),
+  plus refusal, miss-mode and read/write-agreement laws. A module whose fused writes differ from
+  the carrier seam overrides the laws' `write` / `place`.
+  `Prism.conditional` builds an `optics.ConditionalPrism[S, A, E]`: a partial read and a context-free build
+  (`reverseGet`) that can refuse, the shape of a codec whose decode and encode may both fail. A
+  read has three outcomes on the unchanged `Affine` / `Either` carriers: a hit, a miss that passes
+  the source through, and a miss that is a rejection (a strict miss, or a focus that is there but
+  does not read). `ConditionalWriteLaws.readFails` names the sources of the last kind and
+  `readFailureRefuses` requires every write on them to refuse in either mode, so `replace` is a
+  partial put; writing over a focus that does not read is build-then-write,
+  `path.replace(codec.reverseGet(a))`. `ConditionalTraversalLaws` gains `unreadableElementsRefuse`.
+
 - **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
   with a `Basis[F, S]`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,
   `futu` (`Coattr`), `elgot`, and the effectful `cataM` / `paraM` / `histoM` / `hyloM` / `anaM` /
@@ -74,6 +97,38 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
 
 ### Changed
 
+- **Docs site layout.** "Concepts" is now the **Library Decisions** section (encoding, carriers,
+  composition, capabilities, "Extending eo" — the former Extensibility page). The **Optics
+  reference** is a section with one page per family; fallible writes and builds, MultiFocus,
+  Indexed and recursion schemes sit under it. Generics is the first page under Integrations. The
+  old URLs redirect. The recursion-schemes page no longer calls the module exploratory, and states
+  the typed / untyped split: navigation through a pattern functor (typed) or through `PSVec`
+  (untyped).
+- **BREAKING — eo-circe: fallible writes (#117).** `JsonPrism[A]` is now
+  `Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], Affine]` and `JsonTraversal[A]`
+  an `Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], MultiFocus[PSVec]]` (it was
+  not an `Optic` before). `modify` / `transform` / `place` / `transfer` (`Json | String` input)
+  return `Conditional[JsonFailure, Json]` — the new document itself, or a `Rejection` with every
+  failure — and `modify` takes `A => Conditional[JsonFailure, A]` (a plain `A => A` still fits).
+  Misses follow a `ConditionalMode` fixed at construction and kept by every derived optic: `codecPrism[S]`
+  / `JsonPrism[S]` are `Strict` (a missing focus refuses the write with the walk's
+  `JsonFailure`), `codecPrism[S](ConditionalMode.Lenient)` / `JsonPrism[S](mode)` / `.withConditionalMode(mode)`
+  pass the input through. A focus that is there but does not decode refuses `modify` / `place` /
+  `replace` with `DecodeFailed` in either mode. `place(a)` is a partial put (`modify(_ => a)`: it
+  decodes the old focus); the new `create(a)` writes at the path without reading, so it also
+  overwrites a focus that does not decode. Traversal writes are all-or-nothing: one rejection with every element's
+  failures, never a partially rewritten document. Reads (`get` / `getAll`, `Ior`) are unchanged.
+  Migration: `Ior.Right(json)` → `json`; match on `.fold(failures => …, json => …)` or
+  `.toEither` instead of `Ior.Both` / `Ior.Left`; compose a total optic in front with
+  `lens.conditional[JsonFailure].andThen(jsonPrism)`; consume with `CanWrite[T, JsonFailure, A]`
+  instead of `CanModify[T, A]`. On `OrderCirceBench.eoStreet` a hit allocates as before.
+- **eo-laws: `ConditionalWriteLaws.optic`** is any `Optic[S, Conditional[E, S], A, Conditional[E, A], Affine]`
+  (was `ConditionalOptional`), so module optics such as `JsonPrism` run the laws directly.
+- **BREAKING — core: `Unfold` has no read side.** `Unfold[T, B, F]` is now
+  `Optic[Nothing, T, Nothing, B, Forget[F]]`: read-side operations no longer type-check instead of
+  degrading to `pure(())` (`Unfold.apply`) or throwing (`Unfold.algebra`). `Unfold.apply` no longer
+  needs `Applicative[F]`. eo-laws drops `UnfoldLaws.vestigialSingleton` and
+  `UnfoldTests.unfoldApplicative`; migration: register `.unfold`.
 - **BREAKING — Maven coordinates renamed `cats-eo*` → `eo*`.** The project is now simply
   `eo`: `dev.constructive:eo`, `:eo-laws`, `:eo-generics`, `:eo-schemes`, `:eo-schemes-laws`,
   `:eo-circe`, `:eo-avro`, `:eo-jsoniter`, `:eo-iron`, `:eo-zio`, `:eo-chimney`, `:eo-spark`
@@ -175,6 +230,11 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   (`.getOption` / `.replace` on `IndexedRecord`) and byte-carried `AvroPrism` / `AvroTraversal`.
 - **BREAKING — `Plated.childrenList` and `Plated.fromChildrenMap`.** Use `childrenView.toList` and
   `fromChildren`. (#169, #170, #172)
+- **BREAKING — eo-circe: the `Ior` write tier and the `*Unsafe` writes (#117).** `modifyUnsafe`,
+  `transformUnsafe`, `placeUnsafe` and `transferUnsafe` are gone, as are the `Ior`-returning
+  `modify` / `transform` / `place` / `transfer`. Migration: for the old silent pass-through, build
+  the optic with `ConditionalMode.Lenient` and read the result with `.getOrElse(input)`; for diagnostics,
+  read the strict `Rejection`'s failures. `getOptionUnsafe` / `getAllUnsafe` (reads) stay.
 
 ### Fixed
 

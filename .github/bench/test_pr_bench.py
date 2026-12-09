@@ -136,7 +136,7 @@ class Plan(unittest.TestCase):
         })
 
     def test_docs_only_skip_and_module_mapping_are_preserved(self):
-        self.assertEqual(self.planned(["site/docs/indexed.md"])["run"], "false")
+        self.assertEqual(self.planned(["site/docs/optics/indexed.md"])["run"], "false")
         result = self.planned(["avro/src/main/scala/AvroCodec.scala"])
         self.assertEqual(result["run"], "true")
         self.assertIn("OrderAvroBench", result["regex"])

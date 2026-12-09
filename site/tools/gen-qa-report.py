@@ -50,7 +50,7 @@ GRATE_SPEC = os.path.join(
     "GrateShapeSpec.scala",
 )
 
-# Outer/inner family order — matches the spec's row order and the optics.md
+# Outer/inner family order — matches the spec's row order and the optics/README.md
 # taxonomy. `trav` = Traversal, `affold` = AffineFold.
 FAMILIES = [
     "iso", "lens", "prism", "optional", "trav",
@@ -151,7 +151,7 @@ def gen_matrix() -> str:
         rows.append("| " + " | ".join(line) + " |")
     legend = (
         f"\n*✓ composes import-free at the strength shown in the "
-        f"[optic taxonomy](optics.md); ✗ does not compile (void by design — "
+        f"[optic taxonomy](optics/README.md); ✗ does not compile (void by design — "
         f"building through a read-only optic, reading through a write-only one, "
         f"etc.). {n_pass} composing / {n_fail} void cells, pinned by "
         f"`CompositionMatrixSpec`.*\n"
