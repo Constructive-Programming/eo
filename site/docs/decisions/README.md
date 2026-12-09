@@ -15,8 +15,8 @@ trait Optic[S, T, A, B, F[_, _]]:
 Every family — Lens, Prism, Iso, Optional, Modify, Getter, Fold,
 Traversal — is a specialisation of this shape differing only in
 the **carrier** `F[_, _]`. Composition crosses families by
-morphing from one carrier to another rather than hand-rolling
-`.andThen` overloads for every pair.
+morphing from one carrier to another, sometimes hand-rolling
+`.andThen` overloads as a performance enhancement.
 
 ## The decisions
 
