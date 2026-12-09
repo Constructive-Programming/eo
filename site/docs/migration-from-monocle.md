@@ -258,8 +258,9 @@ circe-maintained Monocle companion — gives you `JsonPath` optics
 over the `Json` AST, and it does that job well. eo's
 [circe integration](integrations/circe.md) covers the same AST
 territory and adds multi-field foci (`fields(_.a, _.b)` as a
-NamedTuple focus) and an **observable failure channel**: misses and
-decode failures surface as `Ior` values you can inspect, where
+NamedTuple focus) and an **observable failure channel**: reads report
+misses and decode failures as `Ior` values you can inspect, and a
+refused write is a `Conditional` rejection that names why, where
 `JsonPath` prefers the simplicity of `Option` (a miss and a
 type-mismatch read the same). From there, the same optic vocabulary
 extends where the Monocle ecosystem prefers not to go: Apache Avro

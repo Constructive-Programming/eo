@@ -45,6 +45,11 @@ Caveats on the table:
   five in `PlatedTests` (lines 22, 28, 40) and one `&&` → `||` in
   `ForgetfulTraverseLaws.scala:55`. The five no-coverage mutants are in
   `NavigationLaws.scala:46,50`, which the borrowed `tests/` suite never runs.
+  The fallible-write laws (#117) shipped with their negative fixtures, N1–N13
+  in the same spec: each breaks one clause of `ConditionalWriteLaws` /
+  `ConditionalTraversalLaws` (a refused write that keeps the focus, a partial
+  multi-focus write, a Strict optic passing a miss through, a rebuild that
+  drops an inner rejection, …) and must fail it while a lawful fixture passes.
 
 Two "can't be scored" caveats that used to sit here are **retired** — both were
 re-tested on 2026-09-18, and the 2026-12-04 run confirms neither reproduces:
