@@ -40,9 +40,10 @@ fallible tier (the fallible-source row of the
 `Conditional[E, S]`, where a strict miss, a focus that does not read
 and a refused rebuild are each a `Rejection` — see
 [Writes that can fail](fallible.md). The
-[circe optics](../integrations/circe.md) are built on it (their writes
-return `Conditional[JsonFailure, Json]`), and the
-[Avro optic](../integrations/avro.md)'s `.record` face returns
-`Ior[Chain[AvroFailure], IndexedRecord]` — while the raw byte
-surfaces (the Avro default and jsoniter) stay deliberately silent
-for the hot path.
+[circe optics](../integrations/circe.md) and the
+[jsoniter optics](../integrations/jsoniter.md) are built on it (their
+writes return `Conditional[JsonFailure, Json]` and
+`Conditional[JsoniterFailure, Array[Byte]]`), and so are the
+[Avro optics](../integrations/avro.md) (`Conditional[AvroFailure,
+Array[Byte]]` on the byte optic, `Conditional[AvroFailure,
+IndexedRecord]` behind `.record`).

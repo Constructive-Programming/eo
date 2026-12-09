@@ -5,6 +5,7 @@ import scala.jdk.CollectionConverters.*
 
 import _root_.vulcan.Codec as VCodec
 import dev.constructive.eo.avro.{AvroCodec, AvroWalk}
+import dev.constructive.eo.data.Conditional
 import org.apache.avro.Schema
 import org.apache.avro.generic.GenericData
 
@@ -40,9 +41,9 @@ import org.apache.avro.generic.GenericData
   * '''Construction is total.''' Every way assembly can fail — a case field no schema column answers
   * for, two case fields claiming one column, an arm disagreeing with its schema field's shape, a
   * non-record schema — comes back as the [[Exception]] half of the `recordBuilder` / `derive`
-  * result, naming the field and the record, BEFORE any record is built. `toRecord` itself is total
-  * for values matching `A` (a codec-leaf arm that fails encode still throws, per `AvroCodec`'s
-  * total-encode convention — that is a codec-definition bug, not a construction condition).
+  * result, naming the field and the record, BEFORE any record is built. `toRecord` itself fails
+  * only where a codec-leaf arm's vulcan codec refuses its value: the first such refusal comes back
+  * as a [[dev.constructive.eo.data.Rejection]] carrying `AvroError.throwable` — never thrown.
   *
   * '''The one behavioural difference from `Codec[A].encode`,''' stated because a wire-compat claim
   * without it would be false precision: a schema-only (computed/derived) column. The codec fills it
@@ -60,22 +61,23 @@ final class WholeRecordBuilder[A] private[avro] (
     level: WholeRecordBuilder.RecordLevel,
 ):
 
-  /** Build the whole record from `a`. Total for values matching `A`; every case field's slot is
-    * written, schema-only columns keep their in-record default.
+  /** Build the whole record from `a`: every case field's slot is written, schema-only columns keep
+    * their in-record default. A rejection when a codec-leaf arm's codec refuses its value (the
+    * first one, as vulcan's own record encode does); nothing throws.
     */
-  def toRecord(a: A): GenericData.Record = level.build(a)
+  def toRecord(a: A): Conditional[Throwable, GenericData.Record] = level.build(a)
 
   /** The [[AvroCodec]] with THIS builder as its encode and the in-scope vulcan codec as its decode
     * over THIS builder's schema — the one-line replacement for the hand-written
     * `given AvroCodec[A] with { def encode(a) = buildRecord(a) … }` the issue's recommendation
-    * asked for. Decode errors surface as `Left`; encode is total (see [[AvroVulcan]] for the error
-    * mapping).
+    * asked for. Decode errors surface as `Left`, encode errors as a rejection (see [[AvroVulcan]]
+    * for the error mapping).
     */
   def asAvroCodec(using c: VCodec[A]): AvroCodec[A] =
     val v = c
     new AvroCodec[A]:
       val schema: Schema = WholeRecordBuilder.this.schema
-      def encode(a: A): Any = toRecord(a)
+      def encode(a: A): Conditional[Throwable, Any] = toRecord(a)
       def decodeEither(any: Any): Either[Throwable, A] =
         v.decode(any, WholeRecordBuilder.this.schema).left.map(_.throwable)
 
@@ -165,13 +167,15 @@ object WholeRecordBuilder:
 
     /** Build the record: the primitive bulk first (no dispatch — a positional put loop), then the
       * option / sub-record / codec arms. Positions are already resolved; every put is positional.
+      * The first refused codec-leaf arm stops the build.
       */
-    def build(a: Any): GenericData.Record =
+    def build(a: Any): Conditional[Throwable, GenericData.Record] =
       val record = new GenericData.Record(schema)
       val product = a.asInstanceOf[Product]
       putDirects(product, record, 0)
-      putUnusual(product, record, 0)
-      record
+      putUnusual(product, record, 0) match
+        case null         => record
+        case t: Throwable => Conditional.reject(t)
 
     @tailrec private def putDirects(product: Product, r: GenericData.Record, i: Int): Unit =
       if i < directs.length then
@@ -179,46 +183,70 @@ object WholeRecordBuilder:
         r.put(d.slot, product.productElement(d.decl))
         putDirects(product, r, i + 1)
 
-    @tailrec private def putUnusual(product: Product, r: GenericData.Record, i: Int): Unit =
-      if i < unusual.length then
+    /** The arms after `i`, in order: `null` when all were put, else the first refusal. */
+    @tailrec private def putUnusual(product: Product, r: GenericData.Record, i: Int): Throwable |
+      Null =
+      if i >= unusual.length then null
+      else
         val u = unusual(i)
-        u.plan.put(r, product.productElement(u.decl))
-        putUnusual(product, r, i + 1)
+        u.plan.put(r, product.productElement(u.decl)) match
+          case null         => putUnusual(product, r, i + 1)
+          case t: Throwable => t
 
   final private[avro] case class DirectSlot(slot: Int, decl: Int)
   final private[avro] case class UnusualSlot(decl: Int, plan: FieldPlan)
 
   /** One non-primitive arm of a record level: how `toRecord` turns the field's value into the datum
     * it puts at `slot`. `put` receives the value as erased `Any` (the case field's value, already
-    * boxed by `productElement`), so a level dispatches without per-type closures.
+    * boxed by `productElement`), so a level dispatches without per-type closures, and returns
+    * `null` once the datum is put, or the codec's refusal (nothing put).
     */
   sealed private[avro] trait FieldPlan:
     def slot: Int
-    def put(r: GenericData.Record, value: Any): Unit
+    def put(r: GenericData.Record, value: Any): Throwable | Null
 
   final private[avro] case class DirectPlan(slot: Int) extends FieldPlan:
-    def put(r: GenericData.Record, value: Any): Unit = r.put(slot, value)
+
+    def put(r: GenericData.Record, value: Any): Throwable | Null =
+      r.put(slot, value)
+      null
 
   /** `None` → null (vulcan's `OptionCodec`), `Some(v)` → the inner arm. The option field owns ONE
     * schema slot; both branches put there.
     */
   final private[avro] case class OptionPlan(slot: Int, inner: FieldPlan) extends FieldPlan:
 
-    def put(r: GenericData.Record, value: Any): Unit =
+    def put(r: GenericData.Record, value: Any): Throwable | Null =
       value match
-        case None    => r.put(slot, null)
+        case None =>
+          r.put(slot, null)
+          null
         case Some(v) => inner.put(r, v)
 
   final private[avro] case class SubRecordPlan(slot: Int, sub: RecordLevel) extends FieldPlan:
-    def put(r: GenericData.Record, value: Any): Unit = r.put(slot, sub.build(value))
 
-  /** The field type's own codec — resolved once at construction; encode errors throw (eo's total
-    * encode convention, matching [[AvroVulcan.codec]]).
+    def put(r: GenericData.Record, value: Any): Throwable | Null =
+      sub
+        .build(value)
+        .fold(
+          _.head,
+          rec => {
+            r.put(slot, rec)
+            null
+          },
+        )
+
+  /** The field type's own codec — resolved once at construction; an encode error is returned as the
+    * refusal (`AvroError.throwable`, matching [[AvroVulcan.codec]]).
     */
   final private[avro] case class CodecPlan(slot: Int, codec: VCodec[Any]) extends FieldPlan:
 
-    def put(r: GenericData.Record, value: Any): Unit =
-      r.put(slot, codec.encode(value).fold(e => throw e.throwable, identity))
+    def put(r: GenericData.Record, value: Any): Throwable | Null =
+      codec.encode(value) match
+        case Right(datum) =>
+          r.put(slot, datum)
+          null
+        case Left(e) => e.throwable
 
   private[avro] def buildLevel(
       schema: Schema,

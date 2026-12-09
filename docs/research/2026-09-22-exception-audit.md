@@ -1,7 +1,7 @@
 ---
 date: 2026-09-22
 topic: exception-audit
-status: pass 1 landed (circe walk + jsoniter path construction); P1 decided — (a) documented + pinned, carrier tracked as #117
+status: pass 1 landed (circe walk + jsoniter path construction); P1 decided — (a) documented + pinned, carrier tracked as #117; classes C, F, G closed by #117 P3/P4/P6 (2026-12-09)
 scope: src/main of core, laws, circe, avro, jsoniter, zio, kyo, schemes, generics
 ---
 
@@ -67,7 +67,15 @@ else in the tree does this.
 |------|---------|---------|
 | `jsoniter/.../JsoniterPrism.scala` (`fromPath`), `JsoniterTraversal.scala` (`apply`) | `PathParser.parse` returns `Either[String, ...]`; the caller discarded it and re-threw as `IllegalArgumentException` | **Fixed (2026-09-22), the honest way round:** both companions now expose ONE string-path constructor, `fromPath`, returning `Either[String, …]`. The throwing `fromPath` and `JsoniterTraversal.apply(path)` were REMOVED rather than kept as edges (breaking; `mima.sbt` records it) — a path is data, so the type says so and there is no throwing twin to reach for. |
 
-### C. Silent fallbacks driven by `catch NonFatal` — the consequential class (P1, open)
+### C. Silent fallbacks driven by `catch NonFatal` — the consequential class (P1, closed 2026-12-09)
+
+**Closed by #117 P3 (jsoniter) and P4 (avro).** Writes now return `Conditional[…Failure, T]` on the
+unchanged carriers, so `from` has somewhere to put a failure: every write-side catch below either
+became a rejection (`EncodeRefused`, `BinaryParseFailed`, `JsonParseFailed`, `DecodeFailed`) or was
+deleted. No write in `avro` or `jsoniter` reports success while writing nothing. The remaining
+`catch NonFatal` sites in `avro/src/main` are the class-D boundaries (apache-avro, Jackson, kindlings
+and jsoniter-scala throw) and the read-side downgrades of C.2. The table keeps the original
+findings, each with its resolution.
 
 These are the sites that can lose data quietly. All of them sit at `Optic.from`, which is **total by
 type** (`from: F[X, B] => T`): there is nowhere in the signature to put a failure, so the code catches
@@ -75,11 +83,11 @@ the throwable and returns the input unchanged.
 
 | Site | Behaviour on failure |
 |------|----------------------|
-| `avro/.../AvroFocus.scala` — 3 catches returning the input record (`navigateForWrite` on `Leaf` + `Fields`; 4 more on the old `*Impl` silent tier were deleted with `*Unsafe` in issue #101) | `replace` on a record focus returns the ORIGINAL record; the caller sees success. (5 further catches on the `Ior` tier return the input WITH an `Ior.Both` failure chain — same write result, but diagnosed.) |
-| `avro/.../circe/AvroJson.scala:442`, `avro/.../jsoniter/AvroJsoniter.scala:499` | unparseable Avro bytes re-apply the retained subtree: document bytes unchanged, success reported |
-| `jsoniter/.../JsoniterTraversal.scala` (`encodeAll`, was `:71`; shared by the `inPlace` face since 2026-10-25) | a focus whose encode throws **keeps its original bytes** while the other foci are written — a partially applied write reported as success |
-| `jsoniter/.../JsoniterTraversal.scala` (`decodeSpans`), `JsoniterPrism.scala` (`scanRange`, was the root-prism `scan`; one inline body shared by the whole-array prism and its `inPlace` face since 2026-10-25, and by the in-place `.raw` focus, whose well-formedness check is a `readFromSubArray` of a `skip`-only codec) | a jsoniter decode throw downgrades to "no focus" |
-| `avro/.../jsoniter/AvroJsoniter.scala:273` (`parseSlice`) | same, as `Option[Any]` |
+| `avro/.../AvroFocus.scala` — 3 catches returning the input record (`navigateForWrite` on `Leaf` + `Fields`; 4 more on the old `*Impl` silent tier were deleted with `*Unsafe` in issue #101) | `replace` on a record focus returns the ORIGINAL record; the caller sees success. (5 further catches on the `Ior` tier return the input WITH an `Ior.Both` failure chain — same write result, but diagnosed.) **Resolved by #117 P4 (2026-12-09):** `AvroCodec.encode` returns `Conditional[Throwable, Any]`, the write closures return `Conditional` with no catch, and a refused encode refuses the write with `EncodeRefused(step, cause)` on every face. The `Ior` write tier is deleted. |
+| `avro/.../circe/AvroJson.scala:442`, `avro/.../jsoniter/AvroJsoniter.scala:499` | unparseable Avro bytes re-apply the retained subtree: document bytes unchanged, success reported. **Resolved by #117 P4:** the `.avro` faces refuse with `BinaryParseFailed` (bytes written back that do not parse) or `JsonParseFailed` (a focused subtree that is not a value of the schema), in either mode. |
+| `jsoniter/.../JsoniterTraversal.scala` (`encodeAll`, was `:71`; shared by the `inPlace` face since 2026-10-25) | a focus whose encode throws **keeps its original bytes** while the other foci are written — a partially applied write reported as success. **Resolved by #117 P3 (2026-12-09):** `JsoniterTraversal.write` collects every refusal (`EncodeRefused` among them) and refuses the whole write with one `Rejection`. |
+| `jsoniter/.../JsoniterTraversal.scala` (`decodeSpans`), `JsoniterPrism.scala` (`scanRange`, was the root-prism `scan`; one inline body shared by the whole-array prism and its `inPlace` face since 2026-10-25, and by the in-place `.raw` focus, whose well-formedness check is a `readFromSubArray` of a `skip`-only codec) | a jsoniter decode throw downgrades to "no focus". **Resolved for writes by #117 P3 (2026-12-09):** the catch now yields `DecodeFailed`, and a write over such a focus is refused in either `ConditionalMode`; reads still treat it as a miss. |
+| `avro/.../jsoniter/AvroJsoniter.scala:273` (`parseSlice`) | same, as `Option[Any]`. **Resolved for writes by #117 P4:** the write path uses `parseSliceOrReject` (`JsonParseFailed` with the real cause); `parseSlice` stays as the read-side miss. |
 
 Two different things are mixed here and deserve different treatment:
 
@@ -110,7 +118,8 @@ options, cheapest first:
 A diagnostic wart in the same family, worth fixing when (c) lands: on the avro record face an
 **encode** failure surfaces as `AvroFailure.DecodeFailed` (`AvroFocus.decodeOrFail`'s `onHit` arm,
 `AvroFocus.scala:41-46`), so the failure names the wrong seam. The pinned test asserts the case, not
-the name.
+the name. **Fixed by #117 P4:** an encode refusal is `AvroFailure.EncodeRefused(step, cause)`, and
+`AvroWriteCorrectnessSpec` pins it on the record and byte faces, `create` included.
 
 ### D. Third-party throwing API → structured failure at one boundary — the correct pattern
 
@@ -128,7 +137,10 @@ the name.
 | `avro/.../AvroWalk.scala:414`, `:466`, `:475`, `:510`; `avro/.../AvroTraversal.scala:192`, `:194`, `:201` | **Keep (for now).** These fire from macro-expanded `.field` / `.fieldNamed` calls when schema and case class disagree — i.e. at the call site that is wrong, with the candidate names in the message. Construction-time is eager, not deferred. An `Either`-returning constructor would push a schema-vs-case-class match into every user's happy path for a condition they cannot act on; the same shape as B is available if that changes. |
 | `avro/.../AvroWalk.scala:272`, `:287` (`sys.error`) | **Keep.** Defensive arms of `rebuildStep`, unreachable while the walk's schema descent holds. Note they would surface as a silent no-op write through C's catch — one more argument for (a)/(b) above. |
 
-### F. Invariant guards (unreachable by construction)
+### F. Invariant guards (unreachable by construction) — closed 2026-12-09
+
+**Closed.** Every guard below was reviewed and is either kept as a contract or fixed; none is a
+failure a caller could act on. Nothing in this class is open.
 
 | Site | Verdict |
 |------|---------|
@@ -138,12 +150,14 @@ the name.
 | `jsoniter/.../JsonSlice.scala` (`JsonSlice.apply(bytes, offset, length)`, `Objects.checkFromIndexSize`; added 2026-10-25, and reached by the `bytes.jsonSlice(offset, length)` extension; `JsonSlice(ByteBuffer)` takes its range from the buffer and cannot fail) | **Keep.** JDK range contract (`Arrays.copyOfRange`, `ByteBuffer.wrap`, jsoniter-scala's own `readFromSubArray`): a fail-fast check at the boundary, so no optic ever scans an out-of-range slice. Offsets are the caller's arithmetic over an array it holds, not data read off the wire — unlike a path (B), there is no input a caller would want to recover from. |
 | `core/.../optics/Unfold.scala:127` | **Fixed (#117 P1).** `Unfold` is now `Optic[Nothing, T, Nothing, B, Forget[F]]`: the read side is unrepresentable (`to(s: Nothing) = s`), so the vestigial `to` and its throw are gone. `UnfoldSpec` pins that read-side operations do not type-check. |
 
-### G. Throwing callback contracts (user code must throw)
+### G. Throwing callback contracts (user code must throw) — closed 2026-12-09
+
+**Closed by #117 P4 / P6.** No callback contract in `src/main` requires user code to throw.
 
 | Site | Verdict |
 |------|---------|
-| `avro/.../ConfluentWire.scala:64` — `type SchemaById = Int => Schema` | **Follow-up (P2).** A total function type whose documented contract is "may throw". Containment is sound (each call site catches into `AvroFailure.SchemaResolutionFailed`), but every user and every test fixture has to write `id => throw ...`. A `SchemaById.fromEither(Int => Either[Throwable, Schema])` / `fromTry` companion lets a registry client that already returns `Either` plug in without throwing. |
-| `avro/.../vulcan/AvroVulcan.scala:42`, `:43` | **Keep, documented.** `AvroCodec.encode` is total by interface and `schema` is resolved once at construction; both map vulcan's `Either` onto a throw, with the error-mapping rule spelled out in the object scaladoc. Same family as C — the fix is a fallible build signature, not a local change. |
+| `avro/.../ConfluentWire.scala:64` — `type SchemaById = Int => Schema` | **Fixed (#117 P6, 2026-12-09).** `type SchemaById = Int => Either[Throwable, Schema]`: a failed lookup is a `Left`, reported as `SchemaResolutionFailed(id, cause)`, and only successful lookups are cached. `SchemaById.catching(lookup)` adapts a client that throws — the one catch, at that third-party boundary (class D). Fixtures return `Left` instead of throwing. |
+| `avro/.../vulcan/AvroVulcan.scala:42`, `:43` | **Fixed (#117 P4, 2026-12-09) for `encode`.** `AvroCodec.encode` returns `Conditional[Throwable, Any]`, so vulcan's encode `Left` becomes a rejection carrying `AvroError.throwable`, and `WholeRecordBuilder.toRecord` returns `Conditional` (its codec-leaf arms threw before). The schema resolution in the opt-in `given` still throws at the given site — a construction-time check (class E): a summon must produce a codec, and the `Either`-returning `AvroVulcan.codec[A]` is the non-throwing form. |
 
 ## What landed in this pass (2026-09-22)
 
@@ -214,7 +228,8 @@ the name.
 
 1. **P1 — decided** (C): (a) landed, carrier tracked as [#117](https://github.com/Constructive-Programming/eo/issues/117).
    This was the only finding here that can silently lose data.
-2. **P2 — `SchemaById` `Either` combinator** (G), so callers are never *required* to write a throw.
+2. **P2 — `SchemaById` `Either` combinator** (G) — **done (#117 P6, 2026-12-09):** `SchemaById` is
+   `Int => Either[Throwable, Schema]`, with `SchemaById.catching` for a throwing client.
 3. **Hygiene — ratchet** (below), so new `throw` / `catch NonFatal` in `src/main` is a conscious
    choice rather than an accident.
 4. **Optional** — `AvroWalk`'s construction-time throws into `Either`-returning constructors with the

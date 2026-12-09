@@ -1,7 +1,7 @@
 ---
 date: 2026-06-10
 topic: failure-typed-build-biaffine
-spike: open (collaborative — design space, not a decision)
+spike: decided — see docs/plans/2026-12-07-001-feat-biaffine-fallible-writes-plan.md (failure in T / B on the Affine carrier, no new carrier)
 ---
 
 # Failure-typed build: generalizing `Affine` to miss both ways

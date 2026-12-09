@@ -1,12 +1,13 @@
-package dev.constructive.eo.avro
+package dev.constructive.eo
+package avro
 
 import scala.annotation.tailrec
-import scala.util.control.NonFatal
 
-import cats.data.{Chain, Ior}
-import dev.constructive.eo.widenRight
+import cats.data.{Chain, Ior, NonEmptyChain}
 import org.apache.avro.Schema
 import org.apache.avro.generic.{GenericData, IndexedRecord}
+
+import data.{Affine, Conditional, ConditionalMode}
 
 /** Focus on a value of type `A` somewhere inside an Avro [[IndexedRecord]]. Mirrors
   * `circe.JsonFocus` for the Avro carrier. Storage decomposition along two axes:
@@ -16,54 +17,69 @@ import org.apache.avro.generic.{GenericData, IndexedRecord}
   *   2. Single- vs multi-focus — applied once at the root ([[AvroPrism]]) or per-element after a
   *      prefix walk ([[AvroTraversal]]).
   *
-  * Each focus exposes four per-record Ior-bearing operations (`modifyIor`, `transformIor`,
-  * `placeIor`, `readIor`) plus [[navigateForWrite]] for [[AvroRecordPrism]]'s `Optic` seam.
+  * Each focus exposes the optic seam ([[navigateForWrite]]), three fused writes returning
+  * `Conditional[AvroFailure, IndexedRecord]` (a miss settles per
+  * [[dev.constructive.eo.data.ConditionalMode]]; a focus that does not decode refuses in either
+  * mode; a refused encode is [[AvroFailure.EncodeRefused]]) and one read.
+  *
+  * @param path
+  *   the storage path: the focus itself for a Leaf, the parent record for Fields
+  * @param codec
+  *   codec for `A`: the user's `AvroCodec[A]` for a Leaf, the synthesised NamedTuple codec for
+  *   Fields
   */
-sealed abstract private[avro] class AvroFocus[A]:
-
-  /** Codec for `A`. For Leaf this is the user's `AvroCodec[A]`; for Fields it's the synthesised
-    * NamedTuple codec.
-    */
-  private[avro] def codec: AvroCodec[A]
+sealed abstract private[avro] class AvroFocus[A](
+    private[avro] val path: Array[PathStep],
+    private[avro] val codec: AvroCodec[A],
+):
 
   /** Terminal path step — used by failure surfaces. `PathStep.Field("")` for root-level focuses. */
-  protected def terminalStep: PathStep
+  private[avro] def terminalStep: PathStep = AvroWalk.terminalOf(path)
 
-  /** Decode `cur` and fold success into `onHit`, or surface a `DecodeFailed`. Shared between Leaf
-    * and Fields.
+  /** The probe a `.field` step hands the field-name resolution: `declIdx`'s schema field name in a
+    * parent schema, from this focus's codec ([[AvroProbe.fieldName]]).
     */
-  final protected def decodeOrFail(
-      cur: Any,
-      record: IndexedRecord,
-  )(onHit: A => IndexedRecord): Ior[Chain[AvroFailure], IndexedRecord] =
-    codec.decodeEither(cur) match
-      case Right(a) =>
-        try Ior.Right(onHit(a))
-        catch
-          case NonFatal(t) =>
-            Ior.Both(Chain.one(AvroFailure.DecodeFailed(terminalStep, t)), record)
-      case Left(t) =>
-        Ior.Both(Chain.one(AvroFailure.DecodeFailed(terminalStep, t)), record)
+  final private[avro] def fieldProbe(
+      fieldCodec: AvroCodec[?],
+      slots: => Option[AvroProbe.Slots[A]],
+      declIdx: Int,
+  ): Schema => Option[String] =
+    parent => AvroProbe.fieldName(codec, fieldCodec, slots, declIdx, parent)
 
-  /** Read counterpart to [[decodeOrFail]] — decode → `Ior.Right(a)` or `Ior.Left(chain)`. */
+  /** The codec's encode, a refusal reported as [[AvroFailure.EncodeRefused]] at the terminal step.
+    */
+  final private[avro] def encode(a: A): Written[Any] =
+    AvroFocus.refusedAt(terminalStep)(codec.encode(a))
+
+  /** Read counterpart of the writes — decode → `Ior.Right(a)` or `Ior.Left(chain)`. */
   final protected def decodeOrLeft(cur: Any): Ior[Chain[AvroFailure], A] =
     codec.decodeEither(cur) match
       case Right(a) => Ior.Right(a)
       case Left(t)  => Ior.Left(Chain.one(AvroFailure.DecodeFailed(terminalStep, t)))
 
-  // Default Ior-bearing ops — failures surface as `Ior.Both(chain, inputRecord)` (input preserved
-  // as silent fallback). `readIor` returns `Ior.Left(chain)` on failure (a read produces an `A` or
-  // it doesn't, no fallback).
+  /** The optic seam at a walked focus `cur`: a success is a hit carrying `writer`; a decode failure
+    * is a miss whose pass-through is the `DecodeFailed` rejection in EITHER mode — the focus is
+    * there but does not read (`ConditionalMode` governs absence only).
+    */
+  final protected inline def decodeHit(cur: Any)(
+      inline writer: A => Written[IndexedRecord]
+  ): Affine[AvroFocus.Seam[A], A] =
+    codec.decodeEither(cur) match
+      case Left(t) =>
+        new Affine.Miss[AvroFocus.Seam[A]](
+          Conditional.reject(AvroFailure.DecodeFailed(terminalStep, t))
+        )
+      case Right(a) => new Affine.Hit[AvroFocus.Seam[A], A](writer, a)
 
-  def modifyIor(record: IndexedRecord, f: A => A): Ior[Chain[AvroFailure], IndexedRecord]
-
-  def transformIor(
-      record: IndexedRecord,
-      f: IndexedRecord => IndexedRecord,
-  ): Ior[Chain[AvroFailure], IndexedRecord]
-
-  def placeIor(record: IndexedRecord, a: A): Ior[Chain[AvroFailure], IndexedRecord]
-  def readIor(record: IndexedRecord): Ior[Chain[AvroFailure], A]
+  /** The terminal step of a fused write: decode `cur`, apply `f` (which may refuse), write back
+    * with `put`. A decode failure is a rejection in either mode.
+    */
+  final protected inline def decodeWrite(cur: Any, f: AvroFocus.Rewrite[A])(
+      inline put: A => Written[IndexedRecord]
+  ): Written[IndexedRecord] =
+    codec.decodeEither(cur) match
+      case Right(a) => Conditional.rebuildWith(f(a))(b => put(b))
+      case Left(t)  => Conditional.reject(AvroFailure.DecodeFailed(terminalStep, t))
 
   /** Navigate + decode the focus in ONE walk, and capture a writer that places a new focus back
     * WITHOUT walking again — the writer closes over the walk this call already did (parents for a
@@ -71,117 +87,151 @@ sealed abstract private[avro] class AvroFocus[A]:
     * seam so a generic/composed `modify` is a single tree walk, mirroring how the byte face
     * captures a `BinarySpan`.
     *
-    * `Left` on navigate/decode failure. The returned writer catches encode/rebuild failures and
-    * returns the original `record` unchanged — the Optic `from` has no failure channel. That silent
-    * pass-through is INTENDED for now, and pinned by `AvroWriteCorrectnessSpec`; the destination is
-    * a write carrier with a failure channel (issue #117). Diagnostics live on the Ior member
-    * surface, which surfaces an encode failure as [[AvroFailure.DecodeFailed]] because both
-    * directions funnel through [[decodeOrFail]].
+    * A navigation failure is a `Miss` settled per `mode` (the source when lenient, the reason as a
+    * rejection when strict); a decode failure is a `Miss` carrying its `DecodeFailed` rejection in
+    * either mode. The writer returns the rebuilt record, or [[AvroFailure.EncodeRefused]] when the
+    * codec refuses the new focus.
     */
-  def navigateForWrite(record: IndexedRecord): Either[AvroFailure, (A, A => IndexedRecord)]
+  def navigateForWrite(record: IndexedRecord, mode: ConditionalMode): Affine[AvroFocus.Seam[A], A]
+
+  /** Decode the focus, apply `f` (which may refuse), re-encode in place — one fused walk. */
+  def write(
+      record: IndexedRecord,
+      f: AvroFocus.Rewrite[A],
+      mode: ConditionalMode
+  ): Written[IndexedRecord]
+
+  /** Rewrite the raw record at the focus — no decode through the codec. */
+  def transform(
+      record: IndexedRecord,
+      f: IndexedRecord => IndexedRecord,
+      mode: ConditionalMode,
+  ): Written[IndexedRecord]
+
+  /** Overwrite whatever is at the focus's address with the encoding of `a` — no decode of the old
+    * focus, so it also writes over one that does not read.
+    */
+  def create(record: IndexedRecord, a: A, mode: ConditionalMode): Written[IndexedRecord]
+
+  def readIor(record: IndexedRecord): Ior[Chain[AvroFailure], A]
 
 end AvroFocus
 
 private[avro] object AvroFocus:
 
+  /** The `Affine` leftover of a record focus: the miss's pass-through (`Fst`) and the single-walk
+    * writer (`Snd`).
+    */
+  type Seam[A] = (Written[IndexedRecord], A => Written[IndexedRecord])
+
+  /** A caller's write function: the new focus, or a refusal. */
+  type Rewrite[A] = A => Written[A]
+
+  /** Whether `failure` refuses a write in `mode`. `ConditionalMode` governs absence only — a path
+    * that is not there, a value of another shape, an untaken union branch — so those refuse only
+    * when strict; anything else (bytes that do not parse, a step the byte face cannot locate)
+    * refuses in either mode.
+    */
+  def refuses(failure: AvroFailure, mode: ConditionalMode): Boolean =
+    mode == ConditionalMode.Strict || (failure match
+      case _: (AvroFailure.PathMissing | AvroFailure.NotARecord | AvroFailure.NotAnArray |
+            AvroFailure.IndexOutOfRange | AvroFailure.UnionResolutionFailed) =>
+        false
+      case _ => true)
+
+  /** A codec's refusal (its throwables) as [[AvroFailure.EncodeRefused]] at `step`. */
+  def refusedAt[T](step: PathStep)(c: Conditional[Throwable, T]): Written[T] =
+    c.fold(es => Conditional.rejectAll(es.map(AvroFailure.EncodeRefused(step, _))), identity)
+
+  /** What a miss writes: the reason as a rejection when it [[refuses]], else `source` itself (no
+    * failure chain is built then).
+    */
+  def settle[S](source: S, failure: AvroFailure, mode: ConditionalMode): Written[S] =
+    if refuses(failure, mode) then Conditional.reject(failure) else source
+
+  /** [[settle]] for several failures (the missing fields of a `.fields` cover). */
+  def settleAll[S](
+      source: S,
+      failures: NonEmptyChain[AvroFailure],
+      mode: ConditionalMode
+  ): Written[S] =
+    if mode == ConditionalMode.Strict then Conditional.rejectAll(failures) else source
+
+  /** A navigation failure as the seam's `Miss`: its pass-through is what [[settle]] writes. */
+  def missAt[A](
+      record: IndexedRecord,
+      failure: AvroFailure,
+      mode: ConditionalMode
+  ): Affine[Seam[A], A] =
+    new Affine.Miss[Seam[A]](settle(record, failure, mode))
+
+  /** The seam's rebuild: a `Hit` applies its captured writer to the new focus unless that focus is
+    * already a rejection, returned as is; a `Miss` returns its pass-through.
+    */
+  def rebuild[A](aff: Affine[Seam[A], Written[A]]): Written[IndexedRecord] =
+    aff.fold(identity, (write, b) => Conditional.rebuildWith(b)(write))
+
   /** Single-leaf focus — reaches `A` via `path` and reads / writes through the user-supplied
     * [[AvroCodec]]. Powers root-level [[AvroPrism]]s and per-element steps of `AvroTraversal[A]`.
     */
-  final class Leaf[A] private[avro] (
-      private[avro] val path: Array[PathStep],
-      private[avro] val codec: AvroCodec[A],
-  ) extends AvroFocus[A]:
+  final class Leaf[A] private[avro] (path: Array[PathStep], codec: AvroCodec[A])
+      extends AvroFocus[A](path, codec):
 
-    protected def terminalStep: PathStep = AvroWalk.terminalOf(path)
-
-    def navigateForWrite(
-        record: IndexedRecord
-    ): Either[AvroFailure, (A, A => IndexedRecord)] =
-      if path.length == 0 then
-        codec.decodeEither(record) match
-          case Left(t)  => Left(AvroFailure.DecodeFailed(terminalStep, t))
-          case Right(a) =>
-            // Root full-cover: the writer IS the old reverseGet (encode standalone).
-            val writer: A => IndexedRecord = b =>
-              try
-                codec.encode(b) match
-                  case asRec: IndexedRecord => asRec
-                  case _                    => record
-              catch case NonFatal(_) => record
-            Right((a, writer))
+    /** Splice an encoded focus back up the walk. At the root the encoding IS the record: a codec
+      * whose encoding is not a record cannot be written there.
+      */
+    private def rebuild(walked: AvroWalk.WalkRes, encoded: Any): Written[IndexedRecord] =
+      if path.length != 0 then
+        AvroWalk.rebuildRecordArr(walked.parents, walked.parentsLen, path, encoded)
       else
-        AvroWalk.walkPathArr(record, path) match
-          case l @ Left(_)   => l.widenRight
-          case Right(walked) =>
-            codec.decodeEither(walked.cur) match
-              case Left(t)  => Left(AvroFailure.DecodeFailed(terminalStep, t))
-              case Right(a) =>
-                val writer: A => IndexedRecord = b =>
-                  try
-                    AvroWalk
-                      .rebuildRecordArr(walked.parents, walked.parentsLen, path, codec.encode(b))
-                  catch case NonFatal(_) => record
-                Right((a, writer))
+        encoded match
+          case rec: IndexedRecord => rec
+          case _                  => Conditional.reject(AvroFailure.NotARecord(terminalStep))
 
-    def modifyIor(record: IndexedRecord, f: A => A): Ior[Chain[AvroFailure], IndexedRecord] =
+    /** Encode `b` and splice it back up `walked`. */
+    private def put(walked: AvroWalk.WalkRes)(b: A): Written[IndexedRecord] =
+      Conditional.rebuildWith(encode(b))(rebuild(walked, _))
+
+    /** Walk `path`, then write with `hit`; a walk failure settles per `mode`. */
+    private inline def walked(record: IndexedRecord, mode: ConditionalMode)(
+        inline hit: AvroWalk.WalkRes => Written[IndexedRecord]
+    ): Written[IndexedRecord] =
       AvroWalk.walkPathArr(record, path) match
-        case Left(failure) => Ior.Both(Chain.one(failure), record)
-        case Right(walked) =>
-          decodeOrFail(walked.cur, record)(a =>
-            AvroWalk
-              .rebuildRecordArr(walked.parents, walked.parentsLen, path, codec.encode(f(a)))
-          )
+        case Left(failure) => settle(record, failure, mode)
+        case Right(w)      => hit(w)
 
-    def transformIor(
+    def navigateForWrite(record: IndexedRecord, mode: ConditionalMode): Affine[Seam[A], A] =
+      AvroWalk.walkPathArr(record, path) match
+        case Left(failure) => missAt(record, failure, mode)
+        case Right(w)      => decodeHit(w.cur)(put(w))
+
+    def write(record: IndexedRecord, f: Rewrite[A], mode: ConditionalMode): Written[IndexedRecord] =
+      walked(record, mode)(w => decodeWrite(w.cur, f)(put(w)))
+
+    def transform(
         record: IndexedRecord,
         f: IndexedRecord => IndexedRecord,
-    ): Ior[Chain[AvroFailure], IndexedRecord] =
-      AvroWalk.walkPathArr(record, path) match
-        case Left(failure) => Ior.Both(Chain.one(failure), record)
-        case Right(walked) =>
-          walked.cur match
-            case asRecord: IndexedRecord =>
-              Ior.Right(
-                AvroWalk
-                  .rebuildRecordArr(walked.parents, walked.parentsLen, path, f(asRecord))
-              )
-            case _ =>
-              Ior.Both(Chain.one(AvroFailure.NotARecord(terminalStep)), record)
+        mode: ConditionalMode,
+    ): Written[IndexedRecord] =
+      walked(record, mode) { w =>
+        w.cur match
+          case asRecord: IndexedRecord => rebuild(w, f(asRecord))
+          case _                       => settle(record, AvroFailure.NotARecord(terminalStep), mode)
+      }
 
-    def placeIor(record: IndexedRecord, a: A): Ior[Chain[AvroFailure], IndexedRecord] =
-      if path.length == 0 then
-        try
-          codec.encode(a) match
-            case asRec: IndexedRecord => Ior.Right(asRec)
-            case _                    =>
-              Ior.Both(Chain.one(AvroFailure.NotARecord(terminalStep)), record)
-        catch
-          case NonFatal(t) =>
-            Ior.Both(Chain.one(AvroFailure.DecodeFailed(terminalStep, t)), record)
-      else
-        AvroWalk.walkPathArr(record, path) match
-          case Left(failure) => Ior.Both(Chain.one(failure), record)
-          case Right(walked) =>
-            try
-              val encoded = codec.encode(a)
-              Ior.Right(
-                AvroWalk
-                  .rebuildRecordArr(walked.parents, walked.parentsLen, path, encoded)
-              )
-            catch
-              case NonFatal(t) =>
-                Ior.Both(Chain.one(AvroFailure.DecodeFailed(terminalStep, t)), record)
+    def create(record: IndexedRecord, a: A, mode: ConditionalMode): Written[IndexedRecord] =
+      walked(record, mode)(put(_)(a))
 
     def readIor(record: IndexedRecord): Ior[Chain[AvroFailure], A] =
       AvroWalk.walkPathArr(record, path) match
         case Left(failure) => Ior.Left(Chain.one(failure))
-        case Right(walked) => decodeOrLeft(walked.cur)
+        case Right(w)      => decodeOrLeft(w.cur)
 
   end Leaf
 
-  /** Multi-field focus — reaches a parent record via `parentPath`, then assembles a NamedTuple `A`
-    * from `fieldNames`. All-or-nothing: a partial read accumulates one `PathMissing` per missing
-    * field and the modify family leaves the input unchanged at that location.
+  /** Multi-field focus — reaches a parent record via `path`, then assembles a NamedTuple `A` from
+    * `fieldNames`. All-or-nothing: a partial read accumulates one `PathMissing` per missing field
+    * (every one in a strict rejection) and no write lands.
     *
     * `fieldNames` are the resolved PARENT-record schema names, in selector order (issue #35). The
     * NT side is addressed by POSITION (selector index → NT schema field position), never by name,
@@ -190,41 +240,65 @@ private[avro] object AvroFocus:
     * NPE.
     */
   final class Fields[A] private[avro] (
-      private[avro] val parentPath: Array[PathStep],
+      path: Array[PathStep],
       private[avro] val fieldNames: Array[String],
-      private[avro] val codec: AvroCodec[A],
-  ) extends AvroFocus[A]:
-
-    protected def terminalStep: PathStep = AvroWalk.terminalOf(parentPath)
+      codec: AvroCodec[A],
+  ) extends AvroFocus[A](path, codec):
 
     /** NT's schema. Addressed positionally (selector index i → `ntSchema.getFields.get(i)`); its
       * field NAMES need not match the parent's (issue #35).
       */
     private val ntSchema: Schema = codec.schema
 
-    def navigateForWrite(
-        record: IndexedRecord
-    ): Either[AvroFailure, (A, A => IndexedRecord)] =
-      walkParent(record) match
-        case l @ Left(_)             => l.widenRight
-        case Right((parent, walked)) =>
-          readFields(parent) match
-            case Left(chain) =>
-              Left(chain.headOption.getOrElse(AvroFailure.PathMissing(terminalStep)))
-            case Right(sub) =>
-              codec.decodeEither(sub) match
-                case Left(t)  => Left(AvroFailure.DecodeFailed(terminalStep, t))
-                case Right(a) =>
-                  // Writer overlays the NT fields BY NAME onto the resolved parent (writeFields)
-                  // and rebuilds through the captured walk — one walk total.
-                  val writer: A => IndexedRecord = b =>
-                    try rebuild(writeFields(parent, b), walked)
-                    catch case NonFatal(_) => record
-                  Right((a, writer))
-
-    /** Atomic read — succeeds only when ALL selected fields are present; missing fields accumulate
-      * as `PathMissing`.
+    /** Overlay the NT fields of `b` BY NAME onto the resolved `parent` (writeFields) and rebuild
+      * through the captured walk — one walk total.
       */
+    private def put(parent: IndexedRecord, walked: AvroWalk.WalkRes)(b: A): Written[IndexedRecord] =
+      Conditional.rebuildWith(writeFields(parent, b))(rebuild(_, walked))
+
+    /** Walk to the parent, then write with `hit`; a walk failure settles per `mode`. */
+    private inline def atParent(record: IndexedRecord, mode: ConditionalMode)(
+        inline hit: (IndexedRecord, AvroWalk.WalkRes) => Written[IndexedRecord]
+    ): Written[IndexedRecord] =
+      walkParent(record) match
+        case Left(failure)      => settle(record, failure, mode)
+        case Right((parent, w)) => hit(parent, w)
+
+    def navigateForWrite(record: IndexedRecord, mode: ConditionalMode): Affine[Seam[A], A] =
+      walkParent(record) match
+        case Left(failure)      => missAt(record, failure, mode)
+        case Right((parent, w)) =>
+          readFields(parent) match
+            case Left(failures) => new Affine.Miss[Seam[A]](settleAll(record, failures, mode))
+            case Right(sub)     => decodeHit(sub)(put(parent, w))
+
+    def write(record: IndexedRecord, f: Rewrite[A], mode: ConditionalMode): Written[IndexedRecord] =
+      atParent(record, mode) { (parent, w) =>
+        readFields(parent) match
+          case Left(failures) => settleAll(record, failures, mode)
+          case Right(sub)     => decodeWrite(sub, f)(put(parent, w))
+      }
+
+    def transform(
+        record: IndexedRecord,
+        f: IndexedRecord => IndexedRecord,
+        mode: ConditionalMode,
+    ): Written[IndexedRecord] =
+      atParent(record, mode)((parent, w) =>
+        rebuild(overlayFields(parent, f(buildSubRecord(parent))), w)
+      )
+
+    def create(record: IndexedRecord, a: A, mode: ConditionalMode): Written[IndexedRecord] =
+      atParent(record, mode)(put(_, _)(a))
+
+    def readIor(record: IndexedRecord): Ior[Chain[AvroFailure], A] =
+      walkParent(record) match
+        case Left(failure)      => Ior.Left(Chain.one(failure))
+        case Right((parent, _)) =>
+          readFields(parent) match
+            case Left(failures) => Ior.Left(failures.toChain)
+            case Right(sub)     => decodeOrLeft(sub)
+
     /** Atomic read + decode off an already-resolved parent — the bytes-face counterpart of the
       * `readFields`-then-decode sequence in [[navigateForWrite]]. [[AvroBinaryCursor]] hands in the
       * parent it decoded from the located span; projecting here (never feeding the WHOLE parent
@@ -233,55 +307,53 @@ private[avro] object AvroFocus:
       */
     private[avro] def decodeProjected(parent: IndexedRecord): Either[Throwable, A] =
       readFields(parent) match
-        case Left(chain) =>
-          Left(
-            AvroFailureException(chain.headOption.getOrElse(AvroFailure.PathMissing(terminalStep)))
-          )
-        case Right(sub) => codec.decodeEither(sub)
+        case Left(failures) => Left(AvroFailureException(failures.head))
+        case Right(sub)     => codec.decodeEither(sub)
 
-    private def readFields(parent: IndexedRecord): Either[Chain[AvroFailure], IndexedRecord] =
-      val parentSchema = parent.getSchema
+    /** Atomic read — succeeds only when ALL selected fields are present; missing fields accumulate
+      * as `PathMissing`.
+      */
+    private def readFields(
+        parent: IndexedRecord
+    ): Either[NonEmptyChain[AvroFailure], IndexedRecord] =
       val sub = new GenericData.Record(ntSchema)
-      @tailrec def loop(i: Int, chain: Chain[AvroFailure]): Chain[AvroFailure] =
-        if i >= fieldNames.length then chain
-        else
-          val name = fieldNames(i)
-          val parentField = parentSchema.getField(name)
-          val next =
-            if parentField == null then chain :+ AvroFailure.PathMissing(PathStep.Field(name))
-            else
-              // NT side by position i (selector order), never by name — see the class doc.
-              sub.put(ntSchema.getFields.get(i).pos, parent.get(parentField.pos))
-              chain
-          loop(i + 1, next)
-      val chain = loop(0, Chain.empty[AvroFailure])
-      if chain.isEmpty then Right(sub) else Left(chain)
+      NonEmptyChain.fromChain(project(parent, sub)).toLeft(sub)
 
     /** Project selected fields out of `parent` for transform-shape ops; missing → `null`.
       * Non-atomic counterpart to [[readFields]].
       */
     private def buildSubRecord(parent: IndexedRecord): IndexedRecord =
-      val parentSchema = parent.getSchema
       val sub = new GenericData.Record(ntSchema)
-      @tailrec def loop(i: Int): Unit =
-        if i < fieldNames.length then
-          val parentField = parentSchema.getField(fieldNames(i))
-          val value: Any = if parentField == null then null else parent.get(parentField.pos)
-          // NT side by position i (selector order), never by name — see the class doc.
-          sub.put(ntSchema.getFields.get(i).pos, value)
-          loop(i + 1)
-      loop(0)
+      project(parent, sub)
       sub
 
-    /** Overlay the encoder's output for `a` onto `parent`; encoders that omit a selected field
-      * leave the parent's entry untouched.
+    /** Copy the selected fields of `parent` into `sub`, NT side by position i (selector order),
+      * never by name — see the class doc. A missing field stays `null` and is reported as a
+      * `PathMissing`, in selector order.
       */
-    private[avro] def writeFields(parent: IndexedRecord, a: A): IndexedRecord =
-      codec.encode(a) match
+    private def project(parent: IndexedRecord, sub: GenericData.Record): Chain[AvroFailure] =
+      val parentSchema = parent.getSchema
+      @tailrec def loop(i: Int, missing: Chain[AvroFailure]): Chain[AvroFailure] =
+        if i >= fieldNames.length then missing
+        else
+          val name = fieldNames(i)
+          val parentField = parentSchema.getField(name)
+          if parentField == null then
+            loop(i + 1, missing :+ AvroFailure.PathMissing(PathStep.Field(name)))
+          else
+            sub.put(ntSchema.getFields.get(i).pos, parent.get(parentField.pos))
+            loop(i + 1, missing)
+      loop(0, Chain.empty)
+
+    /** Overlay the encoder's output for `a` onto `parent`; encoders that omit a selected field
+      * leave the parent's entry untouched. A refused encode is [[AvroFailure.EncodeRefused]]; an
+      * encoding that is not a record cannot be overlaid ([[AvroFailure.NotARecord]]).
+      */
+    private[avro] def writeFields(parent: IndexedRecord, a: A): Written[IndexedRecord] =
+      Conditional.rebuildWith(encode(a)) {
         case encoded: IndexedRecord => overlayFields(parent, encoded)
-        case _                      =>
-          // Encoder produced a non-record (shouldn't happen for an NT under a record schema).
-          parent
+        case _                      => Conditional.reject(AvroFailure.NotARecord(terminalStep))
+      }
 
     /** Overlay a foreign sub-record (transform's result, same NT shape) onto `parent`. Reads the
       * sub-record by POSITION (selector order), keys updates by the PARENT schema name.
@@ -302,7 +374,7 @@ private[avro] object AvroFocus:
     private def walkParent(
         record: IndexedRecord
     ): Either[AvroFailure, (IndexedRecord, AvroWalk.WalkRes)] =
-      AvroWalk.walkPathArr(record, parentPath).flatMap { walked =>
+      AvroWalk.walkPathArr(record, path).flatMap { walked =>
         walked.cur match
           case rec: IndexedRecord => Right((rec, walked))
           case _                  => Left(AvroFailure.NotARecord(terminalStep))
@@ -310,47 +382,7 @@ private[avro] object AvroFocus:
 
     private def rebuild(newParent: IndexedRecord, walked: AvroWalk.WalkRes): IndexedRecord =
       AvroWalk
-        .rebuildRecordArr(walked.parents, walked.parentsLen, parentPath, newParent)
-
-    def modifyIor(record: IndexedRecord, f: A => A): Ior[Chain[AvroFailure], IndexedRecord] =
-      walkParent(record) match
-        case Left(failure)           => Ior.Both(Chain.one(failure), record)
-        case Right((parent, walked)) =>
-          readFields(parent) match
-            case Left(chain) => Ior.Both(chain, record)
-            case Right(sub)  =>
-              decodeOrFail(sub, record)(a => rebuild(writeFields(parent, f(a)), walked))
-
-    def transformIor(
-        record: IndexedRecord,
-        f: IndexedRecord => IndexedRecord,
-    ): Ior[Chain[AvroFailure], IndexedRecord] =
-      walkParent(record) match
-        case Left(failure)           => Ior.Both(Chain.one(failure), record)
-        case Right((parent, walked)) =>
-          try
-            val newSub = f(buildSubRecord(parent))
-            Ior.Right(rebuild(overlayFields(parent, newSub), walked))
-          catch
-            case NonFatal(t) =>
-              Ior.Both(Chain.one(AvroFailure.DecodeFailed(terminalStep, t)), record)
-
-    def placeIor(record: IndexedRecord, a: A): Ior[Chain[AvroFailure], IndexedRecord] =
-      walkParent(record) match
-        case Left(failure)           => Ior.Both(Chain.one(failure), record)
-        case Right((parent, walked)) =>
-          try Ior.Right(rebuild(writeFields(parent, a), walked))
-          catch
-            case NonFatal(t) =>
-              Ior.Both(Chain.one(AvroFailure.DecodeFailed(terminalStep, t)), record)
-
-    def readIor(record: IndexedRecord): Ior[Chain[AvroFailure], A] =
-      walkParent(record) match
-        case Left(failure)      => Ior.Left(Chain.one(failure))
-        case Right((parent, _)) =>
-          readFields(parent) match
-            case Left(chain) => Ior.Left(chain)
-            case Right(sub)  => decodeOrLeft(sub)
+        .rebuildRecordArr(walked.parents, walked.parentsLen, path, newParent)
 
   end Fields
 

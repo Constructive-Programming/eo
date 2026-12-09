@@ -68,11 +68,11 @@ class AvroJsonBridgeBench extends JmhDefaults:
       "wide→json outputs diverged",
     )
     assert(
-      Arrays.equals(naiveClickToAvro, eoClickToAvro),
+      eoClickToAvro.toOption.exists(Arrays.equals(naiveClickToAvro, _)),
       "click→avro outputs diverged",
     )
     assert(
-      Arrays.equals(naiveWideToAvro, eoWideToAvro),
+      eoWideToAvro.toOption.exists(Arrays.equals(naiveWideToAvro, _)),
       "wide→avro outputs diverged",
     )
 
@@ -91,11 +91,15 @@ class AvroJsonBridgeBench extends JmhDefaults:
   @Benchmark def eoClickToJson: Array[Byte] =
     val withClick = clickPrism.getOption(envelopeBytes) match
       case Some(click) =>
-        AvroJsonBridgeBench.clickJson.replace(click)(AvroJsonBridgeBench.clickTemplate)
+        AvroJsonBridgeBench
+          .clickJson
+          .create(click)(AvroJsonBridgeBench.clickTemplate)
+          .getOrElse(AvroJsonBridgeBench.clickTemplate)
       case None => AvroJsonBridgeBench.clickTemplate
     partnerPrism.getOption(envelopeBytes) match
-      case Some(partner) => AvroJsonBridgeBench.partnerJson.replace(partner)(withClick)
-      case None          => withClick
+      case Some(partner) =>
+        AvroJsonBridgeBench.partnerJson.create(partner)(withClick).getOrElse(withClick)
+      case None => withClick
 
   // ---- wide record → 2-scalar summary (branch ≪ object) ---------------
 
@@ -112,11 +116,15 @@ class AvroJsonBridgeBench extends JmhDefaults:
   @Benchmark def eoWideToJson: Array[Byte] =
     val withId = AvroJsonBridgeBench.conversionIdPrism.getOption(wideBytes) match
       case Some(id) =>
-        AvroJsonBridgeBench.conversionIdJson.replace(id)(AvroJsonBridgeBench.wideTemplate)
+        AvroJsonBridgeBench
+          .conversionIdJson
+          .create(id)(AvroJsonBridgeBench.wideTemplate)
+          .getOrElse(AvroJsonBridgeBench.wideTemplate)
       case None => AvroJsonBridgeBench.wideTemplate
     countryPrism.getOption(wideBytes) match
-      case Some(country) => AvroJsonBridgeBench.countryJson.replace(country)(withId)
-      case None          => withId
+      case Some(country) =>
+        AvroJsonBridgeBench.countryJson.create(country)(withId).getOrElse(withId)
+      case None => withId
 
   // ---- reverse: JSON click message → envelope (branch ≈ object) -------
 
@@ -124,13 +132,13 @@ class AvroJsonBridgeBench extends JmhDefaults:
     val msg = readFromArray[ClickMessage](AvroJsonBridgeBench.jsonClickBytes)
     encodeEnvelope(inputEnvelope.copy(payload = msg.click, partnerId = msg.partner))
 
-  @Benchmark def eoClickToAvro: Array[Byte] =
-    val withClick =
+  @Benchmark def eoClickToAvro: data.Conditional[avro.AvroFailure, Array[Byte]] =
+    val withClick: data.Conditional[avro.AvroFailure, Array[Byte]] =
       AvroJsonBridgeBench.clickJson.getOption(AvroJsonBridgeBench.jsonClickBytes) match
         case Some(click) => clickPrism.replace(click)(envelopeBytes)
         case None        => envelopeBytes
     AvroJsonBridgeBench.partnerJson.getOption(AvroJsonBridgeBench.jsonClickBytes) match
-      case Some(partner) => partnerPrism.replace(partner)(withClick)
+      case Some(partner) => data.Conditional.rebuildWith(withClick)(partnerPrism.replace(partner))
       case None          => withClick
 
   // ---- reverse: JSON summary → wide record (branch ≪ object) ----------
@@ -139,13 +147,13 @@ class AvroJsonBridgeBench extends JmhDefaults:
     val s = readFromArray[WideSummaryMessage](AvroJsonBridgeBench.jsonWideBytes)
     encodeWide(wideConversion.copy(conversionId = s.conversionId, country = s.country))
 
-  @Benchmark def eoWideToAvro: Array[Byte] =
-    val withId =
+  @Benchmark def eoWideToAvro: data.Conditional[avro.AvroFailure, Array[Byte]] =
+    val withId: data.Conditional[avro.AvroFailure, Array[Byte]] =
       AvroJsonBridgeBench.conversionIdJson.getOption(AvroJsonBridgeBench.jsonWideBytes) match
         case Some(id) => AvroJsonBridgeBench.conversionIdPrism.replace(id)(wideBytes)
         case None     => wideBytes
     AvroJsonBridgeBench.countryJson.getOption(AvroJsonBridgeBench.jsonWideBytes) match
-      case Some(country) => countryPrism.replace(country)(withId)
+      case Some(country) => data.Conditional.rebuildWith(withId)(countryPrism.replace(country))
       case None          => withId
 
 end AvroJsonBridgeBench
@@ -174,9 +182,9 @@ object AvroJsonBridgeBench:
   val conversionIdJson = JsoniterPrism.path[String]("$.conversionId")
   val countryJson = JsoniterPrism.path[String]("$.country")
 
-  /** Static output templates. Placeholders are VALID encodings of their branch types (the Affine
-    * write decodes the current focus before splicing), built once from the naive codecs so the
-    * field order matches the `writeToArray` output byte-for-byte.
+  /** Static output templates, built once from the naive codecs so the field order matches the
+    * `writeToArray` output byte-for-byte. The `eo*` rows fill them with `create`, which writes at
+    * the path without decoding the placeholder; every path is present, so it never refuses.
     */
   val clickTemplate: Array[Byte] =
     writeToArray(

@@ -3,7 +3,7 @@ package optics
 
 import cats.Functor
 
-import data.Affine
+import data.{Affine, Conditional}
 
 /** Monomorphic `Lens` — an alias for [[PLens]], the sealed base of both concrete lens classes
   * ([[GetReplaceLens]], [[SplitCombineLens]] / [[SimpleLens]]), not for the generic
@@ -196,6 +196,13 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
       to = s => Optional.liftTo(inner, get(s))(enplace(s, _), (s, _)),
       rebuild = (m, d) => enplace(m._1, inner.rebuild(m._2, d)),
     )
+
+  /** `.conditional[E]` implied (see [[SingleFocus]]): the fused `andThen(Optional)` above, on this
+    * lens writing `Conditional[E, T]` (a rejected focus is returned as is, unwritten).
+    */
+  private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
+    val write = (s: S, b: Conditional[E, B]) => Conditional.rebuildWith(b)(enplace(s, _))
+    new GetReplaceLens(get, write).andThen(inner)
 
 /** Concrete lens storing `get` and `enplace` directly; the fused-`andThen` overloads on [[PLens]]
   * bypass the `Tuple2` carrier entirely. Returned by every `Lens.*` constructor so hand-written

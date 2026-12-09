@@ -118,25 +118,33 @@ tests draw them at every size from 2 to 40.
 path and decodes only what it focuses:
 
 ```scala
+// A write returns the new bytes, or the `Rejection` saying why it was refused.
+type WireFocus[S, A] =
+  Optic[S, Conditional[JsoniterFailure, S], A, Conditional[JsoniterFailure, A], Affine]
+
 object Wire:
   opaque type DetailJson = JsonSlice       // a detail's own JSON, where it lies in the message
+
+  private val Lenient = ConditionalMode.Lenient
 
   // A message where it lies in the socket's read: a view, nothing copied.
   def json(message: Chunk.ArraySlice[Byte]): JsonSlice = JsonSlice(message.toByteBuffer)
 
   // Message ⇀ its detail's bytes: one scan, in place, past the 60 fields in front; nothing decoded.
-  val detail: Focus[JsonSlice, DetailJson] = JsoniterPrism.inPlace[Issue].field(_.detail).raw
+  val detail: WireFocus[JsonSlice, DetailJson] =
+    JsoniterPrism.inPlace[Issue](Lenient).field(_.detail).raw
 
-  given kind: Focus[DetailJson, Kind] = /* JsoniterPrism.fromPath[Kind]("$.type"), .inPlace */
-  given severity: Focus[DetailJson, Severity] =
-    JsoniterPrism.inPlace[Detail.Incident].field(_.severity)
-  given tier: Focus[DetailJson, Tier] =
-    JsoniterPrism.inPlace[Detail.Incident].field(_.impact).field(_.service).field(_.tier)
-  given module: Focus[DetailJson, Module] =
-    JsoniterPrism.inPlace[Detail.Bug].field(_.trace).field(_.frames).at(0).field(_.module)
-  given plan: Focus[DetailJson, Plan] =
-    JsoniterPrism.inPlace[Detail.Request].field(_.requester).field(_.contract).field(_.plan)
-  given votes: Focus[DetailJson, Votes] = JsoniterPrism.inPlace[Detail.Request].field(_.votes)
+  given kind: WireFocus[DetailJson, Kind] = /* JsoniterPrism.fromPath[Kind]("$.type", Lenient) */
+  given severity: WireFocus[DetailJson, Severity] =
+    JsoniterPrism.inPlace[Detail.Incident](Lenient).field(_.severity)
+  given tier: WireFocus[DetailJson, Tier] =
+    JsoniterPrism.inPlace[Detail.Incident](Lenient).field(_.impact).field(_.service).field(_.tier)
+  given module: WireFocus[DetailJson, Module] =
+    JsoniterPrism.inPlace[Detail.Bug](Lenient).field(_.trace).field(_.frames).at(0).field(_.module)
+  given plan: WireFocus[DetailJson, Plan] =
+    JsoniterPrism.inPlace[Detail.Request](Lenient).field(_.requester).field(_.contract).field(_.plan)
+  given votes: WireFocus[DetailJson, Votes] =
+    JsoniterPrism.inPlace[Detail.Request](Lenient).field(_.votes)
 ```
 
 Reading takes two steps. `detail` scans the message once and hands out the
@@ -152,13 +160,19 @@ policy's leaves from that view: a kind, an enum, a number. `DetailJson` is an
 opaque type, so the detail's optics can't be pointed at a whole message by
 mistake.
 
+Every optic here is built `ConditionalMode.Lenient`. The default, `Strict`,
+answers a write whose path is absent with a `Rejection` naming the path, and
+builds that reason on a read's miss too. A filter only reads, and a leaf its
+message doesn't have (a severity on a bug report) is an ordinary miss: in
+lenient mode it reads as `None` and allocates nothing.
+
 Nothing copied means the views share the read's array: the filter judges a
 message and forwards it before the next read, and keeps nothing (`bytes`
 copies a detail out, for the tests). The two steps also compose with plain
 `andThen`, into one optic from a message to a leaf, still copying nothing:
 
 ```scala
-val severityOf: Focus[JsonSlice, Severity] = Wire.detail.andThen(Wire.severity)
+val severityOf: WireFocus[JsonSlice, Severity] = Wire.detail.andThen(Wire.severity)
 ```
 
 The paths are typed: `.field(_.impact)` is checked against the model when

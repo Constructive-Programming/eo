@@ -193,6 +193,7 @@ class OpticLawsSuite extends munit.DisciplineSuite:
     fallible("Prism.conditional right", liftedRight, ConditionalMode.Lenient)
     fallible("Iso.conditional swap", liftedSwap, ConditionalMode.Lenient)
     for m <- ConditionalMode.values do fallible("lens.conditional andThen head", composedHead(m), m)
+    for m <- ConditionalMode.values do fallible("lens andThen head (implied)", impliedHead(m), m)
 
     checkAll(
       "ConditionalTraversal — Traversal.each[List, Int].conditional",
@@ -213,12 +214,19 @@ class OpticLawsSuite extends munit.DisciplineSuite:
       // allOrNothing's `f` must map to values the write accepts (checked head refuses negatives):
       // the rule set builds `f` from this generator.
       given accepted: Arbitrary[Int] = Arbitrary(Gen.choose(0, 100))
-      for m <- ConditionalMode.values do
+      // The explicit `.conditional` lift and the `andThen` overload that implies it.
+      for
+        (name, grid) <- List(
+          "each.conditional andThen checked head" -> eachCheckedHead,
+          "each andThen checked head (implied)" -> eachCheckedHeadImplied,
+        )
+        m <- ConditionalMode.values
+      do
         checkAll(
-          s"ConditionalTraversal — each.conditional andThen checked head ($m)",
+          s"ConditionalTraversal — $name ($m)",
           new ConditionalTraversalTests[List[List[Int]], Int, String]:
             val laws = new ConditionalTraversalLaws[List[List[Int]], Int, String]:
-              val traversal = eachCheckedHead(m)
+              val traversal = grid(m)
               override def elementRefusals(g: List[List[Int]]) = Some(checkedHeadRefusals(m)(g))
           .fallibleTraversal,
         )

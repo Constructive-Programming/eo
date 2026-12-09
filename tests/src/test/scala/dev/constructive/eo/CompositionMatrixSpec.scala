@@ -18,7 +18,7 @@ package dev.constructive.eo
 import scala.compiletime.testing.typeChecks
 
 import optics.*
-import data.{Affine, Direct, Forget, ModifyF, MultiFocus, PSVec}
+import data.{Affine, Conditional, Direct, Forget, ModifyF, MultiFocus, PSVec}
 
 object MatrixFixtures:
   case class Box[A](a: A)
@@ -66,6 +66,21 @@ object MatrixFixtures:
   val i_review = Review[Box[Int], Int](Box(_))
   val o_unfold = Unfold((xs: List[Box[Int]]) => Box(Box(xs.map(_.a).sum)))
   val i_unfold = Unfold((xs: List[Int]) => Box(xs.sum))
+
+  // The fallible inner column: a write that may be refused. `i_fallible` is a ConditionalOptional,
+  // `i_fallPrism` a ConditionalPrism, `i_fallAffine` any Affine-carrier fallible optic (the shape
+  // of a module prism such as eo-circe's JsonPrism).
+  private def refuseNegative(n: Int): Conditional[String, Box[Int]] =
+    if n < 0 then Conditional.reject(s"negative: $n") else Box(n)
+
+  val i_fallible =
+    Optional.conditional[Box[Int], Int, String](b => Right(b.a), (_, n) => refuseNegative(n))
+
+  val i_fallPrism = Prism.conditional[Box[Int], Int, String](b => Right(b.a), refuseNegative)
+
+  val i_fallAffine
+      : Optic[Box[Int], Conditional[String, Box[Int]], Int, Conditional[String, Int], Affine] =
+    i_fallible
 
 class CompositionMatrixSpec extends Specification:
   import MatrixFixtures.*
@@ -705,5 +720,139 @@ class CompositionMatrixSpec extends Specification:
       typeChecks(
         "val r: Unfold[Box[Box[Int]], Int, List] = o_unfold.andThen(i_unfold)"
       ) must beTrue
+    }
+  }
+
+  // A total outer ∘ a fallible inner: `.conditional[E]` is implied by the concrete classes'
+  // `andThen` overloads, so the composite's write is fallible (`Conditional[E, S]`). Read-only
+  // outers collapse to their read as for any partial inner. `modify` ∘ fallible needs the
+  // explicit lift (no fallible `Modify` yet); `review` / `unfold` cannot read the focus.
+  "fallible (inner) composition column" >> {
+    "iso ∘ fallible → fallible Optional" >> {
+      typeChecks("o_iso.andThen(i_fallible)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_iso.andThen(i_fallible)"
+      ) must beTrue
+      typeChecks("o_iso.andThen(i_fallPrism)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_iso.andThen(i_fallPrism)"
+      ) must beTrue
+      typeChecks("o_iso.andThen(i_fallAffine)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_iso.andThen(i_fallAffine)"
+      ) must beTrue
+    }
+    "lens ∘ fallible → fallible Optional" >> {
+      typeChecks("o_lens.andThen(i_fallible)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_lens.andThen(i_fallible)"
+      ) must beTrue
+      typeChecks("o_lens.andThen(i_fallPrism)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_lens.andThen(i_fallPrism)"
+      ) must beTrue
+      typeChecks("o_lens.andThen(i_fallAffine)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_lens.andThen(i_fallAffine)"
+      ) must beTrue
+    }
+    "prism ∘ fallible → fallible Optional" >> {
+      typeChecks("o_prism.andThen(i_fallible)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_prism.andThen(i_fallible)"
+      ) must beTrue
+      typeChecks("o_prism.andThen(i_fallPrism)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_prism.andThen(i_fallPrism)"
+      ) must beTrue
+      typeChecks("o_prism.andThen(i_fallAffine)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_prism.andThen(i_fallAffine)"
+      ) must beTrue
+    }
+    "optional ∘ fallible → fallible Optional" >> {
+      typeChecks("o_optional.andThen(i_fallible)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_optional.andThen(i_fallible)"
+      ) must beTrue
+      typeChecks("o_optional.andThen(i_fallPrism)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_optional.andThen(i_fallPrism)"
+      ) must beTrue
+      typeChecks("o_optional.andThen(i_fallAffine)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_optional.andThen(i_fallAffine)"
+      ) must beTrue
+    }
+    "trav ∘ fallible → all-or-nothing fallible Traversal" >> {
+      typeChecks("o_trav.andThen(i_fallible)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Traversal[List[Box[Int]], Conditional[String, List[Box[Int]]], Int, Conditional[String, Int]] = o_trav.andThen(i_fallible)"
+      ) must beTrue
+      typeChecks("o_trav.andThen(i_fallPrism)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Traversal[List[Box[Int]], Conditional[String, List[Box[Int]]], Int, Conditional[String, Int]] = o_trav.andThen(i_fallPrism)"
+      ) must beTrue
+      typeChecks("o_trav.andThen(i_fallAffine)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Traversal[List[Box[Int]], Conditional[String, List[Box[Int]]], Int, Conditional[String, Int]] = o_trav.andThen(i_fallAffine)"
+      ) must beTrue
+    }
+    "getter ∘ fallible → AffineFold (reads only)" >> {
+      typeChecks("o_getter.andThen(i_fallible)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Optic[Box[Box[Int]], Unit, Int, Unit, Affine] = o_getter.andThen(i_fallible)"
+      ) must beTrue
+      typeChecks("o_getter.andThen(i_fallPrism)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Optic[Box[Box[Int]], Unit, Int, Unit, Affine] = o_getter.andThen(i_fallPrism)"
+      ) must beTrue
+      typeChecks("o_getter.andThen(i_fallAffine)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Optic[Box[Box[Int]], Unit, Int, Unit, Affine] = o_getter.andThen(i_fallAffine)"
+      ) must beTrue
+    }
+    "affold ∘ fallible → AffineFold (reads only)" >> {
+      typeChecks("o_affold.andThen(i_fallible)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Optic[Box[Box[Int]], Unit, Int, Unit, Affine] = o_affold.andThen(i_fallible)"
+      ) must beTrue
+      typeChecks("o_affold.andThen(i_fallPrism)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Optic[Box[Box[Int]], Unit, Int, Unit, Affine] = o_affold.andThen(i_fallPrism)"
+      ) must beTrue
+      typeChecks("o_affold.andThen(i_fallAffine)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Optic[Box[Box[Int]], Unit, Int, Unit, Affine] = o_affold.andThen(i_fallAffine)"
+      ) must beTrue
+    }
+    "fold ∘ fallible → Optic (reads only)" >> {
+      typeChecks("o_fold.andThen(i_fallible)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Optic[List[Box[Int]], Unit, Int, Unit, Forget[List]] = o_fold.andThen(i_fallible)"
+      ) must beTrue
+      typeChecks("o_fold.andThen(i_fallPrism)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Optic[List[Box[Int]], Unit, Int, Unit, Forget[List]] = o_fold.andThen(i_fallPrism)"
+      ) must beTrue
+      typeChecks("o_fold.andThen(i_fallAffine)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: Optic[List[Box[Int]], Unit, Int, Unit, Forget[List]] = o_fold.andThen(i_fallAffine)"
+      ) must beTrue
+    }
+    "modify ∘ fallible must not compile" >> {
+      typeChecks("o_modify.andThen(i_fallible)") must beFalse
+      typeChecks("o_modify.andThen(i_fallPrism)") must beFalse
+      typeChecks("o_modify.andThen(i_fallAffine)") must beFalse
+    }
+    "review ∘ fallible must not compile" >> {
+      typeChecks("o_review.andThen(i_fallible)") must beFalse
+      typeChecks("o_review.andThen(i_fallPrism)") must beFalse
+      typeChecks("o_review.andThen(i_fallAffine)") must beFalse
+    }
+    "unfold ∘ fallible must not compile" >> {
+      typeChecks("o_unfold.andThen(i_fallible)") must beFalse
+      typeChecks("o_unfold.andThen(i_fallPrism)") must beFalse
+      typeChecks("o_unfold.andThen(i_fallAffine)") must beFalse
     }
   }

@@ -1,7 +1,7 @@
 package dev.constructive.eo
 package optics
 
-import scala.annotation.tailrec
+import scala.annotation.{tailrec, targetName}
 import scala.collection.immutable.ArraySeq
 
 import cats.data.{Chain, NonEmptyChain}
@@ -121,6 +121,17 @@ abstract class Traversal[S, T, A, B] extends Optic[S, T, A, B, MultiFocus[PSVec]
       br: Composer[G, MultiFocus[PSVec]]
   ): Traversal[S, T, C, D] =
     Traversal.composed(this, br.to(inner))
+
+  /** `andThen` a fallible inner — a [[ConditionalOptional]], a [[ConditionalPrism]] or a module
+    * prism, any carrier that bridges into `MultiFocus[PSVec]`: `.conditional[E]` implied, so the
+    * composite is the all-or-nothing fallible traversal `conditional[E].andThen(inner)` — every
+    * visited focus that the inner refuses (or strictly misses) refuses the whole write.
+    */
+  @targetName("andThenConditional")
+  def andThen[C, D, E, G[_, _]](inner: Optic[A, Conditional[E, B], C, D, G])(using
+      br: Composer[G, MultiFocus[PSVec]]
+  ): Traversal[S, Conditional[E, T], C, D] =
+    Traversal.composed(conditional[E], br.to(inner))
 
 /** Constructors for [[Traversal]]. Every constructor here — [[each]] / [[pEach]] / [[selfChildren]]
   * and the [[two]] / [[three]] / [[four]] fixed-arity variants — rides the `MultiFocus[PSVec]`

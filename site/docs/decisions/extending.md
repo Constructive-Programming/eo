@@ -98,8 +98,8 @@ Look at what's picked here and what's not.
   [Writes that can fail](../optics/fallible.md).
 - **Composition.** JsonPrism composes with every other optic
   family through the existing `Affine` composers. A Lens chain over
-  native Scala values joins it with `.conditional[JsonFailure]` and
-  `.andThen`; the cross-carrier machinery handles the rest, without
+  native Scala values joins it with `.andThen` (which implies
+  `.conditional[JsonFailure]`); the cross-carrier machinery handles the rest, without
   a single line of new `Composer` code in `eo-circe`.
 - **Storage.** A `JsonFocus[A]` — either a `Leaf` (a flat
   `Array[PathStep]` root-to-leaf path) or a `Fields` (a parent
@@ -157,13 +157,13 @@ val streetP: Optic[Json, Conditional[JsonFailure, Json], String, Conditional[Jso
 streetP.modify(_.toUpperCase)(json)
 //       ^— dispatches to the generic Optic.modify extension,
 //          which runs to / ForgetfulFunctor[Affine].map / from
-//          and returns Json => Json.
+//          and returns Json => Conditional[JsonFailure, Json].
 ```
 
 Both type-check, and both keep the address's other fields.
-Concrete binding picks up the Ior-bearing default or the
-`*Unsafe` escape hatch; trait binding keeps the generic
-extension's `Json => Json` shape. You pick concrete binding when
+Both return the same `Conditional[JsonFailure, Json]`: concrete
+binding runs the fused write, trait binding the generic extension
+through the carrier. You pick concrete binding when
 you care about the hot-path cost or the diagnostic surface;
 otherwise the generic extension is there unchanged.
 

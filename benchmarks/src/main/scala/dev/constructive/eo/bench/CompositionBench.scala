@@ -79,6 +79,45 @@ class CompositionBench extends JmhDefaults:
   @Benchmark def kitGenericModify: V = kitGeneric.modify(_.toUpperCase)(doc)
   @Benchmark def kitHandModify: V = handShout(doc)
 
+  // ---- total lens ∘ fallible module prism (eo-circe's JsonPrism) ----
+  // `condPrism` is the prism's own fused `modify`, the floor; `condPrismCarrier` the same prism
+  // written through its `to` / `from`, the path any composition takes; `condHand` the hand-written
+  // lens around `condPrism`; `condImplied` the `andThen` overload that implies `.conditional`;
+  // `condLifted` the explicit `.conditional[E].andThen` (the generic same-carrier `Optic.andThen`).
+  import ConditionalEnvelope.*
+  private val streetLifted = body.conditional[circe.JsonFailure].andThen(street)
+  private val streetImplied = body.andThen(street)
+  private val streetCarrier: StreetOptic = street
+
+  @Benchmark def condPrism: data.Conditional[circe.JsonFailure, io.circe.Json] =
+    street.modify(_.toUpperCase)(envelope.body)
+
+  @Benchmark def condPrismCarrier: data.Conditional[circe.JsonFailure, io.circe.Json] =
+    streetCarrier.modify(_.toUpperCase)(envelope.body)
+
+  @Benchmark def condHand: data.Conditional[circe.JsonFailure, Envelope] =
+    data.Conditional.rebuildWith(street.modify(_.toUpperCase)(envelope.body))(envelope.copy(_))
+
+  @Benchmark def condImplied: data.Conditional[circe.JsonFailure, Envelope] =
+    streetImplied.modify(_.toUpperCase)(envelope)
+
+  @Benchmark def condLifted: data.Conditional[circe.JsonFailure, Envelope] =
+    streetLifted.modify(_.toUpperCase)(envelope)
+
+  // The same pair on a core ConditionalOptional inner (`Optional.conditional`): the overload's
+  // fused kernel calls the inner's `modifyAt` directly, the lift goes through the lens's carrier.
+  private val valueImplied = eoN1.andThen(nonNegative)
+  private val valueLifted = eoN1.conditional[String].andThen(nonNegative)
+
+  @Benchmark def condOptHand: data.Conditional[String, Nested1] =
+    data.Conditional.rebuildWith(nonNegative.modify(_ + 1)(Nested.Default1.n))(Nested1(_))
+
+  @Benchmark def condOptImplied: data.Conditional[String, Nested1] =
+    valueImplied.modify(_ + 1)(Nested.Default1)
+
+  @Benchmark def condOptLifted: data.Conditional[String, Nested1] =
+    valueLifted.modify(_ + 1)(Nested.Default1)
+
 /** A minimal untyped tree, shaped like the zio-json / kyo / spark-variant kits' values. */
 object KitTree:
 
@@ -122,3 +161,31 @@ object KitTree:
         case Some(V.Str(s)) => V.Obj(fs.updated("name", V.Str(s.toUpperCase)))
         case _              => v
     case _ => v
+
+/** A document inside a record: the total outer of a fallible chain. */
+object ConditionalEnvelope:
+  import io.circe.syntax.*
+  import DomainCirce.given
+
+  final case class Envelope(body: io.circe.Json)
+
+  val body = EoLens[Envelope, io.circe.Json](_.body, (_, j) => Envelope(j))
+  val street = DomainCirce.streetPrism
+
+  type StreetOptic = optics.Optic[
+    io.circe.Json,
+    data.Conditional[circe.JsonFailure, io.circe.Json],
+    String,
+    data.Conditional[circe.JsonFailure, String],
+    data.Affine,
+  ]
+
+  val envelope: Envelope = Envelope(Domain.mkOrder(8).asJson)
+
+  /** `Nested0.value`, refusing a negative write. */
+  val nonNegative = optics
+    .Optional
+    .conditional[Nested0, Int, String](
+      n => Right(n.value),
+      (n, v) => if v < 0 then data.Conditional.reject(s"negative: $v") else n.copy(value = v),
+    )

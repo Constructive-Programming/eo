@@ -112,6 +112,12 @@ alice.replace[String]("Broadway")             // address.street := "Broadway"
 - [`Unfold`](https://eo.constructive.dev/optics/unfold.html) — the
   build-only many optic (`embed: F[B] => T`); assemble one whole from
   an `F`-layer of parts — the algebra of a recursion scheme.
+- [Writes that can fail](https://eo.constructive.dev/optics/fallible.html) —
+  `ConditionalOptional` / `ConditionalPrism`: a write returns the new
+  source or a [`Conditional`](https://eo.constructive.dev/optics/conditional.html)
+  rejection carrying every failure, on the ordinary `Affine` carrier;
+  `lens.andThen(fallible)` joins a total optic to a fallible chain, and a
+  traversal's write is all-or-nothing.
 - [`JsonPrism`](https://eo.constructive.dev/integrations/circe.html#jsonprism) —
   cursor-backed JSON optic whose writes return the new document or a
   `Rejection` with every failure (strict or lenient misses);
@@ -120,8 +126,8 @@ alice.replace[String]("Broadway")             // address.street := "Broadway"
 - [`JsonTraversal`](https://eo.constructive.dev/integrations/circe.html#jsontraversal-each) —
   `.each` traversal across JSON arrays, with the same `.fields` multi-field flavour.
 - [`AvroPrism`](https://eo.constructive.dev/integrations/avro.html) —
-  schema-aware Avro optic over `IndexedRecord`, with the same `Ior`
-  failure surface as `JsonPrism` plus a `.union[Branch]` macro for
+  schema-aware Avro optic over `IndexedRecord`, with the same failure
+  surface as `JsonPrism` (`Ior` reads, `Conditional` writes) plus a `.union[Branch]` macro for
   Avro union types. Triple input — parsed record, binary wire bytes,
   or Avro JSON.
 - [`AvroFieldsPrism`](https://eo.constructive.dev/integrations/avro.html) — multi-
@@ -132,7 +138,9 @@ alice.replace[String]("Broadway")             // address.street := "Broadway"
   multi-field flavour of `AvroTraversal`.
 - [`JsoniterPrism`](https://eo.constructive.dev/integrations/jsoniter.html) —
   AST-free JSON-bytes optic over jsoniter-scala, with the same cursor
-  sugar and `Ior` failure surface as `JsonPrism`.
+  sugar as `JsonPrism` and writes that return the new bytes or a
+  `Rejection` naming why (absent, wrong shape, malformed, decode or
+  encode refused).
 - [`IronPrism`](https://eo.constructive.dev/integrations/iron.html) —
   Iron refined types as lawful prisms: every runtime-checked
   refinement `A :| C` is a `Prism` `A ⇀ A :| C`, plus `RefinedType`

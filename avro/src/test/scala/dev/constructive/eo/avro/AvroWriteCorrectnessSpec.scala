@@ -33,12 +33,19 @@ final private case class Box(rec: IndexedRecord)
   * Plus the Optional-law property block for the byte prism (hand-rolled: the discipline
   * `OptionalTests` compare `S` with `==`, which is reference equality on `Array[Byte]`), and the
   * schema-discipline pins: the byte walk trusts the prism's reader schema absolutely, so payloads
-  * written under a DIFFERENT schema Miss (or, for same-typed reorders, read the wrong field) — the
-  * documented exact-writer-schema requirement.
+  * written under a DIFFERENT schema do not read (or, for same-typed reorders, read the wrong field)
+  * — the documented exact-writer-schema requirement.
+  *
+  * '''2026-12 fallible writes (#117).''' Writes return `Conditional[AvroFailure, _]`: a refused
+  * encode is an `EncodeRefused` rejection (audit class C, closed), and a multi-focus write is all
+  * or nothing.
   */
 class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
 
   import AvroSpecFixtures.*
+
+  /** Every `Cash` entry of a ledger; a `Card` entry is passed through. */
+  private val cashT = codecPrism[Ledger](ConditionalMode.Lenient).field(_.entries).each.union[Cash]
   import hearth.kindlings.avroderivation.{AvroDecoder, AvroEncoder, AvroSchemaFor}
 
   type NameQty = NamedTuple.NamedTuple[("name", "qty"), (String, Int)]
@@ -57,7 +64,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   given AvroSchemaFor[UserDomain] = AvroSchemaFor.derived
 
   private def encodeVia[A](a: A)(using codec: AvroCodec[A]): Array[Byte] =
-    toBinary(codec.encode(a).asInstanceOf[GenericRecord], codec.schema)
+    toBinary(codec.encode(a).accepted.asInstanceOf[GenericRecord], codec.schema)
 
   // ---- F1: .fields byte-face writes ----------------------------------
 
@@ -67,7 +74,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     val order = Order("tea", 2.5, 3)
     val bytes = encodeVia(order)
     val L = codecPrism[Order].fields(_.name, _.qty)
-    val out = L.modify(nt => (name = nt.name.toUpperCase, qty = nt.qty + 1))(bytes)
+    val out = L.modify(nt => (name = nt.name.toUpperCase, qty = nt.qty + 1))(bytes).accepted
     codecPrism[Order].getOption(out) === Some(Order("TEA", 2.5, 4))
   }
 
@@ -77,7 +84,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     val fn = FullName("John", "Doe")
     val bytes = encodeVia(fn)
     val L = codecPrism[FullName].fields(_.last, _.first)
-    val out = L.replace((last = "Smith", first = "Jane"))(bytes)
+    val out = L.replace((last = "Smith", first = "Jane"))(bytes).accepted
     codecPrism[FullName].getOption(out) === Some(FullName("Jane", "Smith"))
   }
 
@@ -86,12 +93,13 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   //   path, and the by-name field overlay has to survive either. Two examples that differed only
   //   in how the same basket was framed.
   "byte-face .each.fields: per-element multi-field write, canonical and blocked framing" >> {
-    val basket = Basket("ann", List(Order("tea", 2.5, 1), Order("mate", 4.0, 2)))
+    val basket = annBasket
     val bytes = toBinary(basketRecord(basket), basketSchema)
     val blocked = toBlockedBinary(basketRecord(basket), basketSchema)
     val T = codecPrism[Basket].items.each.fields(_.name, _.price)
-    val doubled = T.modify(nt => (name = nt.name.toUpperCase, price = nt.price * 2))(bytes)
-    val bumped = T.modify(nt => (name = nt.name.toUpperCase, price = nt.price + 1.0))(blocked)
+    val doubled = T.modify(nt => (name = nt.name.toUpperCase, price = nt.price * 2))(bytes).accepted
+    val bumped =
+      T.modify(nt => (name = nt.name.toUpperCase, price = nt.price + 1.0))(blocked).accepted
     (codecPrism[Basket].getOption(doubled) === Some(
       Basket("ann", List(Order("TEA", 5.0, 1), Order("MATE", 8.0, 2)))
     )).and(
@@ -103,38 +111,56 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
 
   // ---- F3: ENCODE failure on the written value (audit class C) ---------
   //
-  // docs/research/2026-09-22-exception-audit.md, class C: `Optic.from` is total by type, so a write
-  // whose NEW value can't be encoded has nowhere to put the failure. Pinned here as INTENDED
-  // (the destination is the failure-typed write carrier — issue #117, audit doc class C):
-  // the silent tier passes the record through and reports success, while the Ior twin carries it
-  // as `DecodeFailed` (both directions funnel through `AvroFocus.decodeOrFail`).
-  "record write: an encoder that throws on the NEW value passes the record through (silent + Ior)" >> {
-    // A local given shadows the derived String codec AT THIS CALL SITE — the shape a real
-    // schema/value mismatch produces: the current focus decodes, the new value refuses to encode.
-    given boomCodec: AvroCodec[String] = new AvroCodec[String]:
-      val schema: Schema = Schema.create(Schema.Type.STRING)
-      def encode(a: String): Any = throw new IllegalStateException("encode boom")
-      def decodeEither(any: Any): Either[Throwable, String] = Right(String.valueOf(any))
+  // docs/research/2026-09-22-exception-audit.md, class C: `Optic.from` was total by type, so a
+  // write whose NEW value could not be encoded had nowhere to put the failure and passed the
+  // record through. Closed by issue #117: the codec's refusal is an `EncodeRefused` rejection, on
+  // every face and in either mode (ConditionalMode governs absence only), and a multi-focus write
+  // with one refused element writes nothing.
 
+  /** A String codec that decodes everything and refuses to encode `refused`. Shadows the derived
+    * codec at the call sites below: the current focus decodes, the new value refuses to encode.
+    */
+  private def refusing(refused: String): AvroCodec[String] = new AvroCodec[String]:
+    val schema: Schema = Schema.create(Schema.Type.STRING)
+    def encode(a: String): Conditional[Throwable, Any] =
+      if a == refused then Conditional.reject(new IllegalStateException("encode boom")) else a
+    def decodeEither(any: Any): Either[Throwable, String] = Right(String.valueOf(any))
+
+  private def refusedAtName[T](written: Conditional[AvroFailure, T]) =
+    written.refusals must beLike {
+      case List(AvroFailure.EncodeRefused(PathStep.Field("name"), cause)) =>
+        cause.getMessage === "encode boom"
+    }
+
+  // covers: the record face and the byte face both refuse with EncodeRefused at the focus step,
+  //   in either mode; the record still decodes (the refusal is the ENCODE, not a read miss)
+  "an encoder that refuses the NEW value refuses the write with EncodeRefused (record + bytes)" >> {
+    given AvroCodec[String] = refusing("Bob")
     val rec = personRecord(Person("Alice", 30))
-    // The same codec DECODES fine — so the pass-through below is the ENCODE refusing, not a read miss.
-    val decodes = codecPrism[Person].field(_.name).record.getOption(rec)
-    val silent = codecPrism[Person].field(_.name).record.replace("Bob")(rec)
-    val ior = codecPrism[Person].field(_.name).record.place("Bob")(rec)
+    val bytes = toBinary(rec, personSchema)
+    val decodes = codecPrism[Person].field(_.name).record.getOption(rec) === Some("Alice")
+    decodes.and(inEveryMode { mode =>
+      val nameL = codecPrism[Person](mode).field(_.name)
+      refusedAtName(nameL.record.replace("Bob")(rec))
+        .and(refusedAtName(nameL.record.place("Bob")(rec)))
+        .and(refusedAtName(nameL.replace("Bob")(bytes)))
+        .and(refusedAtName(nameL.create("Bob")(bytes)))
+    })
+  }
 
-    val diagnosed = ior.fold(
-      _ => false,
-      _ => false,
-      (chain, out) =>
-        (out eq rec) && chain.toList.exists {
-          case AvroFailure.DecodeFailed(_, _) => true
-          case _                              => false
-        },
-    )
-
-    (decodes === Some("Alice"))
-      .and((silent eq rec) must beTrue)
-      .and(diagnosed must beTrue)
+  // covers: all-or-nothing multi-focus writes — one refused element refuses the whole write on
+  //   both traversal faces, and every refusal is collected (two refused elements, two failures)
+  "a traversal write with refused elements writes nothing and reports every refusal" >> {
+    given AvroCodec[String] = refusing("BAD")
+    val basket = annBasket
+    val rec = basketRecord(basket)
+    val bytes = toBinary(rec, basketSchema)
+    val namesT = codecPrism[Basket].items.each.name
+    val one: String => String = n => if n == "tea" then "BAD" else n.toUpperCase
+    refusedAtName(namesT.modify(one)(bytes))
+      .and(refusedAtName(namesT.record.modify(one)(rec)))
+      .and(namesT.modify(_ => "BAD")(bytes).refusals.size === 2)
+      .and(namesT.record.modify(_ => "BAD")(rec).refusals.size === 2)
   }
 
   // ---- F2: .record.replace ---------------------------------------------
@@ -143,9 +169,8 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   //   from(Right(a)) = reverseGet(a) → empty null-filled record)
   ".record.replace on a drilled prism replaces the focus and preserves siblings" >> {
     val rec = personRecord(Person("Alice", 30))
-    val out = codecPrism[Person].field(_.name).record.replace("Bob")(rec)
-    (out.get(personSchema.getField("name").pos).toString === "Bob")
-      .and(out.get(personSchema.getField("age").pos).asInstanceOf[Int] === 30)
+    val out = codecPrism[Person].field(_.name).record.replace("Bob")(rec).accepted
+    nameAndAge(out) === ("Bob", 30)
   }
 
   // covers: the UPCAST-then-write footgun the Affine re-carrier eliminated — a drilled record
@@ -159,9 +184,14 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     val rec = orderRecord(order)
 
     // Upcast forces the generic extension (the footgun path), not the concrete member.
-    val nameL: Optic[IndexedRecord, IndexedRecord, String, String, Affine] =
-      codecPrism[Order].field(_.name).record
-    val viaUpcast = nameL.replace("MATE")(rec)
+    val nameL: Optic[
+      IndexedRecord,
+      Conditional[AvroFailure, IndexedRecord],
+      String,
+      Conditional[AvroFailure, String],
+      Affine,
+    ] = codecPrism[Order].field(_.name).record
+    val viaUpcast = nameL.replace("MATE")(rec).accepted
     val upcastOk = (viaUpcast.getSchema.getName === "Order")
       .and(
         codecPrism[Order].getOption(
@@ -174,7 +204,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     // price + qty.
     val box = Lens[Box, IndexedRecord](_.rec, (b, r) => b.copy(rec = r))
     val chain = box.andThen(codecPrism[Order].field(_.price).record)
-    val outBox = chain.modify(_ + 10.0)(Box(rec))
+    val outBox = chain.modify(_ + 10.0)(Box(rec)).accepted
     val composeOk =
       codecPrism[Order].getOption(toBinary(outBox.rec.asInstanceOf[GenericRecord], orderSchema)) ===
         Some(Order("tea", 12.5, 3))
@@ -198,7 +228,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   // covers: traversal writes on byte-sized block framing re-frame the array region canonically
   //   and apply (was: reads succeeded, writes silently passed through)
   "negative-count array framing: traversal writes re-frame and apply" >> {
-    val basket = Basket("ann", List(Order("tea", 2.5, 1), Order("mate", 4.0, 2)))
+    val basket = annBasket
     val blocked = toBlockedBinary(basketRecord(basket), basketSchema)
     val canonical = toBinary(basketRecord(basket), basketSchema)
     // Framing witness: the fixture really is non-canonical, or this test proves nothing.
@@ -206,7 +236,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
 
     val namesT = codecPrism[Basket].items.each.name
     val readOk = namesT.record.getAll(blocked) === Ior.Right(Vector("tea", "mate"))
-    val out = namesT.modify(_.toUpperCase)(blocked)
+    val out = namesT.modify(_.toUpperCase)(blocked).accepted
     val writeOk = codecPrism[Basket].getOption(out) === Some(
       Basket("ann", List(Order("TEA", 2.5, 1), Order("MATE", 4.0, 2)))
     )
@@ -227,7 +257,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
 
     // Length-changing: "x" (1 byte) -> "much-longer-name" (17 bytes) grows the element's encoding.
     val namesT = codecPrism[BasketWithTotal].items.each.name
-    val out = namesT.modify(n => if n == "x" then "much-longer-name" else n)(blocked)
+    val out = namesT.modify(n => if n == "x" then "much-longer-name" else n)(blocked).accepted
 
     val totalOk = codecPrism[BasketWithTotal].field(_.total).getOption(out) === Some(42)
     val namesOk = namesT.record.getAll(out) === Ior.Right(Vector("much-longer-name", "y"))
@@ -248,7 +278,9 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
       bs.foreach(put)
     put(AvroBinaryCursor.writeDatum(owner, basketSchema.getField("owner").schema))
     val (head, last) = items
-      .map(o => AvroBinaryCursor.writeDatum(summon[AvroCodec[Order]].encode(o), orderSchema))
+      .map(o =>
+        AvroBinaryCursor.writeDatum(summon[AvroCodec[Order]].encode(o).accepted, orderSchema)
+      )
       .splitAt(items.length - 1)
     block(head)
     block(last)
@@ -266,14 +298,15 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   // leaves single-block, is a rewrite of bytes the caller never asked us to touch.
   "array FRAMING survives a write: a no-op touches no byte, a splice touches only the focus" >> {
     // (a) NOTHING is focused (every element is on the other union branch) under NON-canonical
-    // framing. The write must be the identity on the bytes, not a canonical re-frame.
+    // framing. A lenient write must be the identity on the bytes, not a canonical re-frame.
     val cardsOnly = Ledger("ann", List(Card("4111"), Card("4222")))
     val blocked = toBlockedBinary(ledgerRecord(cardsOnly), ledgerSchema)
-    val cashT = codecPrism[Ledger].field(_.entries).each.union[Cash]
     val noFociOk =
       (Arrays.equals(blocked, toBinary(ledgerRecord(cardsOnly), ledgerSchema)) === false)
         .and(cashT.foldMap(List(_))(blocked) === Nil)
-        .and(Arrays.equals(cashT.modify(c => Cash(c.amount + 1L))(blocked), blocked) === true)
+        .and(
+          Arrays.equals(cashT.modify(c => Cash(c.amount + 1L))(blocked).accepted, blocked) === true
+        )
 
     // (b) CANONICAL multi-block framing plus a length-preserving edit: the splice happens in
     // place and the block structure is left exactly as it arrived.
@@ -283,7 +316,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
       (Arrays.equals(multi, toBinary(basketRecord(Basket("ann", items)), basketSchema)) === false)
         .and(codecPrism[Basket].getOption(multi) === Some(Basket("ann", items)))
 
-    val spliced = codecPrism[Basket].items.each.name.modify(_.toUpperCase)(multi)
+    val spliced = codecPrism[Basket].items.each.name.modify(_.toUpperCase)(multi).accepted
     val upper = multiBlockBasket("ann", items.map(o => o.copy(name = o.name.toUpperCase)))
     val spliceOk = (spliced.length === multi.length).and(Arrays.equals(spliced, upper) === true)
 
@@ -298,7 +331,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     val dir = Directory("d-1", Email("alice", "example.com"))
     val bytes = toBinary(directoryRecord(dir), directorySchema)
     val L = codecPrism[Directory].field(_.contact).union[Email].fields(_.user, _.domain)
-    val out = L.modify(nt => (user = nt.user.toUpperCase, domain = nt.domain))(bytes)
+    val out = L.modify(nt => (user = nt.user.toUpperCase, domain = nt.domain))(bytes).accepted
     val byteOk = codecPrism[Directory].getOption(out) ===
       Some(Directory("d-1", Email("ALICE", "example.com")))
     // The record face over the same drilled path agrees.
@@ -318,30 +351,41 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   //   ONE optic across all three carriers, because the three used to be three examples that
   //   differed only in which carrier the same Ledger was handed to: blocked framing exercises the
   //   element-level branch-index re-synthesis in reframeArray, canonical framing exercises
-  //   spliceAll's, and the record face the parsed Ior walk.
+  //   spliceAll's, and the record face the parsed walk. The union filter leaves elements without
+  //   the focus, so the writes are LENIENT; a strict one refuses for the Card element.
   "the .each.union[Branch] per-element focus: blocked framing, canonical framing, record face" >> {
     val ledger = Ledger("ann", List(Cash(100L), Card("4111"), Cash(250L)))
     val rec = ledgerRecord(ledger)
     val blocked = toBlockedBinary(rec, ledgerSchema)
     val bytes = toBinary(rec, ledgerSchema)
-    val cashT = codecPrism[Ledger].field(_.entries).each.union[Cash]
-    val recordOut = cashT.record.modify(c => Cash(c.amount + 5L))(rec) match
-      case Ior.Both(_, out) =>
+    val recordOut = cashT
+      .record
+      .modify(c => Cash(c.amount + 5L))(rec)
+      .toEither
+      .toOption
+      .flatMap(out =>
         codecPrism[Ledger].getOption(toBinary(out.asInstanceOf[GenericRecord], ledgerSchema))
-      case _ => None
+      )
+    val strictRefuses = codecPrism[Ledger]
+      .field(_.entries)
+      .each
+      .union[Cash]
+      .modify(c => Cash(c.amount + 1L))(bytes)
+      .refusals must beLike { case List(AvroFailure.UnionResolutionFailed(_, _)) => ok }
 
     // Read: only the Cash-branch elements fold in, in order.
     (cashT.foldMap(List(_))(blocked) === List(Cash(100L), Cash(250L)))
       // Write, blocked: Cash elements bumped, the Card element rides through untouched.
       .and(
-        codecPrism[Ledger].getOption(cashT.modify(c => Cash(c.amount + 1L))(blocked)) ===
+        codecPrism[Ledger].getOption(cashT.modify(c => Cash(c.amount + 1L))(blocked).accepted) ===
           Some(Ledger("ann", List(Cash(101L), Card("4111"), Cash(251L))))
       )
       .and(
-        codecPrism[Ledger].getOption(cashT.modify(c => Cash(c.amount * 2))(bytes)) ===
+        codecPrism[Ledger].getOption(cashT.modify(c => Cash(c.amount * 2))(bytes).accepted) ===
           Some(Ledger("ann", List(Cash(200L), Card("4111"), Cash(500L))))
       )
       .and(recordOut === Some(Ledger("ann", List(Cash(105L), Card("4111"), Cash(255L)))))
+      .and(strictRefuses)
   }
 
   // covers: Long.MinValue block count (negates to itself) is a structured parse failure, not a
@@ -364,7 +408,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     ) match
       case Left(f)  => f.isInstanceOf[AvroFailure.BinaryParseFailed] === true
       case Right(r) =>
-        org.specs2.execute.Failure(s"expected BinaryParseFailed, got $r"): org.specs2.execute.Result
+        unexpected("BinaryParseFailed", r)
   }
 
   // ---- Optional laws for the byte prism (canonical fixtures) -----------
@@ -384,31 +428,26 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
       val ageL = codecPrism[Person].field(_.age)
       val s = toBinary(personRecord(p), personSchema)
 
-      val getPut = Arrays.equals(ageL.modify(identity[Int])(s), s)
-      val putGet = ageL.getOption(ageL.replace(x)(s)).contains(x)
-      val putPut = java
-        .util
-        .Arrays
-        .equals(
-          ageL.replace(y)(ageL.replace(x)(s)),
-          ageL.replace(y)(s),
-        )
-      val composeModify = java
-        .util
-        .Arrays
-        .equals(
-          ageL.modify((_: Int) + y)(ageL.modify((_: Int) + x)(s)),
-          ageL.modify((v: Int) => v + x + y)(s),
-        )
+      val getPut = Arrays.equals(ageL.modify(identity[Int])(s).accepted, s)
+      val putGet = ageL.getOption(ageL.replace(x)(s).accepted).contains(x)
+      val putPut = Arrays.equals(
+        ageL.replace(y)(ageL.replace(x)(s).accepted).accepted,
+        ageL.replace(y)(s).accepted,
+      )
+      val composeModify = Arrays.equals(
+        ageL.modify((_: Int) + y)(ageL.modify((_: Int) + x)(s).accepted).accepted,
+        ageL.modify((v: Int) => v + x + y)(s).accepted,
+      )
       getPut && putGet && putPut && composeModify
   }
 
   // ---- F4: schema discipline (documented limitation, pinned) -----------
 
-  // covers: a payload written under a STRUCTURALLY different schema Misses — reads are None and
-  //   writes pass through by reference. The byte walk performs no writer/reader resolution; the
-  //   exact-writer-schema requirement is documented on AvroPrism / AvroBinaryCursor.
-  "schema drift, incompatible shape: byte walk Misses, writes pass through (documented)" >> {
+  // covers: a payload written under a STRUCTURALLY different schema does not parse — reads are
+  //   None and writes refuse in EITHER mode (corrupt-looking bytes are not an absent focus). The
+  //   byte walk performs no writer/reader resolution; the exact-writer-schema requirement is
+  //   documented on AvroPrism / AvroBinaryCursor.
+  "schema drift, incompatible shape: byte walk does not read, writes refuse (documented)" >> {
     // Writer schema: (extra: long, name: string, age: int) — the walk under Person's schema
     // reads `extra`'s varint bytes as `name`'s string length and derails.
     val fields = new ArrayList[Schema.Field]()
@@ -435,9 +474,13 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
       v1Schema,
     )
 
-    val nameL = codecPrism[Person].field(_.name)
-    (nameL.getOption(v1Bytes) === None)
-      .and((nameL.modify(_.toUpperCase)(v1Bytes) eq v1Bytes) === true)
+    inEveryMode { mode =>
+      val nameL = codecPrism[Person](mode).field(_.name)
+      (nameL.getOption(v1Bytes) === None)
+        .and(
+          nameL.modify(_.toUpperCase)(v1Bytes).refusals.refusedAs[AvroFailure.BinaryParseFailed]
+        )
+    }
   }
 
   // covers: same-typed field REORDER between writer and reader is undetectable from the bytes —

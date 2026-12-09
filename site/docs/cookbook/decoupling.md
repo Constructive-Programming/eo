@@ -215,8 +215,8 @@ conventional answer couples the consumer to the *whole* schema — a
 decode into the full case-class tree per message, on a hot path
 where that is pure overhead. `AvroPrism` decouples it: the module
 depends on one field's optic, not on `OrderEvent`. It IS a
-byte-carried optic (`Optic[Array[Byte], Array[Byte], A, A,
-Affine]`): it locates the focused field's byte span under a cached
+byte-carried optic (`Optic[Array[Byte], Conditional[AvroFailure,
+Array[Byte]], A, Conditional[AvroFailure, A], Affine]`): it locates the focused field's byte span under a cached
 reader schema, decodes only that slice, and writes by splicing the
 re-encoded focus back into the payload — no `IndexedRecord`
 materialised on either side:
@@ -257,7 +257,7 @@ val upperCustomer = eoavro.codecPrism[OrderEvent].customer
 // Kafka hot path: bytes in → splice in place → bytes out. No
 // re-serialisation step — the prism's write side IS the emit path.
 val outBytes: Array[Byte] =
-  upperCustomer.modify(_.toUpperCase)(sampleBytes)
+  upperCustomer.modify(_.toUpperCase)(sampleBytes).getOrElse(sampleBytes)
 
 // Round-trip witness — decode the output to confirm the customer
 // field changed and the rest is preserved.
@@ -265,18 +265,15 @@ val outBytes: Array[Byte] =
  eoavro.codecPrism[OrderEvent].getOption(outBytes))
 ```
 
-`.modify` on the byte optic is silent-pass-through — bad bytes,
-missing fields, or decode mismatches leave the input payload
-untouched (an `Affine` Miss) rather than allocating an `Ior`
-chain. That matches the Kafka consumer budget: at-least-once
-delivery already implies the consumer must be tolerant of
-malformed payloads at the offset commit boundary, and the
-per-record allocation cost of `Ior` is a tax on the happy path.
-When you DO want the diagnostic — for a dead-letter queue, say —
-flip to the record-carried face:
-`upperCustomer.record.modify(...)` accepts the same bytes and
-returns `Ior[Chain[AvroFailure], IndexedRecord]`; route on the
-`Ior.Both` / `Ior.Left` shape from there.
+`.modify` on the byte optic returns `Conditional[AvroFailure,
+Array[Byte]]`: on success that is the spliced payload itself, with
+no wrapper allocated on the happy path. Bad bytes, a missing field
+(under the default `ConditionalMode.Strict`), or a focus that does
+not decode come back as a `Rejection` listing why — route it to a
+dead-letter queue, say. The `.getOrElse(sampleBytes)` above forwards
+the payload untouched instead; a prism built with
+`codecPrism[OrderEvent](ConditionalMode.Lenient)` passes a missing
+field through without refusing, and allocates no rejection.
 
 The cached reader schema is the load-bearing piece: a single
 `codecPrism[OrderEvent]` value pins the schema once, and the
@@ -317,9 +314,9 @@ given JsoniterCodec[String] = JsoniterCodec.derived
 val customerAvro = eoavro.codecPrism[OrderEvent].customer
 val customerJson = JsoniterPrism.path[String]("$.customer")
 
-// The JSON side's output skeleton. Placeholders must be VALID
-// encodings of the branch type — the splice write decodes the
-// current focus before replacing it.
+// The JSON side's output skeleton. `create` writes at the path
+// without decoding the placeholder, so any JSON value holds the
+// field's place; the path must be there.
 val receiptTemplate: Array[Byte] =
   """{"kind":"receipt","customer":"","status":"ok"}""".getBytes("UTF-8")
 ```
@@ -328,7 +325,7 @@ val receiptTemplate: Array[Byte] =
 // Avro → JSON: slice the branch off the Avro wire form, splice
 // it into the JSON template. No OrderEvent, no receipt object.
 val receipt = customerAvro.getOption(sampleBytes) match
-  case Some(c) => customerJson.replace(c)(receiptTemplate)
+  case Some(c) => customerJson.create(c)(receiptTemplate).getOrElse(receiptTemplate)
   case None    => receiptTemplate
 new String(receipt, "UTF-8")
 ```
@@ -339,7 +336,7 @@ new String(receipt, "UTF-8")
 val inbound: Array[Byte] =
   """{"kind":"receipt","customer":"carol","status":"ok"}""".getBytes("UTF-8")
 val updatedAvro = customerJson.getOption(inbound) match
-  case Some(c) => customerAvro.replace(c)(sampleBytes)
+  case Some(c) => customerAvro.replace(c)(sampleBytes).getOrElse(sampleBytes)
   case None    => sampleBytes
 
 // Witness (this read DOES construct the object — the bridge
@@ -349,7 +346,8 @@ eoavro.codecPrism[OrderEvent].getOption(updatedAvro)
 
 Cost model worth knowing: each `.replace` locates the span,
 decodes the *current* focus (the `Affine` write carries it),
-re-encodes the new one, and allocates one output buffer. Moving
+re-encodes the new one, and allocates one output buffer; the JSON
+side's `create` skips the decode. Moving
 one branch this way is far cheaper than materialising a wide
 object — but for many branches per message, or fragment moves
 between two *Avro* payloads, prefer `sliceBytes` / `graftBytes`

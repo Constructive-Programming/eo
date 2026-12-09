@@ -32,7 +32,9 @@ The carrier stays `Affine`, and both of its arms already fit:
 Because an inner fallible optic's `T` is exactly the outer's `B`,
 two fallible optics chain through the ordinary fused `andThen`. A
 total optic joins a chain with `.conditional[E]`, which keeps its reads
-and lets its write pass a rejection through:
+and lets its write pass a rejection through. `andThen` from a total
+`Iso`, `Lens`, `Prism`, `Optional` or `Traversal` into a fallible
+optic implies it, so the lift is never written out there:
 
 ```scala mdoc:silent
 import dev.constructive.eo.data.Conditional
@@ -46,7 +48,7 @@ val nonNegative = Optional.conditional[Int, Int, String](
   (_, n) => if n < 0 then Conditional.reject(s"negative stock: $n") else n,
 )
 
-val shelfStock = stockL.conditional[String].andThen(nonNegative)
+val shelfStock = stockL.andThen(nonNegative) // = stockL.conditional[String].andThen(nonNegative)
 ```
 
 ```scala mdoc
@@ -54,9 +56,16 @@ shelfStock.modify(_ - 3)(Shelf(5))
 shelfStock.modify(_ - 9)(Shelf(5))
 ```
 
+The fallible optic may be a `ConditionalOptional`, a `ConditionalPrism`
+or a module optic such as eo-circe's `JsonPrism`; the composite is a
+fallible `Optional`. Write `.conditional[E]` yourself where the
+total optic is the inner one (`jsonPrism.andThen(lens.conditional[E])`),
+or where an optic must be given as `CanWrite` evidence.
+
 A traversal's `.conditional[E]` is all-or-nothing: if any focus is
 refused, the write is one `Rejection` carrying every refusal, and
-no partially written source is built.
+no partially written source is built. `traversal.andThen(fallible)`
+is that traversal.
 
 A read therefore has three outcomes, all on the plain `Affine`
 carrier:

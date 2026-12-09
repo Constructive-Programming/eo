@@ -453,7 +453,7 @@ writes. Reads are unchanged.
 | `Ior.Both(chain, partialJson)` on a traversal | strict: `Rejection(every element's failures)`, no partial Json; lenient: the rewritten Json, unfocusable elements kept |
 | `modifyUnsafe(f)` / `transformUnsafe` / `placeUnsafe` / `transferUnsafe` | `codecPrism[S](ConditionalMode.Lenient)…modify(f)` (or `.withConditionalMode(ConditionalMode.Lenient)`), then `.getOrElse(input)` |
 | `Optic[Json, Json, A, A, Affine]` | `Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], Affine]` |
-| `lens.andThen(jsonPrism)` | `lens.conditional[JsonFailure].andThen(jsonPrism)` |
+| `lens.andThen(jsonPrism)` | `lens.andThen(jsonPrism)`, writing `Conditional[JsonFailure, S]` (`andThen` implies `lens.conditional[JsonFailure]`) |
 | `CanModify[T, A]` evidence from a `JsonPrism` | `CanWrite[T, JsonFailure, A]` (`t.write[A, JsonFailure](f)`) |
 
 ## Recursive edits — `Plated[Json]`

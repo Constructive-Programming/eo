@@ -102,7 +102,7 @@ class ResolutionProbeSpec extends Specification:
   private def resolved[A](optic: AvroPrism[A]): String = stepName(optic.path)
 
   /** The same for a traversal's per-element suffix. */
-  private def resolved[A](optic: AvroTraversal[A]): String = stepName(optic.suffix)
+  private def resolved[A](optic: AvroTraversal[A]): String = stepName(optic.focus.path)
 
   private def stepName(steps: Array[PathStep]): String =
     steps.last match
@@ -116,11 +116,8 @@ class ResolutionProbeSpec extends Specification:
     AvroWalk.fieldNameAt(schema, caseName, declIdx, caseNames, "spec", _ => None)
 
   /** The strict verdict for `declIdx`, through the driver the optic itself calls. */
-  private def probeName[A](
-      codec: AvroCodec[A],
-      fieldCodec: AvroCodec[?],
-      slots: => Option[AvroProbe.Slots[A]],
-      declIdx: Int,
+  private def probeName[A](codec: AvroCodec[A], fieldCodec: AvroCodec[?], declIdx: Int)(
+      slots: Option[AvroProbe.Slots[A]]
   ): Option[String] =
     AvroProbe.fieldName(codec, fieldCodec, slots, declIdx, codec.schema)
 
@@ -230,9 +227,9 @@ class ResolutionProbeSpec extends Specification:
     val codec = summon[AvroCodec[Comp]]
     val slots = summon[AvroProbe.Slots[Comp]]
     val string = summon[AvroCodec[String]]
-    val strict = probeName(codec, string, Some(slots), 1)
+    val strict = probeName(codec, string, 1)(Some(slots))
     val changeOnly = AvroProbe.fieldNameByChange(codec, Some(slots), 1, codec.schema)
-    val stored = probeName(codec, string, Some(slots), 0)
+    val stored = probeName(codec, string, 0)(Some(slots))
     (strict must beNone).and(changeOnly must beSome("x_digest")).and(stored must beSome("x_a"))
   }
 
@@ -250,7 +247,7 @@ class ResolutionProbeSpec extends Specification:
     val codec = summon[AvroCodec[RecNode]]
     val string = summon[AvroCodec[String]]
     val bytes = encodeBytes(RecNode("V0", None))
-    val verdict = probeName(codec, string, slotsOf[RecNode], 0)
+    val verdict = probeName(codec, string, 0)(slotsOf[RecNode])
     // The derivation needs an `AvroProbe[Option[RecNode]]`, which needs an `AvroProbe[RecNode]`:
     // the search diverges, so there is no synthesiser to offer at all.
     (slotsOf[RecNode] must beNone)
@@ -262,7 +259,7 @@ class ResolutionProbeSpec extends Specification:
   "a codec that REFUSES the sentinels abstains; resolution keeps its positional answer" >> {
     val codec = summon[AvroCodec[Guarded]]
     val slots = summon[AvroProbe.Slots[Guarded]]
-    val probe = probeName(codec, summon[AvroCodec[String]], Some(slots), 0)
+    val probe = probeName(codec, summon[AvroCodec[String]], 0)(Some(slots))
     val bytes = encodeBytes(Guarded("OK-1", "N0"))
     // the probe has no verdict, so the optic still builds and still resolves the old way...
     (probe must beNone)

@@ -57,11 +57,44 @@ package object avro:
     */
   type AvroBytes = Array[Byte]
 
+  /** A write's result: the written value, or the refusal. For private signatures only: printed
+    * types keep an alias's name, so public ones spell out `Conditional[AvroFailure, _]`.
+    */
+  private[avro] type Written[A] = data.Conditional[AvroFailure, A]
+
+  /** An optic that reads Avro payload bytes and whose writes may be refused: a write yields a `T`
+    * (the rewritten bytes for [[AvroPrism]], a JSON document for the bridges' `.json` faces) or a
+    * rejection; the focus `A` is written back as `Conditional[AvroFailure, A]`.
+    */
+  type AvroBytesOptic[T, A, F[_, _]] =
+    optics.Optic[
+      AvroBytes,
+      data.Conditional[AvroFailure, T],
+      A,
+      data.Conditional[AvroFailure, A],
+      F
+    ]
+
+  /** The Avro-carried face of a JSON cursor (the bridges' `.avro`): a `J` document in, the focused
+    * subtree as Avro bytes; a write may be refused by the cursor (`E`) or by the bridge.
+    */
+  type AvroFace[J, E] = optics.Optic[
+    J,
+    data.Conditional[E | AvroFailure, J],
+    AvroBytes,
+    data.Conditional[E | AvroFailure, AvroBytes],
+    data.Affine,
+  ]
+
   /** Root-level Prism from Avro to a native type `S`. Reads `S`'s schema off the in-scope
     * [[AvroCodec]]`[S]`. Alias for [[AvroPrism.codecPrism]] that reads more naturally when composed
     * with `.field`.
     */
   def codecPrism[S](using codec: AvroCodec[S]): AvroPrism[S] = AvroPrism.codecPrism[S]
+
+  /** [[codecPrism]] with the given miss handling. */
+  def codecPrism[S](mode: data.ConditionalMode)(using codec: AvroCodec[S]): AvroPrism[S] =
+    AvroPrism.codecPrism[S](mode)
 
   /** Structural equality for `IndexedRecord` — schema + positional field values, recursing through
     * nested records / arrays / maps.

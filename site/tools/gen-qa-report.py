@@ -139,22 +139,22 @@ def cell(ok) -> str:
 def gen_matrix() -> str:
     cells = parse_cells(SPEC)
 
-    head = "| outer ∘ inner | " + " | ".join(FAMILIES) + " |"
-    sep = "|" + "---|" * (len(FAMILIES) + 1)
+    # The extra `fallible` inner column (a write that may be refused) is counted apart, so the
+    # 11-family grid's totals stay comparable.
+    inners = [*FAMILIES, "fallible"]
+    head = "| outer ∘ inner | " + " | ".join(inners) + " |"
+    sep = "|" + "---|" * (len(inners) + 1)
     rows = [head, sep]
-    n_pass = n_fail = 0
+    n_pass = n_fail = f_pass = f_fail = 0
     for o in FAMILIES:
         line = [f"**{o}**"]
-        for i in FAMILIES:
+        for i in inners:
             ok = cells.get((o, i))
-            if ok is None:
-                line.append("·")
-            elif ok:
-                line.append("✓")
-                n_pass += 1
-            else:
-                line.append("✗")
-                n_fail += 1
+            line.append(cell(ok))
+            if ok is not None and i in FAMILIES:
+                n_pass, n_fail = (n_pass + 1, n_fail) if ok else (n_pass, n_fail + 1)
+            elif ok is not None:
+                f_pass, f_fail = (f_pass + 1, f_fail) if ok else (f_pass, f_fail + 1)
         rows.append("| " + " | ".join(line) + " |")
     legend = (
         f"\n*✓ composes import-free at the strength shown in the "
@@ -162,6 +162,12 @@ def gen_matrix() -> str:
         f"building through a read-only optic, reading through a write-only one, "
         f"etc.). {n_pass} composing / {n_fail} void cells, pinned by "
         f"`CompositionMatrixSpec`.*\n"
+        f"\n*The `fallible` column is a write that may be refused (a `ConditionalOptional`, a "
+        f"`ConditionalPrism` or a module prism such as `JsonPrism`): the writable outers imply "
+        f"`.conditional[E]`, so the composite's write is fallible; read-only outers read through "
+        f"it. `modify` ∘ fallible is not supported yet (it needs a fallible `Modify`); "
+        f"`review` and `unfold` cannot read the focus. {f_pass} composing / {f_fail} "
+        f"non-composing cells.*\n"
         f"\n*✓ is a **typing claim**: the chain resolves with no expected-type "
         f"ascription and no `given` imports, landing at the family shown. It does "
         f"not say the composite is *behaved* — runtime semantics are pinned by "

@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 `eo*`; packages stay `dev.constructive.eo`), unifies the effectful modify (`modifyA` /
 `CanModifyA` → `modifyF` / `CanModifyF[S, A, C]`), makes `Schemes.cata` / `ana` / `hylo` the
 typed schemes over a pattern functor (the 1.x `Plated` ones are `Schemes.untyped.*`), moves
-`PSVec`'s representation and `Plated`'s array entry points behind `private[eo]`, and removes the
+`PSVec`'s representation and `Plated`'s array entry points behind `private[eo]`, makes the
+circe, jsoniter and avro writes fallible (`Conditional`), and removes the
 avro `*Unsafe` surface (all under Changed and Removed, each with its migration). eo's `inline`
 methods splice their bodies into YOUR bytecode, so a jar built against 1.x keeps calling the old
 members and fails at runtime (`NoSuchMethodError` and friends) against 2.0.0, even where the
@@ -44,7 +45,39 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `readFailureRefuses` requires every write on them to refuse in either mode, so `replace` is a
   partial put; writing over a focus that does not read is build-then-write,
   `path.replace(codec.reverseGet(a))`. `ConditionalTraversalLaws` gains `unreadableElementsRefuse`.
+- **core: `andThen` into a fallible optic implies `.conditional[E]` (#117).** Every single-focus
+  optic (`Iso`, `Lens`, both prism classes, `Optional`) and `Traversal` gains `andThen` overloads
+  whose inner writes `Conditional[E, _]` — a `ConditionalOptional`, a `ConditionalPrism`, or any
+  `Affine`-carrier fallible optic such as eo-circe's `JsonPrism` — so `lens.andThen(jsonPrism)` is
+  the fallible composite `lens.conditional[E].andThen(jsonPrism)` without writing the lift (it did
+  not compile before). The single-focus composite is a fused `Optional`; the traversal one is the
+  all-or-nothing `conditional[E].andThen(inner)`. On `CompositionBench` the implied and the explicit
+  lift allocate the same (a lens around eo-circe's `streetPrism`: 2 800 B/op each; around a core
+  `ConditionalOptional`: 40 B/op each, as the hand-written rebuild). `WriteComposeLaws` gains `impliedComposeReplace`; the QA composition matrix
+  gains a `fallible` column.
+- **eo-jsoniter: why a write was refused (#117).** `JsoniterFailure` (`PathMissing`, `WrongShape`,
+  `Malformed`, `DecodeFailed`, `EncodeRefused`; each with the path up to the step where it
+  happened, `message` renders it as JSONPath). Every root constructor takes a `ConditionalMode`
+  (`JsoniterPrism.path[A]("$.a", mode)`, `fromPath(raw, mode)`, `JsoniterPrism[A](mode)`,
+  `JsoniterPrism.inPlace[A](mode)`, the same on `JsoniterTraversal`; `Strict` by default), every
+  derived optic keeps it, and `.withConditionalMode(mode)` re-targets one. `create(a)` on prisms and
+  traversals (and their in-place faces) writes at the path without decoding the old focus.
+  `JsonPathScanner.find` / `findAll` take `detail`: a detailed miss is `Span(-code, step)` (`Absent`
+  / `WrongShape` / `Malformed`); without it a miss is the `Miss` sentinel, as before.
 
+- **eo-avro: why a write was refused, and the mode for misses (#117).**
+  `AvroFailure.EncodeRefused(step, cause)`: the codec refused to encode the new value at the focus.
+  Every root prism takes a `ConditionalMode` (`codecPrism[S](mode)`, `AvroPrism.codecPrism[S](mode)`;
+  `Strict` by default), every derived optic (`.field`, `.at`, `.each`, `.fields`, `.union`,
+  `.record`, the `.json` faces) keeps it, and `.withConditionalMode(mode)` re-targets one.
+  `create(a)` on `AvroPrism`, `AvroTraversal` and their `.record` faces writes the encoding of `a`
+  at the focus's address without decoding the old focus. `ConfluentWire.SchemaById.catching`
+  adapts a throwing registry lookup to the new `SchemaById`. eo-avro's laws now run
+  `ConditionalWriteTests` / `ConditionalTraversalTests` in both modes, on the record, byte and
+  traversal faces. The circe and jsoniter bridges share one implementation: `AvroJson` and
+  `AvroJsoniter` both extend `JsonBridge[J]` (`valuePrism`, `bytesPrism`, `bytesToJson`, `render`),
+  and the faces are typed by two aliases in `dev.constructive.eo.avro`: `AvroBytesOptic[T, A, F]`
+  (a `.json` face) and `AvroFace[J, E]` (an `.avro` face).
 - **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
   with a `Basis[F, S]`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,
   `futu` (`Coattr`), `elgot`, and the effectful `cataM` / `paraM` / `histoM` / `hyloM` / `anaM` /
@@ -122,6 +155,76 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `.toEither` instead of `Ior.Both` / `Ior.Left`; compose a total optic in front with
   `lens.conditional[JsonFailure].andThen(jsonPrism)`; consume with `CanWrite[T, JsonFailure, A]`
   instead of `CanModify[T, A]`. On `OrderCirceBench.eoStreet` a hit allocates as before.
+- **BREAKING — eo-jsoniter: fallible writes (#117).** `JsoniterPrism[A]` is now
+  `Optic[Array[Byte], Conditional[JsoniterFailure, Array[Byte]], A, Conditional[JsoniterFailure, A], Affine]`,
+  `JsoniterTraversal[A]` the same on `MultiFocus[PSVec]`, and their in-place faces the same over
+  `JsonSlice`. `modify` / `replace` return the new bytes or a `Rejection`, and `reverseGet` returns
+  `Conditional` (`EncodeRefused` when the codec throws). A miss used to pass the bytes through; it
+  is now refused under the default `ConditionalMode.Strict` (`PathMissing` / `WrongShape` /
+  `Malformed`), and passes them through under `Lenient`. A focus that is there but does not decode
+  used to be a silent miss; it now refuses the write with `DecodeFailed` in either mode (`create`
+  overwrites it). Traversal writes are all-or-nothing: an element that does not decode used to
+  keep its bytes, and an encode that threw kept that element's old bytes while its siblings were
+  written; now any refusal makes the whole write one `Rejection` with every refusal, in document
+  order. Reads are unchanged. Migration: read a write's result with
+  `.fold(failures => …, bytes => …)`, `.toEither` or `.getOrElse(input)`; build the optic with
+  `ConditionalMode.Lenient` to keep the old pass-through on a miss; write template placeholders
+  with `create` instead of `replace`; consume with `CanWrite[T, JsoniterFailure, A]` instead of
+  `CanModify[T, A]`. On `JsoniterBench` a hit allocates as before (`jReplaceId` 936 B/op,
+  `jModifyId` 968 B/op) and a lenient miss nothing.
+- **BREAKING — eo-avro: fallible writes (#117).** `AvroPrism[A]` is now
+  `Optic[Array[Byte], Conditional[AvroFailure, Array[Byte]], A, Conditional[AvroFailure, A], Affine]`,
+  `AvroRecordPrism[A]` the same over `IndexedRecord`, and `AvroTraversal[A]` the same on its
+  multi-focus carrier. Every write — `modify` / `transform` / `place` / `transfer` / `replace` on
+  the byte optics, on the `.record` faces (`IndexedRecord | Array[Byte] | String` input) and on
+  `AvroRecordTraversal` — returns `Conditional[AvroFailure, _]`: the written value itself, or a
+  `Rejection` with every failure; `modify` takes `A => Conditional[AvroFailure, A]` (a plain
+  `A => A` still fits). The byte optics used to pass the input through silently on any failure,
+  the record faces to return `Ior`. A miss (`PathMissing`, `NotARecord`, `NotAnArray`,
+  `IndexOutOfRange`, `UnionResolutionFailed`) is refused under the default `Strict` and passes the
+  input through under `Lenient`; a focus that is there but does not decode (`DecodeFailed`), a new
+  value the codec refuses (`EncodeRefused`), input that does not parse (`BinaryParseFailed` /
+  `JsonParseFailed`) and a byte path the splice walk cannot address (`UnsupportedSpanStep`) refuse
+  in either mode. `place(a)` is a partial put (`modify(_ => a)`); `create(a)` overwrites. Traversal
+  writes are all-or-nothing: one rejection with every element's failures, never a partially
+  written record. Reads (`.record.get` / `getAll`, `Ior`; `getOption` / `foldMap`) are unchanged.
+  Migration: `Ior.Right(record)` → `record`; read a write with `.fold(failures => …, value => …)`,
+  `.toEither` or `.getOrElse(input)`; build the optic with `ConditionalMode.Lenient` to keep the old
+  pass-through on a miss; write over a focus that may not decode with `create`; consume with
+  `CanWrite[T, AvroFailure, A]` instead of `CanModify[T, A]`.
+- **BREAKING — eo-avro: `AvroCodec.encode` returns `Conditional[Throwable, Any]` (#117).** It was a
+  total `Any`, and a codec that could not encode threw. Migration: a hand-written codec returns the
+  datum unchanged on success and `Conditional.reject(throwable)` where it threw; a caller that
+  needs the datum reads it with `.fold` / `.toEither`. `AvroCodec.derived` catches the kindlings
+  encoder's exceptions into the rejection.
+- **BREAKING — eo-avro: the vulcan bridge never throws (#117).** `AvroVulcan.codec` returns the
+  vulcan `AvroError` as a rejection instead of throwing it, and `WholeRecordBuilder.toRecord`
+  returns `Conditional[Throwable, GenericData.Record]` (the first refusing codec-leaf arm) instead
+  of `GenericData.Record`. Migration: read `toRecord(a)` with `.fold` / `.toEither`.
+- **BREAKING — eo-avro: `ConfluentWire.SchemaById` is `Int => Either[Throwable, Schema]` (P6,
+  #117).** It was `Int => Schema`, and a lookup that threw escaped through every entry point. A
+  `Left` is now reported as `SchemaResolutionFailed(id, cause)`, and only successful lookups are
+  cached. Migration: return `Left` for an unknown id, or wrap a throwing client in
+  `ConfluentWire.SchemaById.catching(lookup)`.
+- **BREAKING — eo-avro: the bridge prisms and faces write `Conditional` (#117).** The circe and
+  jsoniter diagonal prisms (`bytesPrism` / `recordPrism` / `pRecord`) and `render` return
+  `Conditional[AvroFailure, Json]` (or `…, JsoniterBytes]`), the `.json` faces
+  `Conditional[AvroFailure, _]`, and the `.avro` faces `Conditional[JsonFailure | AvroFailure, Json]`
+  / `Conditional[JsoniterFailure | AvroFailure, JsoniterBytes]`. The `.avro` faces used to force a
+  lenient path and keep the input when the Avro bytes written back did not parse; they now follow
+  the JSON prism's mode and refuse with `JsonParseFailed` (a focused subtree that is not a value of
+  the focus's schema) or `BinaryParseFailed` (bytes written back that do not parse). Migration: read
+  the result with `.fold` / `.toEither` / `.getOrElse(input)`.
+- **BREAKING — eo-avro: `AvroFailure` equality compares causes by class and message (#117).** The
+  `Throwable`-carrying cases (`DecodeFailed`, `BinaryParseFailed`, `JsonParseFailed`,
+  `EncodeFailed`, `EncodeRefused`, …) compared their causes by reference, so two refusals of the
+  same input were never equal; `Eq[AvroFailure]` follows. Migration: none for callers that match on
+  the case; code that relied on reference inequality compares `cause eq` explicitly.
+- **eo-avro: write allocation (#117).** On `OrderAvroBench` (size 64) a hit allocates less
+  (`eoModifyStreet` 344 → 328 B/op; `eoModifyNames` 20 800 → 11 824 B/op, the traversal now writes
+  in one pass), a lenient miss 112 → 72 B/op and a strict miss 104 B/op; `eoModifyRejected` (the
+  function refuses) costs 72 B/op. `AvroEncodeRouteBench.eo_encodeToAny` / `eo_encodeValue`
+  allocate as before (312 / 568 B/op).
 - **eo-laws: `ConditionalWriteLaws.optic`** is any `Optic[S, Conditional[E, S], A, Conditional[E, A], Affine]`
   (was `ConditionalOptional`), so module optics such as `JsonPrism` run the laws directly.
 - **BREAKING — core: `Unfold` has no read side.** `Unfold[T, B, F]` is now
@@ -225,9 +328,10 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `sliceBytesUnsafe`, `graftBytesUnsafe`, plus `AvroCodec.parseInputUnsafe` and the stale
   `AvroOpticOps.replace` shadow) (#173, #101). `parseInputUnsafe` fabricated an empty
   `GenericData.Record(schema)` on parse failure so `*Unsafe` writes silently erased data; use the
-  `Ior`-bearing `.record` methods (`modify` / `place` / `transform` / `transfer` / `get` /
-  `getAll`), `sliceBytes` / `graftBytes` (`Either`), or `AvroRecordPrism`'s inherited `Optic`
-  (`.getOption` / `.replace` on `IndexedRecord`) and byte-carried `AvroPrism` / `AvroTraversal`.
+  `.record` methods (`modify` / `place` / `transform` / `transfer` return `Conditional`, `get` /
+  `getAll` return `Ior`), `sliceBytes` / `graftBytes` (`Either`), or `AvroRecordPrism`'s inherited
+  `Optic` (`.getOption` / `.replace` on `IndexedRecord`) and byte-carried `AvroPrism` /
+  `AvroTraversal`.
 - **BREAKING — `Plated.childrenList` and `Plated.fromChildrenMap`.** Use `childrenView.toList` and
   `fromChildren`. (#169, #170, #172)
 - **BREAKING — eo-circe: the `Ior` write tier and the `*Unsafe` writes (#117).** `modifyUnsafe`,
@@ -235,6 +339,12 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `modify` / `transform` / `place` / `transfer`. Migration: for the old silent pass-through, build
   the optic with `ConditionalMode.Lenient` and read the result with `.getOrElse(input)`; for diagnostics,
   read the strict `Rejection`'s failures. `getOptionUnsafe` / `getAllUnsafe` (reads) stay.
+
+- **BREAKING — eo-avro: the `Ior` write tier (#117).** The `Ior`-returning `modify` / `transform` /
+  `place` / `transfer` on the `.record` faces and `AvroRecordTraversal`, and the silent
+  pass-through of the byte optics' writes, are gone. Migration: for the old silent pass-through,
+  build the optic with `ConditionalMode.Lenient` and read the result with `.getOrElse(input)`; for
+  diagnostics, read the strict `Rejection`'s failures. Reads keep their `Ior`.
 
 ### Fixed
 

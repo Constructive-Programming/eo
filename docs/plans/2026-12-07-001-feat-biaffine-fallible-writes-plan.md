@@ -1,6 +1,6 @@
 # Plan: fallible writes on the Affine carrier (#117), for 2.0.0
 
-Status: proposed, revised 2026-12-08. Maintainer decisions:
+Status: implemented for 2.0.0 (P0–P7, 2026-12-09); revised 2026-12-08. Maintainer decisions:
 
 1. Fallible writes ("BiAffine") **re-use the `Affine` carrier and the `Optional` family** instead of
    adding a parallel carrier: no new arms, instances, composers or fused paths.

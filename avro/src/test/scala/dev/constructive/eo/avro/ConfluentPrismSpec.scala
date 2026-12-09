@@ -14,10 +14,11 @@ class ConfluentPrismSpec extends Specification:
 
   // Registry: id 1 → the Person reader schema (byte-exact), id 2 → an unrelated writer schema
   // (Transaction) whose fingerprint differs, id 99 → unknown (hook throws).
-  private val registry: ConfluentWire.SchemaById =
+  private val registry: ConfluentWire.SchemaById = ConfluentWire.SchemaById.catching {
     case 1  => personSchema
     case 2  => transactionSchema
     case id => throw new NoSuchElementException(s"no schema for id $id")
+  }
 
   private def framed(schemaId: Int, p: Person): Array[Byte] =
     ConfluentWire.attach(schemaId, toBinary(personRecord(p), personSchema))
@@ -30,35 +31,23 @@ class ConfluentPrismSpec extends Specification:
     val exact = ConfluentWire.resolve(ConfluentWire.attach(1, body), registry, personSchema) match
       case Right(b) => b.sameElements(body) === true
       case other    =>
-        org.specs2.execute.Failure(s"expected Right(body), got $other"): org.specs2.execute.Result
+        unexpected("Right(body)", other)
 
     // id 2 resolves to the Transaction schema — different fingerprint → SchemaMismatch, not a misread.
     val drift = ConfluentWire.resolve(ConfluentWire.attach(2, body), registry, personSchema) match
       case Left(AvroFailure.SchemaMismatch(2, w, r)) => (w !== r): org.specs2.execute.Result
       case other                                     =>
-        org
-          .specs2
-          .execute
-          .Failure(s"expected SchemaMismatch(2), got $other"): org.specs2.execute.Result
+        unexpected("SchemaMismatch(2)", other)
 
     val unresolvable =
-      ConfluentWire.resolve(ConfluentWire.attach(99, body), registry, personSchema) match
-        case Left(AvroFailure.SchemaResolutionFailed(99, _)) => true === true
-        case other                                           =>
-          org
-            .specs2
-            .execute
-            .Failure(s"expected SchemaResolutionFailed(99), got $other"): org.specs2.execute.Result
+      ConfluentWire.resolve(ConfluentWire.attach(99, body), registry, personSchema) must beLike {
+        case Left(AvroFailure.SchemaResolutionFailed(99, _)) => ok
+      }
 
     // Raw body, no header. A throwing registry proves the hook isn't reached before the frame check.
-    val boom: ConfluentWire.SchemaById = _ => throw new AssertionError("hook must not be called")
-    val unframed = ConfluentWire.resolve(body, boom, personSchema) match
-      case Left(AvroFailure.NotConfluentFramed(_)) => true === true
-      case other                                   =>
-        org
-          .specs2
-          .execute
-          .Failure(s"expected NotConfluentFramed, got $other"): org.specs2.execute.Result
+    val unframed = ConfluentWire.resolve(body, unreachableHook, personSchema) must beLike {
+      case Left(_: AvroFailure.NotConfluentFramed) => ok
+    }
 
     exact.and(drift).and(unresolvable).and(unframed)
   }
@@ -83,10 +72,7 @@ class ConfluentPrismSpec extends Specification:
     ConfluentWire.strip(cf.reverseGet(body)) match
       case Right(ConfluentWire.Framed(7, b)) => b.sameElements(body) === true
       case other                             =>
-        org
-          .specs2
-          .execute
-          .Failure(s"expected Framed(7, body), got $other"): org.specs2.execute.Result
+        unexpected("Framed(7, body)", other)
   }
 
   "confluent Prism composes BEFORE a byte optic: field read, whole-record read, and modify round-trip" >> {
@@ -102,7 +88,7 @@ class ConfluentPrismSpec extends Specification:
     // framed → modify a field → back to a framed payload (exercises the compose write path:
     // strip → walk → re-encode body → reverseGet re-frames under frameId).
     val modified = cf.andThen(codecPrism[Person].field(_.name)).modify(_.toUpperCase)(frame)
-    val modifyRoundTrip = cf.andThen(codecPrism[Person]).getOption(modified) === Some(
+    val modifyRoundTrip = cf.andThen(codecPrism[Person]).getOption(modified.accepted) === Some(
       Person("ADA", 36)
     )
 

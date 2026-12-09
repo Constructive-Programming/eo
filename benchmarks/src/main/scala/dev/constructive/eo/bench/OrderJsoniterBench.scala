@@ -85,7 +85,7 @@ class OrderJsoniterBench extends JmhDefaults:
 
   // ---- write scalar: $.customer.address.street ----------------------
 
-  @Benchmark def eoModifyStreet: Array[Byte] =
+  @Benchmark def eoModifyStreet: DomainJsoniter.Written[Array[Byte]] =
     streetPrism.modify(_.toUpperCase)(bytes)
 
   // Naive write: full decode → copy → re-encode. (A native partial-splice

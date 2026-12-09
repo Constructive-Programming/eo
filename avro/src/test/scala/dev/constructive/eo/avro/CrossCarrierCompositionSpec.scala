@@ -18,11 +18,18 @@ import optics.{AffineFold, PickFold}
   * schema-instance-sensitive — but the spec body never compares whole `Box` values, only the
   * focused payload via the [[Eq]]`[IndexedRecord]` given from the package object. That keeps the
   * structural-equality assertion semantics aligned with circe's `Json.===`.
+  *
+  * '''2026-12 fallible writes (#117).''' Avro optics write `Conditional[AvroFailure, _]`, so a
+  * total outer lens joins them through `.conditional[AvroFailure]` (its write becomes fallible too)
+  * — as in the circe analog.
   */
 class CrossCarrierCompositionSpec extends Specification:
 
   import AvroSpecFixtures.*
   import CrossCarrierCompositionSpec.*
+
+  /** The envelope's payload record, as a hand-written lens. */
+  private val payloadL = Lens[Envelope, IndexedRecord](_.payload, (e, r) => e.copy(payload = r))
 
   // covers: scenario (1) — plain Lens(Box) → AvroFieldsPrism → AffineFold chain returns
   //   Some(name) on an adult payload, None on a minor (AffineFold miss), None on an
@@ -33,86 +40,58 @@ class CrossCarrierCompositionSpec extends Specification:
   // covers: scenario (2) — generics lens[S](_.field) → single-field AvroPrism cross-carrier,
   //   getOption reads the embedded name on a valid envelope, getOption returns None when
   //   the payload doesn't decode (Affine miss), diagnostic case via the direct prism's
-  //   .record.modify on an empty record surfaces Ior.Both(PathMissing(name));
+  //   .record.modify on an empty record is a PathMissing(name) rejection;
   //   scenario (3) — generics lens → multi-field AvroPrism (.fields) cross-carrier modify
-  //   updates name + age through the chain, concrete-class Ior surface preserves age,
+  //   updates name + age through the chain, concrete-class write preserves age,
   //   diagnostic case via direct .fields(...).record.get on a name-only record surfaces Ior.Left
   //   accumulating PathMissing(age)
   "(1)+(2)+(3) lens → AvroFieldsPrism + AffineFold + multi-field .fields: cross-carrier + diagnostics" >> {
     // ---- (1) plain Lens → AvroFieldsPrism → AffineFold ----
     val box = Lens[Box, IndexedRecord](_.payload, (b, r) => b.copy(payload = r))
-    val personFields: Optic[IndexedRecord, IndexedRecord, NameAge, NameAge, Affine] =
-      codecPrism[Person].fields(_.name, _.age).record
+    val personFields: AvroOptic[NameAge] = codecPrism[Person].fields(_.name, _.age).record
     val adultName: PickFold[NameAge, String] =
       AffineFold(nt => Option.when(nt.age >= 18)(nt.name))
-    val boxToFields: Optic[Box, Box, NameAge, NameAge, dev.constructive.eo.data.Affine] =
-      box.andThen(personFields)
+    val boxToFields = box.conditional[AvroFailure].andThen(personFields)
     val boxChain: Box => Option[String] =
       (b: Box) => boxToFields.getOption(b).flatMap(nt => adultName.getOption(nt))
 
     val adultBox = Box(personRecord(Person("Alice", 30)))
     val minorBox = Box(personRecord(Person("Bob", 12)))
-    val brokenSchema = {
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "tag",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.STRING),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Broken", null, "eo.avro.test", false, fields)
-    }
-    val brokenRec = new GenericData.Record(brokenSchema)
-    brokenRec.put(0, "not a person")
+    val brokenRec = oneFieldRecord("Broken", "tag", Schema.Type.STRING, "not a person")
     val brokenBox = Box(brokenRec)
     val s1 = (boxChain(adultBox) === Some("Alice"))
       .and(boxChain(minorBox) === None)
       .and(boxChain(brokenBox) === None)
 
     // ---- (2) single-field ----
-    val outer2 = Lens[Envelope, IndexedRecord](_.payload, (e, r) => e.copy(payload = r))
-    val inner2: Optic[IndexedRecord, IndexedRecord, String, String, Affine] =
-      codecPrism[Person].field(_.name).record
-    val chain2 = outer2.andThen(inner2)
+    val outer2 = payloadL
+    val inner2: AvroOptic[String] = codecPrism[Person].field(_.name).record
+    val chain2 = outer2.conditional[AvroFailure].andThen(inner2)
 
     val validEnv = Envelope("env", personRecord(Person("Alice", 30)))
-    val emptySchema = {
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "other",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.INT),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Empty", null, "eo.avro.test", false, fields)
-    }
-    val emptyRec = new GenericData.Record(emptySchema)
-    emptyRec.put(0, Integer.valueOf(0))
+    val emptyRec = oneFieldRecord("Empty", "other", Schema.Type.INT, Integer.valueOf(0))
     val emptyEnv = Envelope("env", emptyRec)
 
     val direct = codecPrism[Person].field(_.name).record
-    val diag2 = direct.modify(_.toUpperCase)(emptyRec) match
-      case Ior.Both(c, _) => c.headOption.get === AvroFailure.PathMissing(PathStep.Field("name"))
-      case other          => ko(s"expected Ior.Both, got $other")
+    val diag2 = direct.modify(_.toUpperCase)(emptyRec).refusals ===
+      List(AvroFailure.PathMissing(PathStep.Field("name")))
     val s2 = (chain2.getOption(validEnv) === Some("Alice"))
       .and(chain2.getOption(emptyEnv) === None)
       .and(diag2)
 
     // ---- (3) multi-field ----
-    val outerGen: Optic[Envelope, Envelope, IndexedRecord, IndexedRecord, Tuple2] =
-      lens[Envelope](_.payload)
-    val inner3: Optic[IndexedRecord, IndexedRecord, NameAge, NameAge, Affine] =
-      codecPrism[Person].fields(_.name, _.age).record
-    val chain3: Optic[Envelope, Envelope, NameAge, NameAge, dev.constructive.eo.data.Affine] =
-      outerGen.andThen(inner3)
+    val inner3: AvroOptic[NameAge] = codecPrism[Person].fields(_.name, _.age).record
+    val chain3: Optic[
+      Envelope,
+      Conditional[AvroFailure, Envelope],
+      NameAge,
+      Conditional[AvroFailure, NameAge],
+      Affine,
+    ] = lens[Envelope](_.payload).conditional[AvroFailure].andThen(inner3)
     val validEnv3 = Envelope("env", personRecord(Person("Alice", 30)))
 
     val f: NameAge => NameAge = nt => (name = nt.name.toUpperCase, age = nt.age + 1)
-    val out: Envelope = chain3.modify(f)(validEnv3)
+    val out: Envelope = chain3.modify(f)(validEnv3).accepted
     val outName = out.payload.asInstanceOf[GenericData.Record].get("name").toString
     val outAge = out.payload.asInstanceOf[GenericData.Record].get("age").asInstanceOf[Int]
     // The composite's write now goes through the Affine carrier's from(Hit(source, b)), which
@@ -125,27 +104,14 @@ class CrossCarrierCompositionSpec extends Specification:
 
     val p = Person("Alice", 30)
     val concrete = codecPrism[Person].fields(_.name, _.age).record
-    val concreteOk = concrete.modify(f)(personRecord(p)) match
-      case Ior.Right(rec) =>
+    val concreteOk = concrete.modify(f)(personRecord(p)).toEither match
+      case Right(rec) =>
         val nameOut = rec.asInstanceOf[GenericData.Record].get("name").toString
         val ageOut = rec.asInstanceOf[GenericData.Record].get("age").asInstanceOf[Int]
         (nameOut === "ALICE").and(ageOut === 31)
-      case other => ko(s"expected Ior.Right, got $other")
+      case other => ko(s"expected the write to land, got $other")
 
-    val nameOnlySchema = {
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "name",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.STRING),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Person", null, "eo.avro.test", false, fields)
-    }
-    val nameOnlyRec = new GenericData.Record(nameOnlySchema)
-    nameOnlyRec.put(0, "Alice")
+    val nameOnlyRec = oneFieldRecord("Person", "name", Schema.Type.STRING, "Alice")
     val diag3 =
       codecPrism[Person].fields(_.name, _.age).record.get(nameOnlyRec) match
         case Ior.Left(c) =>
@@ -157,24 +123,23 @@ class CrossCarrierCompositionSpec extends Specification:
     s1.and(s2).and(s3)
   }
 
-  // covers: manual composition with Ior unwrap, diagnostic case: traversal.modify directly
-  // observes chain failures
-  "(4) generics lens → AvroTraversal: manual composition (Ior unwrap + diagnostic)" >> {
-    val outer = Lens[Envelope, IndexedRecord](_.payload, (e, r) => e.copy(payload = r))
+  // covers: manual composition outer.conditional.modify(trav.modify(f)) writes every element,
+  // diagnostic case: traversal.modify directly reports the element failure
+  "(4) generics lens → AvroTraversal: manual composition (write + diagnostic)" >> {
+    val outer = payloadL
     val trav = codecPrism[Basket].items.each.name.record
 
-    val basket = Basket("Alice", List(Order("x", 1.0, 1), Order("y", 2.0, 2), Order("z", 3.0, 3)))
-    val env = Envelope("env", basketRecord(basket))
-    val expected = basketRecord(
-      basket.copy(items = List(Order("X", 1.0, 1), Order("Y", 2.0, 2), Order("Z", 3.0, 3)))
-    )
+    val env = Envelope("env", basketRecord(xyzBasket))
+    val expected = xyzUpperRecord
 
-    val iorOk = {
-      val out = outer.modify { (r: IndexedRecord) =>
-        trav.modify((s: String) => s.toUpperCase)(r).getOrElse(r)
-      }(env)
-      recordsEqual(out.payload, expected)
-    }
+    val writeOk = recordsEqual(
+      outer
+        .conditional[AvroFailure]
+        .modify(trav.modify((s: String) => s.toUpperCase))(env)
+        .accepted
+        .payload,
+      expected,
+    )
 
     // Diagnostic case: a basket whose `items` array contains one element whose `name` slot is a
     // primitive (not a record) — the per-element walk surfaces NotARecord. Build the array by
@@ -184,37 +149,40 @@ class CrossCarrierCompositionSpec extends Specification:
       orderRecord(Order("y", 2.0, 2)),
     )
     val brokenBasket = basketRoot(brokenElems)
-    val diagOk = trav.modify((s: String) => s.toUpperCase)(brokenBasket) match
-      case Ior.Both(c, _) =>
-        // The per-element walk surfaces NotARecord(prefix-terminal) for the primitive element,
-        // since the focus's per-element hook expects an IndexedRecord.
-        c.headOption.get match
-          case AvroFailure.NotARecord(_) => ok
-          case other                     => ko(s"expected NotARecord, got $other")
-      case other => ko(s"expected Ior.Both, got $other")
+    // The per-element walk surfaces NotARecord(prefix-terminal) for the primitive element, since
+    // the focus's per-element hook expects an IndexedRecord.
+    val diagOk = trav.modify((s: String) => s.toUpperCase)(brokenBasket).refusals must beLike {
+      case List(AvroFailure.NotARecord(_)) => ok
+    }
 
-    (iorOk === true).and(diagOk)
+    (writeOk === true).and(diagOk)
   }
 
-  // covers: manual composition default Ior,
+  // covers: manual composition through outer.conditional,
   // diagnostic case: missing per-element field surfaces through direct .modify
-  "(5) generics lens → multi-field AvroTraversal: manual (Ior + per-elem diagnostic)" >> {
-    val outer = Lens[Envelope, IndexedRecord](_.payload, (e, r) => e.copy(payload = r))
+  "(5) generics lens → multi-field AvroTraversal: manual (write + per-elem diagnostic)" >> {
+    val outer = payloadL
     val fieldsT = codecPrism[Basket].items.each.fields(_.name, _.price).record
+    val upperDoubled: NamePrice => NamePrice =
+      nt => (name = nt.name.toUpperCase, price = nt.price * 2)
 
     val basket = Basket("Alice", List(Order("x", 1.0, 1), Order("y", 2.0, 2)))
     val env = Envelope("env", basketRecord(basket))
     val expectedDoubled = basketRecord(
       basket.copy(items = List(Order("X", 2.0, 1), Order("Y", 4.0, 2)))
     )
-    val iorOk = {
-      val out = outer.modify { (r: IndexedRecord) =>
-        fieldsT
-          .modify(nt => (name = nt.name.toUpperCase, price = nt.price * 2): NamePrice)(r)
-          .getOrElse(r)
-      }(env)
-      recordsEqual(out.payload, expectedDoubled)
-    }
+    val writeOk = recordsEqual(
+      outer
+        .conditional[AvroFailure]
+        .modify(
+          fieldsT.modify(upperDoubled)
+        )(
+          env
+        )
+        .accepted
+        .payload,
+      expectedDoubled,
+    )
 
     // Diagnostic case: a basket whose first element is a record under a schema lacking `price`,
     // so the per-element multi-field walk surfaces PathMissing(price).
@@ -244,22 +212,11 @@ class CrossCarrierCompositionSpec extends Specification:
     val brokenItems: Seq[AnyRef] = Seq(noPriceRec, orderRecord(Order("y", 2.0, 2)))
     val brokenBasket = basketRoot(brokenItems)
     val diagOk =
-      fieldsT.modify(nt => (name = nt.name, price = nt.price): NamePrice)(brokenBasket) match
-        case Ior.Both(c, _) =>
-          c.toList.contains(AvroFailure.PathMissing(PathStep.Field("price"))) === true
-        case other => ko(s"expected Ior.Both, got $other")
+      fieldsT.modify(nt => (name = nt.name, price = nt.price): NamePrice)(brokenBasket).refusals ===
+        List(AvroFailure.PathMissing(PathStep.Field("price")))
 
-    (iorOk === true).and(diagOk)
+    (writeOk === true).and(diagOk)
   }
-
-  /** Compare two records via apache-avro's structural compare. Mirrors the equivalent helpers in
-    * the per-spec test files (`AvroPrismSpec.recordsEqual`, etc.); the public [[cats.Eq]] given for
-    * `IndexedRecord` does the same job but the per-spec helper keeps these comparisons independent
-    * of the cats `===` vs structural-`===` distinction.
-    */
-  private def recordsEqual(a: IndexedRecord, b: IndexedRecord): Boolean =
-    a.getSchema == b.getSchema &&
-      GenericData.get().compare(a, b, a.getSchema) == 0
 
 end CrossCarrierCompositionSpec
 
@@ -276,5 +233,15 @@ object CrossCarrierCompositionSpec:
     * that the cross-carrier scenarios need).
     */
   case class Envelope(tag: String, payload: IndexedRecord)
+
+  /** The record face of a drilled avro prism, as its bare `Optic`. */
+  type AvroOptic[A] =
+    Optic[
+      IndexedRecord,
+      Conditional[AvroFailure, IndexedRecord],
+      A,
+      Conditional[AvroFailure, A],
+      Affine
+    ]
 
 end CrossCarrierCompositionSpec

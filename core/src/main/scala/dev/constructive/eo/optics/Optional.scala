@@ -89,6 +89,44 @@ object Optional:
     def rebuild(m: Any, b: Conditional[E, B]): Conditional[E, T] =
       Conditional.rebuildWith(b)(v => o.from(new Affine.Hit[o.X, B](m.asInstanceOf[Snd[o.X]], v)))
 
+  /** Any `Affine`-carrier optic (a module prism such as eo-circe's `JsonPrism`) as an [[Optional]],
+    * so the fused `andThen(Optional)` overloads serve it: every operation is one `o.to`, a hit
+    * writes back through `o.from`, and a miss hands `o.from` its own `Miss` for the pass-through.
+    * Only the carrier read `to` re-wraps `o`'s result; `getOrModify` and `modifyAt` build nothing
+    * beyond what `o` builds.
+    */
+  final private[optics] class OfAffine[S, T, A, B](val o: Optic[S, T, A, B, Affine])
+      extends Optional[S, T, A, B]:
+    type M = Snd[o.X]
+
+    /** One `o.to`: a miss hands `o.from` its own `Miss`, a hit its intermediate and focus. */
+    private inline def read[R](s: S)(inline miss: T => R)(inline hit: (M, A) => R): R =
+      o.to(s) match
+        case h: Affine.Hit[o.X, A] => hit(h.snd, h.b)
+        case m: Affine.Miss[o.X]   => miss(o.from(m))
+
+    def getOrModify(s: S): Either[T, A] = read(s)(Left(_))((_, a) => Right(a))
+    def to(s: S): Affine[X, A] = read(s)(new Affine.Miss[X](_))(new Affine.Hit[X, A](_, _))
+    def rebuild(m: M, b: B): T = o.from(new Affine.Hit[o.X, B](m, b))
+    override def modifyAt(s: S, f: A => B): T = read(s)(identity)((m, a) => rebuild(m, f(a)))
+
+  /** A total optic's write-back `back`, refusing a focus that is already a rejection: the write of
+    * the fallible lift each `fallibleThen` builds (`Conditional.rebuildWith`).
+    */
+  private[optics] def refusing[E, B, T](back: B => T): Conditional[E, B] => Conditional[E, T] =
+    Conditional.rebuildWith(_)(back)
+
+  /** A prism as an [[Optional]] reading through its `tear` and writing through `mend`, so a fused
+    * `andThen(Optional)` overload serves it with no carrier on its read or write path.
+    */
+  private[optics] def ofPrism[S, T, A, B](p: MendTearPrism[S, T, A, B]): Optional[S, T, A, B] =
+    fused(
+      getOrModify = p.tear,
+      modify = (s, f) => p.modify(f)(s),
+      to = s => tearTo(p.tear(s))(identity, ()),
+      rebuild = (_, b) => p.mend(b),
+    )
+
   /** Read-only Optional — `T = Unit` rules out `.modify` / `.replace`. Delegates to
     * [[AffineFold.apply]]; see [[PickFold]] for the specialised `X = (Unit, Unit)` shape and its
     * per-hit allocation savings.
@@ -381,4 +419,25 @@ sealed abstract class Optional[S, T, A, B]
       modify = (s, f) => modifyAt(s, a => inner.reverseGet(f(inner.get(a)))),
       to = s => toHit(s)((m, a) => new Affine.Hit(m, inner.get(a))),
       rebuild = (m, d) => rebuild(m, inner.reverseGet(d)),
+    )
+
+  /** `.conditional[E]` implied (see [[SingleFocus]]), fused: an inner refusal (or strict miss) is
+    * returned as is, anything else is written back through this optional's `rebuild` — the result
+    * of `conditional[E].andThen(inner)`, without the lift.
+    */
+  private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
+    Optional.fused(
+      getOrModify = s =>
+        foldHit[Either[Conditional[E, T], C]](s)(Left(_))((m, a) =>
+          Optional.liftMiss(inner.getOrModify(a))(Conditional.rebuildWith(_)(rebuild(m, _)))
+        ),
+      modify = (s, f) =>
+        foldHit[Conditional[E, T]](s)(identity)((m, a) =>
+          Conditional.rebuildWith(inner.modifyAt(a, f))(rebuild(m, _))
+        ),
+      to = s =>
+        foldHit[Affine[(Conditional[E, T], (M, inner.M)), C]](s)(new Affine.Miss(_))((m, a) =>
+          Optional.liftTo(inner, a)(Conditional.rebuildWith(_)(rebuild(m, _)), (m, _))
+        ),
+      rebuild = (m, d) => Conditional.rebuildWith(inner.rebuild(m._2, d))(rebuild(m._1, _)),
     )

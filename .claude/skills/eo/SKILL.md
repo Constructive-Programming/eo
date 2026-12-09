@@ -121,6 +121,10 @@ val idP = JsoniterPrism.path[Long]("$.payload.user.id")
 
 idP.foldMap(identity[Long])(bytes)   // ~50 ns/op (16× eo-circe)
 idP.replace(99L)(bytes)              // ~100 ns/op (14× eo-circe)
+// Writes return Conditional[JsoniterFailure, Array[Byte]]: the new bytes, or a Rejection.
+// A miss is refused (Strict, default) or passes the bytes through
+// (JsoniterPrism.path[Long]("$.a", ConditionalMode.Lenient)); an undecodable focus refuses
+// in both modes; `create(a)` overwrites without decoding; traversal writes are all-or-nothing.
 ```
 
 Wildcards `[*]` route through `JsoniterTraversal.path[A]` /
@@ -132,8 +136,15 @@ no filters / recursive descent.
 ```scala
 import dev.constructive.eo.avro.codecPrism
 val nameP = codecPrism[Person].name
-nameP.modify(_.toUpperCase)(bytes)            // binary in-place; `.record.modify` for Ior
+nameP.modify(_.toUpperCase)(bytes)            // Conditional[AvroFailure, Array[Byte]]
+nameP.record.modify(_.toUpperCase)(record)    // Conditional[AvroFailure, IndexedRecord]
 ```
+
+Writes return `Conditional[AvroFailure, _]`, like eo-circe: a miss is refused by default
+(`codecPrism[S](ConditionalMode.Lenient)` passes it through); an undecodable focus, an encode
+the codec refuses (`EncodeRefused`) and unparseable input refuse in both modes; `create(a)`
+overwrites without decoding; `.each` writes are all-or-nothing. `AvroCodec.encode` returns
+`Conditional[Throwable, Any]`. Reads (`.record.get` / `getAll`) return `Ior`.
 
 ### A7. Cross-family compose
 

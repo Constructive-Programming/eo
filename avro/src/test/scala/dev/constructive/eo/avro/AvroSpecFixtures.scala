@@ -204,7 +204,7 @@ object AvroSpecFixtures:
   lazy val directorySchema: Schema = summon[AvroCodec[Directory]].schema
 
   def directoryRecord(d: Directory): GenericRecord =
-    summon[AvroCodec[Directory]].encode(d).asInstanceOf[GenericRecord]
+    summon[AvroCodec[Directory]].encode(d).accepted.asInstanceOf[GenericRecord]
 
   /** Scala 3 untagged-union branches (issue #37). Two record-shaped members with distinct
     * full-names so `.union[Ping]` / `.union[Pong]` resolve by `getFullName` off the branch codec,
@@ -241,7 +241,7 @@ object AvroSpecFixtures:
   lazy val beaconSchema: Schema = summon[AvroCodec[Beacon]].schema
 
   def beaconRecord(b: Beacon): GenericRecord =
-    summon[AvroCodec[Beacon]].encode(b).asInstanceOf[GenericRecord]
+    summon[AvroCodec[Beacon]].encode(b).accepted.asInstanceOf[GenericRecord]
 
   /** Array-of-union record — hosts the `.entries.each.union[Cash]` composition (per-element union
     * branch focus) including under non-canonical block framing.
@@ -257,11 +257,11 @@ object AvroSpecFixtures:
   lazy val ledgerSchema: Schema = summon[AvroCodec[Ledger]].schema
 
   def ledgerRecord(l: Ledger): GenericRecord =
-    summon[AvroCodec[Ledger]].encode(l).asInstanceOf[GenericRecord]
+    summon[AvroCodec[Ledger]].encode(l).accepted.asInstanceOf[GenericRecord]
 
   /** Build a kindlings-encoded record for an [[WireEnvelope]]. */
   def envelopeRecord(e: WireEnvelope): GenericRecord =
-    summon[AvroCodec[WireEnvelope]].encode(e).asInstanceOf[GenericRecord]
+    summon[AvroCodec[WireEnvelope]].encode(e).accepted.asInstanceOf[GenericRecord]
 
   /** A `Map[String, Long]` field declared BEFORE a scalar sibling — the fixture for the byte
     * walker's map-skip path (`AvroBinaryCursor.skipMapItems` / `skipMapBlocks`): reading `total`
@@ -278,7 +278,7 @@ object AvroSpecFixtures:
   lazy val taggedCountsSchema: Schema = summon[AvroCodec[TaggedCounts]].schema
 
   def taggedCountsRecord(t: TaggedCounts): GenericRecord =
-    summon[AvroCodec[TaggedCounts]].encode(t).asInstanceOf[GenericRecord]
+    summon[AvroCodec[TaggedCounts]].encode(t).accepted.asInstanceOf[GenericRecord]
 
   /** Owner + items array + a TRAILING scalar field — hosts the length-changing-edit-under-blocked-
     * framing scenario: the traversal write must re-frame the array region AND leave `total`
@@ -295,7 +295,7 @@ object AvroSpecFixtures:
   lazy val basketWithTotalSchema: Schema = summon[AvroCodec[BasketWithTotal]].schema
 
   def basketWithTotalRecord(b: BasketWithTotal): GenericRecord =
-    summon[AvroCodec[BasketWithTotal]].encode(b).asInstanceOf[GenericRecord]
+    summon[AvroCodec[BasketWithTotal]].encode(b).accepted.asInstanceOf[GenericRecord]
 
   /** Encode a single VALUE (not necessarily a record) to Avro binary under `schema` — the
     * counterpart to [[toBinary]] for the fragment-fidelity assertions, where the sliced span is a
@@ -311,22 +311,22 @@ object AvroSpecFixtures:
 
   /** Build a kindlings-encoded Transaction record. */
   def transactionRecord(t: Transaction): GenericRecord =
-    summon[AvroCodec[Transaction]].encode(t).asInstanceOf[GenericRecord]
+    summon[AvroCodec[Transaction]].encode(t).accepted.asInstanceOf[GenericRecord]
 
   /** Build a kindlings-encoded `IndexedRecord` for a `Person`. The encoder produces an
     * `org.apache.avro.generic.GenericData.Record` whose positional slots line up with the schema's
     * field order.
     */
   def personRecord(p: Person): GenericRecord =
-    summon[AvroCodec[Person]].encode(p).asInstanceOf[GenericRecord]
+    summon[AvroCodec[Person]].encode(p).accepted.asInstanceOf[GenericRecord]
 
   /** Build a kindlings-encoded record for an [[Order]]. */
   def orderRecord(o: Order): GenericRecord =
-    summon[AvroCodec[Order]].encode(o).asInstanceOf[GenericRecord]
+    summon[AvroCodec[Order]].encode(o).accepted.asInstanceOf[GenericRecord]
 
   /** Build a kindlings-encoded record for a [[Basket]]. */
   def basketRecord(b: Basket): GenericRecord =
-    summon[AvroCodec[Basket]].encode(b).asInstanceOf[GenericRecord]
+    summon[AvroCodec[Basket]].encode(b).accepted.asInstanceOf[GenericRecord]
 
   /** Build a basket-shaped root record `{ owner: "Alice", items: [...] }` whose `items` array is
     * filled with the supplied raw element values. Mirrors `JsonSpecFixtures.basketRoot` — used by
@@ -351,6 +351,48 @@ object AvroSpecFixtures:
     */
   def toBinary(record: GenericRecord, schema: Schema): Array[Byte] =
     AvroBinaryCursor.writeDatum(record, schema)
+
+  /** A record schema `eo.avro.test.<record>` with the single primitive field `field` — a stand-in
+    * for a record that lacks the real one's other fields.
+    */
+  def oneFieldSchema(record: String, field: String, tpe: Schema.Type): Schema =
+    val fields = new ArrayList[Schema.Field]()
+    fields.add(new Schema.Field(field, Schema.create(tpe), null, null))
+    Schema.createRecord(record, null, "eo.avro.test", false, fields)
+
+  /** A record of [[oneFieldSchema]] holding `value`. */
+  def oneFieldRecord(record: String, field: String, tpe: Schema.Type, value: Any): GenericRecord =
+    val r = new GenericData.Record(oneFieldSchema(record, field, tpe))
+    r.put(0, value)
+    r
+
+  /** A `Basket` record that lacks `items`: the owner alone. */
+  def ownerOnlyBasket: GenericRecord =
+    oneFieldRecord("Basket", "owner", Schema.Type.STRING, "Alice")
+
+  /** Alice's three-line basket, `x` / `y` / `z`. */
+  val xyzBasket: Basket =
+    Basket("Alice", List(Order("x", 1.0, 1), Order("y", 2.0, 2), Order("z", 3.0, 3)))
+
+  /** [[xyzBasket]] with every name upper-cased, as a record. */
+  def xyzUpperRecord: GenericRecord =
+    basketRecord(
+      xyzBasket.copy(items = xyzBasket.items.map(o => o.copy(name = o.name.toUpperCase)))
+    )
+
+  /** Ann's two-line basket. */
+  val annBasket: Basket = Basket("ann", List(Order("tea", 2.5, 1), Order("mate", 4.0, 2)))
+
+  /** A `Person` record's fields, read positionally. */
+  /** A registry hook that fails the test if it is ever consulted. */
+  val unreachableHook: ConfluentWire.SchemaById =
+    _ => throw new AssertionError("hook must not be called")
+
+  def nameAndAge(r: IndexedRecord): (String, Int) =
+    (
+      r.get(personSchema.getField("name").pos).toString,
+      r.get(personSchema.getField("age").pos).asInstanceOf[Int]
+    )
 
   /** Build a record by name + value pairs against the supplied schema, useful when the spec wants a
     * "broken" record for failure-path tests.

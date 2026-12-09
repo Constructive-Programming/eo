@@ -485,6 +485,7 @@ class ClickRecordBench extends JmhDefaults:
 
   @Benchmark def encode_hand: GenericData.Record = hand.toRecord(click)
 
-  @Benchmark def encode_derived: GenericData.Record = derived.toRecord(click)
+  @Benchmark def encode_derived: data.Conditional[Throwable, GenericData.Record] =
+    derived.toRecord(click)
 
   @Benchmark def encode_derivedThroughPrism: Any = derivedRoot.record.reverseGet(click)

@@ -82,6 +82,16 @@ object EncodeRouteImpls:
     )
 
   val codec: AvroCodec[Payload] = summon[AvroCodec[Payload]]
+
+  /** [[codec]] with an encode that refuses every value (one rejection, built once): what a refused
+    * encode costs the caller.
+    */
+  val refusingCodec: AvroCodec[Payload] = new AvroCodec[Payload]:
+    private val refusal = data.Conditional.reject(new IllegalArgumentException("refused"))
+    def schema: Schema = codec.schema
+    def encode(a: Payload): data.Conditional[Throwable, Any] = refusal
+    def decodeEither(any: Any): Either[Throwable, Payload] = codec.decodeEither(any)
+
   val schema: Schema = codec.schema
   val metricsUnion: Schema = schema.getField("metrics").schema()
 
@@ -154,6 +164,10 @@ class AvroEncodeRouteBench extends JmhDefaults:
     AvroCodec.encodeValue(payload)(using codec).fold(_ => null, identity)
 
   @Benchmark def eo_encodeToAny: Any = codec.encode(payload)
+
+  /** A refused encode: `encodeValue` turns the codec's rejection into `EncodeFailed`. */
+  @Benchmark def eo_encodeRefused: Either[avro.AvroFailure, Array[Byte]] =
+    AvroCodec.encodeValue(payload)(using refusingCodec)
 
   /** The pre-#119 write plumbing, reconstructed: fresh BAOS + writer + encoder per call. */
   @Benchmark def naive_freshPlumbing: Array[Byte] =

@@ -121,12 +121,22 @@ trait ConditionalWriteLaws[S, A, E]:
     optic
       .to(s)
       .fold(
+        // The write ignores `f` on a miss and is a rejection (Strict, or a focus that does not
+        // read) or `s` itself (Lenient). Where the miss carries a rejection, that is the failure
+        // the read reports, and the write must report the same one. A composed optic's miss
+        // carries its carrier's leftover (a pair), not its `T`, so only the written value is
+        // checked there.
         miss =>
-          write(f)(s) == miss && (
+          val written = write(f)(s)
+          val sameFailure = (miss: Any) match
+            case reported: Rejection[?] => written == reported
+            case _                      => true
+          sameFailure && written == write(a => a)(s) && (
             if mode == ConditionalMode.Strict || readFails(s) then
-              (miss: Any).isInstanceOf[Rejection[?]]
-            else miss == s
-          ),
+              (written: Any).isInstanceOf[Rejection[?]]
+            else written == s
+          )
+        ,
         (_, a) => optic.getOption(s).contains(a) && !readFails(s),
       )
 
@@ -198,3 +208,7 @@ trait WriteComposeLaws[S, A, C, E]:
   def composeReplace(s: S, c: C): Boolean =
     lens.conditional[E].andThen(inner).replace(c)(s) ==
       inner.replace(c)(lens.get(s)).map(lens.replace(_)(s))
+
+  /** The same equation through `lens.andThen(inner)`, whose overload implies `.conditional[E]`. */
+  def impliedComposeReplace(s: S, c: C): Boolean =
+    lens.andThen(inner).replace(c)(s) == inner.replace(c)(lens.get(s)).map(lens.replace(_)(s))

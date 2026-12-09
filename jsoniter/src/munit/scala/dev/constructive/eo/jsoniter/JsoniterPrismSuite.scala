@@ -2,21 +2,21 @@ package dev.constructive.eo.jsoniter
 
 import scala.language.implicitConversions
 
-import dev.constructive.eo.data.Affine
-import dev.constructive.eo.optics.Optic
+import dev.constructive.eo.data.{Affine, ConditionalMode, Rejection}
 import dev.constructive.eo.optics.Optic.*
+
+import JsoniterFixtures.written
 
 /** Read-only spike for `JsoniterPrism` (munit: runs on every platform). Exercises:
   *
   *   - path scanner over object/array/scalar/nested cases
-  *   - decode-failure surfacing as `Affine.Miss`
+  *   - a miss per `ConditionalMode`, and a decode failure as a refusing `Affine.Miss`
   *   - `.foldMap` over the Affine carrier (read-only escape: hit decodes via the codec, miss
   *     returns the Monoid identity), confirming the standard eo extension methods light up over
   *     `Optic[..., Affine]` without any new typeclass shipping
   *   - parser error paths
   *
-  * Phase 2 (read-write splice) is out of scope here; those tests live in a future
-  * `JsoniterPrismWriteSpec` once splice mechanics are implemented.
+  * The writes are in [[JsoniterPrismWriteSuite]].
   */
 
 class JsoniterPrismSuite extends munit.FunSuite:
@@ -77,33 +77,33 @@ class JsoniterPrismSuite extends munit.FunSuite:
 
   // ----- JsoniterPrism --------------------------------------------------
 
-  test("JsoniterPrism on Affine: hit decodes / miss passes through / decode-failure → Miss") {
-    val idP: Optic[Array[Byte], Array[Byte], Long, Long, Affine] =
-      JsoniterPrism.path[Long]("$.payload.user.id")
+  test("JsoniterPrism on Affine: hit decodes / miss per mode / decode-failure → refusing Miss") {
+    val idP = JsoniterPrism.path[Long]("$.payload.user.id")
     idP.to(sample) match
       case h: Affine.Hit[idP.X, Long] => assertEquals(h.b, 42L)
       case _: Affine.Miss[idP.X]      => fail("expected a Hit")
 
-    val absentP: Optic[Array[Byte], Array[Byte], Long, Long, Affine] =
-      JsoniterPrism.path[Long]("$.payload.user.missing")
+    // A lenient miss passes the source itself through; a strict one carries why.
+    val absentP = JsoniterPrism.path[Long]("$.payload.user.missing", ConditionalMode.Lenient)
     absentP.to(sample) match
-      case m: Affine.Miss[absentP.X] =>
-        assertEquals(m.fst.asInstanceOf[Array[Byte]].toSeq, sample.toSeq)
+      case m: Affine.Miss[absentP.X]      => assert(m.fst == sample)
       case _: Affine.Hit[absentP.X, Long] => fail("expected a Miss")
+    assert(JsoniterPrism.path[Long]("$.payload.user.missing").to(sample) match
+      case m: Affine.Miss[?] => m.fst.isInstanceOf[Rejection[?]]
+      case _                 => false)
 
-    // Field 'email' is a String; decoding it as Long throws → Miss.
-    val mistypedP: Optic[Array[Byte], Array[Byte], Long, Long, Affine] =
-      JsoniterPrism.path[Long]("$.payload.user.email")
-    assert(mistypedP.to(sample).isInstanceOf[Affine.Miss[?]])
+    // Field 'email' is a String; decoding it as Long throws → a DecodeFailed miss in both modes.
+    for m <- ConditionalMode.values do
+      assert(JsoniterPrism.path[Long]("$.payload.user.email", m).to(sample) match
+        case miss: Affine.Miss[?] => miss.fst.isInstanceOf[Rejection[?]]
+        case _                    => false)
   }
 
-  test("JsoniterPrism: from is identity in phase-1 (Hit and Miss both pass bytes through)") {
-    val idP: Optic[Array[Byte], Array[Byte], Long, Long, Affine] =
-      JsoniterPrism.path[Long]("$.payload.user.id")
-    val absentP: Optic[Array[Byte], Array[Byte], Long, Long, Affine] =
-      JsoniterPrism.path[Long]("$.payload.user.missing")
-    assertEquals(idP.from(idP.to(sample)).toSeq, sample.toSeq)
-    assertEquals(absentP.from(absentP.to(sample)).toSeq, sample.toSeq)
+  test("JsoniterPrism: from(to(s)) is s on a hit and on a lenient miss") {
+    val idP = JsoniterPrism.path[Long]("$.payload.user.id")
+    val absentP = JsoniterPrism.path[Long]("$.payload.user.missing", ConditionalMode.Lenient)
+    assertEquals(idP.from(idP.to(sample)).written.toSeq, sample.toSeq)
+    assert(absentP.from(absentP.to(sample)) == sample)
   }
 
   // covers: JsoniterPrism.scala fromPath — the ONLY string-path constructor returns the failure in
@@ -126,10 +126,8 @@ class JsoniterPrismSuite extends munit.FunSuite:
   test("JsoniterPrism: .foldMap over the Affine carrier — hit reads, miss returns Monoid.empty") {
     import cats.instances.string.given
 
-    val emailP: Optic[Array[Byte], Array[Byte], String, String, Affine] =
-      JsoniterPrism.path[String]("$.payload.user.email")
-    val missingP: Optic[Array[Byte], Array[Byte], String, String, Affine] =
-      JsoniterPrism.path[String]("$.does.not.exist")
+    val emailP = JsoniterPrism.path[String]("$.payload.user.email")
+    val missingP = JsoniterPrism.path[String]("$.does.not.exist")
 
     assertEquals(emailP.foldMap(identity[String])(sample), "alice@example.com")
     assertEquals(missingP.foldMap(identity[String])(sample), "")

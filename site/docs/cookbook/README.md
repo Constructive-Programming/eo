@@ -82,11 +82,11 @@ If you arrive with a task rather than an optic in mind, start here:
 - [Generics](../integrations/generics.md) — macro-derived `lens[S](...)` and
   `prism[S, A]`.
 - [Circe integration](../integrations/circe.md) — cursor-backed JSON optics;
-  [failure flow](../integrations/circe.md#failure-flow) for the Ior decision
-  tree.
+  [failure flow](../integrations/circe.md#failure-flow) for how reads (`Ior`)
+  and writes (`Conditional`) report what went wrong.
 - [Avro integration](../integrations/avro.md) — cursor-backed Avro optics;
-  [failure flow](../integrations/avro.md#failure-flow) for the schema-driven
-  Ior decision tree.
+  [failure flow](../integrations/avro.md#failure-flow) for how schema-driven
+  reads (`Ior`) and writes (`Conditional`) report what went wrong.
 - [Migrating from Monocle](../migration-from-monocle.md) —
   side-by-side translation guide.
 - Hansen — *We Need More Optics*, The Startup,
