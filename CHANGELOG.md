@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-04
+## [2.0.0] - 2026-12-09
 
 **Binary-breaking: recompile against this release.** 2.0.0 renames the artifacts (`cats-eo*` →
 `eo*`; packages stay `dev.constructive.eo`), unifies the effectful modify (`modifyA` /
