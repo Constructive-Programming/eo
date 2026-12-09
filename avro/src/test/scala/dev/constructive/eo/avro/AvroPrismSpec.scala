@@ -35,9 +35,7 @@ class AvroPrismSpec extends Specification with ScalaCheck:
         .record
         .modify((q: Person) => q.copy(name = q.name.toUpperCase))(record)
 
-      val correctness = default.toEither match
-        case Right(out) => recordsEqual(out, expected)
-        case _          => false
+      val correctness = sameWrite(default, expected)
       val getOk = codecPrism[Person].record.get(record) match
         case Ior.Right(p2) => p2 == p
         case _             => false
@@ -95,9 +93,7 @@ class AvroPrismSpec extends Specification with ScalaCheck:
       val expected = personRecord(p.copy(name = p.name + "-x"))
 
       val default = nameL.modify(mFn)(record)
-      val correct = default.toEither match
-        case Right(out) => recordsEqual(out, expected)
-        case _          => false
+      val correct = sameWrite(default, expected)
       val getOk = nameL.get(record) match
         case Ior.Right(s) => s == p.name
         case _            => false
@@ -106,16 +102,7 @@ class AvroPrismSpec extends Specification with ScalaCheck:
         default.toOption.exists(_.asInstanceOf[GenericRecord].get("age").asInstanceOf[Int] == p.age)
       // ---- Missing-path branch (constants) ----
       val ageOnlySchema =
-        val fields = new ArrayList[Schema.Field]()
-        fields.add(
-          new Schema.Field(
-            "age",
-            org.apache.avro.Schema.create(org.apache.avro.Schema.Type.INT),
-            null,
-            null,
-          )
-        )
-        org.apache.avro.Schema.createRecord("Person", null, "eo.avro.test", false, fields)
+        oneFieldSchema("Person", "age", Schema.Type.INT)
       val partial = buildRecord(ageOnlySchema)("age" -> Integer.valueOf(30))
       val nameLfix = codecPrism[Person].field(_.name).record
 
@@ -140,17 +127,15 @@ class AvroPrismSpec extends Specification with ScalaCheck:
       val explicit = codecPrism[Person].field(_.name).record
       val sugarFn: String => String = _.toUpperCase
       val sugarParityModify =
-        (sugared.modify(sugarFn)(record).toEither, explicit.modify(sugarFn)(record).toEither) match
-          case (Right(a), Right(b)) => recordsEqual(a, b)
-          case _                    => false
+        sameWrite(sugared.modify(sugarFn)(record), explicit.modify(sugarFn)(record))
       val sugarGet = sugared.getOption(record) == Some(p.name)
-      val sugarPlaceDefault = sugared.place("Carol")(record).toEither match
-        case Right(out) => recordsEqual(out, personRecord(p.copy(name = "Carol")))
-        case _          => false
+      val sugarPlaceDefault =
+        sameWrite(sugared.place("Carol")(record), personRecord(p.copy(name = "Carol")))
       val sugarTransfer =
-        sugared.transfer((s: String) => s.toUpperCase)(record)("alice").toEither match
-          case Right(out) => recordsEqual(out, personRecord(p.copy(name = "ALICE")))
-          case _          => false
+        sameWrite(
+          sugared.transfer((s: String) => s.toUpperCase)(record)("alice"),
+          personRecord(p.copy(name = "ALICE"))
+        )
 
       correct && getOk && optGetOk && ageOk &&
       missGetOk && missModifyOk && missOptGet &&
@@ -174,18 +159,20 @@ class AvroPrismSpec extends Specification with ScalaCheck:
 
     val goodBytes = toBinary(record, personSchema)
     val badBytes: Array[Byte] = Array(0.toByte)
-    val happyBytesOk = nameL.modify((s: String) => s.toUpperCase)(goodBytes).toEither match
-      case Right(out) => recordsEqual(out, personRecord(p.copy(name = "ALICE")))
-      case _          => false
+    val happyBytesOk = sameWrite(
+      nameL.modify((s: String) => s.toUpperCase)(goodBytes),
+      personRecord(p.copy(name = "ALICE"))
+    )
     val badBytesOk = nameL.modify((s: String) => s)(badBytes).refusals match
       case List(_: AvroFailure.BinaryParseFailed) => true
       case _                                      => false
 
     val goodJson = """{"name":"Alice","age":30}"""
     val badJson = "not json at all"
-    val happyJsonOk = nameL.modify((s: String) => s.toUpperCase)(goodJson).toEither match
-      case Right(out) => recordsEqual(out, personRecord(p.copy(name = "ALICE")))
-      case _          => false
+    val happyJsonOk = sameWrite(
+      nameL.modify((s: String) => s.toUpperCase)(goodJson),
+      personRecord(p.copy(name = "ALICE"))
+    )
     val badJsonOk = nameL.modify((s: String) => s)(badJson).refusals match
       case List(_: AvroFailure.JsonParseFailed) => true
       case _                                    => false
@@ -195,13 +182,5 @@ class AvroPrismSpec extends Specification with ScalaCheck:
       .and(happyJsonOk === true)
       .and(badJsonOk === true)
   }
-
-  /** Compare two records via apache-avro's structural compare. The public Eq[IndexedRecord] given
-    * (per Gap-5 / OQ-avro-9) lives on [[AvroWalk]]; here we go through `GenericData.compare`
-    * directly to keep the spec independent of Eq machinery.
-    */
-  private def recordsEqual(a: IndexedRecord, b: IndexedRecord): Boolean =
-    a.getSchema == b.getSchema &&
-      org.apache.avro.generic.GenericData.get().compare(a, b, a.getSchema) == 0
 
 end AvroPrismSpec

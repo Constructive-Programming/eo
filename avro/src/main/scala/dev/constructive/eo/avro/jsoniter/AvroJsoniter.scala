@@ -1,4 +1,6 @@
-package dev.constructive.eo.avro.jsoniter
+package dev.constructive.eo
+package avro
+package jsoniter
 
 import scala.annotation.tailrec
 import scala.jdk.CollectionConverters.*
@@ -11,20 +13,13 @@ import com.github.plokhotnyuk.jsoniter_scala.core.{
   JsonValueCodec,
   JsonWriter
 }
-import dev.constructive.eo.avro.{
-  AbsentField,
-  AvroBinaryCursor,
-  AvroCodec,
-  AvroFailure,
-  AvroPrism,
-  AvroTraversal
-}
-import dev.constructive.eo.data.{Affine, Conditional, MultiFocus, PSVec}
 import dev.constructive.eo.jsoniter.{JsoniterFailure, JsoniterPrism}
-import dev.constructive.eo.optics.{Getter, MendTearPrism, Optic, Prism}
 import java.nio.ByteBuffer
 import org.apache.avro.Schema
 import org.apache.avro.generic.{GenericData, GenericEnumSymbol, GenericFixed, IndexedRecord}
+
+import data.{Affine, Conditional, MultiFocus, PSVec}
+import optics.{MendTearPrism, Prism}
 
 /** Structural Avro ↔ JSON-'''bytes''' bridge: move between Avro generic runtime values / payload
   * bytes and UTF-8 JSON byte arrays through jsoniter-scala's streaming `JsonWriter` / `JsonReader`,
@@ -123,7 +118,7 @@ import org.apache.avro.generic.{GenericData, GenericEnumSymbol, GenericFixed, In
   * @groupname optic Read optic (Avro bytes → JSON bytes)
   * @groupprio optic 4
   */
-object AvroJsoniter:
+object AvroJsoniter extends JsonBridge[JsoniterBytes]:
 
   /** The bidirectional bridge — `AvroJson.record` without the AST: a
     * `Prism[JsoniterBytes, IndexedRecord]` for `schema`. Reading (`getOption` / `to`) is the strict
@@ -245,35 +240,6 @@ object AvroJsoniter:
       case Some(r: IndexedRecord) => Some(r)
       case _                      => None
 
-  /** The fundamental codec diagonal — the prisms below are this one with their '''input''' slots
-    * pre-composed via `MendTearPrism.tearFrom` / `mendFrom`. Tears an Avro '''generic runtime
-    * value''' into a typed `A` via the codec's decode; a miss surrenders the '''structural
-    * JSON-bytes view''' of the value (the [[avroToJson]] walk generalised to any value) instead of
-    * the raw input, so a payload that is valid Avro but not a valid `A` still lands somewhere
-    * inspectable. The mend renders any generic value back as JSON bytes — the same structural walk.
-    * `AvroJson.valuePrism` with [[JsoniterBytes]] in the `Json` slot.
-    * @group diagonal
-    */
-  def valuePrism[A](using codec: AvroCodec[A]): MendTearPrism[Any, JsoniterBytes, A, Any] =
-    Prism.pPrism[Any, JsoniterBytes, A, Any](
-      value => codec.decodeEither(value).left.map(_ => valueToJson(value)),
-      valueToJson,
-    )
-
-  /** Typed-both-ways byte diagonal — tear Avro '''payload bytes''' ([[AvroBytes]]) into a typed
-    * `A`, mend `A` out as JSON bytes through the codec's encode, so
-    * `modify(f: A => A): AvroBytes => Conditional[AvroFailure, JsoniterBytes]` works in one hop. A
-    * value the codec refuses to encode is a rejection
-    * ([[dev.constructive.eo.avro.AvroFailure.EncodeFailed]]). The counterpart of
-    * `AvroJson.bytesPrism`; same parse contract as [[bytesToJson]] (position-based under
-    * `codec.schema`, no writer/reader resolution).
-    * @group diagonal
-    */
-  def bytesPrism[A](using
-      codec: AvroCodec[A]
-  ): MendTearPrism[AvroBytes, Conditional[AvroFailure, JsoniterBytes], A, A] =
-    AvroCodec.diagonal(AvroBinaryCursor.leaves.parser(codec.schema), valueToJson)
-
   /** Record-sourced diagonal — for streams already resolved to generic records (e.g. the output of
     * `ConfluentWire.recordReader`): tear an `IndexedRecord` into a typed `A`, mend an
     * `IndexedRecord` out as JSON bytes.
@@ -292,41 +258,10 @@ object AvroJsoniter:
   def avroToJson(record: IndexedRecord): JsoniterBytes =
     valueToJson(record)
 
-  /** The read optic: [[avroToJson]] composed onto a bytes → record read
-    * [[dev.constructive.eo.optics.Getter]] — a total `Getter[Array[Byte], Array[Byte]]` from Avro
-    * payload bytes to JSON document bytes. The AST-free counterpart of `AvroJson.bytesToJson`.
-    *
-    * The `schema` must be the exact writer schema the bytes were encoded under: the parse is
-    * position-based and does no writer/reader resolution, so a mismatched schema silently misreads.
-    * For a mixed-schema stream, resolve writer → reader first (e.g.
-    * `dev.constructive.eo.avro.ConfluentWire.recordReader`) and walk the resolved record with
-    * [[avroToJson]].
-    * @group optic
-    */
-  def bytesToJson(schema: Schema): Getter[AvroBytes, JsoniterBytes] =
-    new Getter(AvroBinaryCursor.records.parser(schema)).andThen(new Getter(avroToJson))
-
-  /** Focus-as-JSON terminal: render a typed focus as a '''standalone JSON document''' through the
-    * codec's encode + the structural walk. Compose it after any drilled optic to read just the
-    * focused field as JSON bytes:
-    *
-    * {{{
-    *   codecPrism[Person].field(_.address).andThen(AvroJsoniter.render[Address])
-    *     .getOption(avroBytes)                       // Option[JsoniterBytes] of the address alone
-    * }}}
-    *
-    * A value the codec refuses to encode reads as that refusal
-    * ([[dev.constructive.eo.avro.AvroFailure.EncodeFailed]]). For the whole-document face (drilled
-    * writes included) use the [[json]] extension instead.
-    * @group optic
-    */
-  def render[A](using AvroCodec[A]): Getter[A, Conditional[AvroFailure, JsoniterBytes]] =
-    new Getter(a => AvroCodec.encodeOrReject(a).map(valueToJson))
-
   /** [[avroToJson]] generalised to any Avro generic runtime value — [[valuePrism]]'s mend, its
     * tear's miss fallback, and the `.avro` face's write-side render.
     */
-  private[jsoniter] def valueToJson(value: Any): JsoniterBytes =
+  private[avro] def valueToJson(value: Any): JsoniterBytes =
     writeToArray[Any](value)(using anyCodec)
 
   /** Write-only `JsonValueCodec` hosting the walk — the adapter jsoniter's `writeToArray` needs.
@@ -590,18 +525,7 @@ end AvroJsoniter
   */
 extension [A](p: AvroPrism[A])
 
-  def json: Optic[
-    AvroBytes,
-    Conditional[AvroFailure, JsoniterBytes],
-    A,
-    Conditional[AvroFailure, A],
-    Affine
-  ] =
-    Optic
-      .outerProfunctor[A, Conditional[AvroFailure, A], Affine]
-      .dimap(p.record)(AvroBinaryCursor.records.parser(p.rootSchemaCached))(
-        _.map(AvroJsoniter.avroToJson)
-      )
+  def json: AvroBytesOptic[JsoniterBytes, A, Affine] = JsonFaces.prism(p)(AvroJsoniter.avroToJson)
 
 /** JSON-carried face of a drilled [[dev.constructive.eo.avro.AvroTraversal]] — `.each`'s
   * multi-focus counterpart of the prism extension above: `.foldMap` / `.all` read the typed
@@ -612,17 +536,8 @@ extension [A](p: AvroPrism[A])
   */
 extension [A](t: AvroTraversal[A])
 
-  def json: Optic[
-    AvroBytes,
-    Conditional[AvroFailure, JsoniterBytes],
-    A,
-    Conditional[AvroFailure, A],
-    MultiFocus[PSVec]
-  ] =
-    val render = AvroJsoniter.bytesToJson(t.rootSchemaCached)
-    Optic
-      .outerProfunctor[A, Conditional[AvroFailure, A], MultiFocus[PSVec]]
-      .dimap(t)(identity[AvroBytes])(_.map(render.get))
+  def json: AvroBytesOptic[JsoniterBytes, A, MultiFocus[PSVec]] =
+    JsonFaces.traversal(t)(AvroJsoniter.bytesToJson)
 
 /** Avro-carried face of a drilled [[dev.constructive.eo.jsoniter.JsoniterPrism]] — the reverse
   * cursor: drill a JSON document with the full jsoniter sugar (`.field(_.x)` / `.at(i)` / Dynamic
@@ -655,63 +570,10 @@ extension [A](t: AvroTraversal[A])
   */
 extension [A](p: JsoniterPrism[A])
 
-  def avro(using
-      codec: AvroCodec[A]
-  ): Optic[
-    JsoniterBytes,
-    Conditional[JsoniterFailure | AvroFailure, JsoniterBytes],
-    AvroBytes,
-    Conditional[JsoniterFailure | AvroFailure, AvroBytes],
-    Affine
-  ] =
-    new AvroSliceFace(p.raw, codec.schema)
-
-/** Implementation of the `.avro` face: re-focuses the drilled prism on its raw slice and converts
-  * slice ↔ Avro binary at the seam. `Fst[X]` is the raw prism's miss pass-through, or the
-  * `JsonParseFailed` rejection of a slice the schema does not pin; `Snd[X]` is the raw prism's own
-  * (source bytes + span), so writes splice without re-walking.
-  */
-final private class AvroSliceFace(
-    private val rawPrism: JsoniterPrism[Array[Byte]],
-    private val schema: Schema,
-) extends Optic[
-      JsoniterBytes,
-      Conditional[JsoniterFailure | AvroFailure, JsoniterBytes],
-      AvroBytes,
-      Conditional[JsoniterFailure | AvroFailure, AvroBytes],
-      Affine
-    ]:
-
-  type X = (Conditional[JsoniterFailure | AvroFailure, JsoniterBytes], (Array[Byte], Int, Int))
-
-  def to(json: JsoniterBytes): Affine[X, AvroBytes] =
-    rawPrism.to(json) match
-      case m: Affine.Miss[rawPrism.X]             => new Affine.Miss[X](m.fst)
-      case h: Affine.Hit[rawPrism.X, Array[Byte]] =>
-        AvroJsoniter
-          .parseSliceOrReject(h.b, schema)
-          .fold(
-            es => new Affine.Miss[X](Conditional.rejectAll(es)),
-            value =>
-              new Affine.Hit[X, AvroBytes](h.snd, AvroBinaryCursor.writeDatum(value, schema)),
-          )
-
-  def from(
-      aff: Affine[X, Conditional[JsoniterFailure | AvroFailure, AvroBytes]]
-  ): Conditional[JsoniterFailure | AvroFailure, JsoniterBytes] =
-    aff.fold(
-      identity,
-      (span, b) =>
-        Conditional.rebuildWith(b)(bytes =>
-          Conditional.rebuildWith(AvroBinaryCursor.leaves.parseOrReject(bytes, schema))(value =>
-            rawPrism.from(
-              new Affine.Hit[rawPrism.X, Conditional[JsoniterFailure, Array[Byte]]](
-                span,
-                AvroJsoniter.valueToJson(value)
-              )
-            )
-          )
-        ),
+  def avro(using codec: AvroCodec[A]): AvroFace[JsoniterBytes, JsoniterFailure] =
+    JsonFaces.SubtreeFace(
+      p.raw,
+      codec.schema,
+      AvroJsoniter.parseSliceOrReject(_, codec.schema),
+      AvroJsoniter.valueToJson,
     )
-
-end AvroSliceFace

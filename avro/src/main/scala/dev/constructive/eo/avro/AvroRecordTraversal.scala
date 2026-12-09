@@ -1,11 +1,11 @@
 package dev.constructive.eo.avro
 
 import scala.annotation.tailrec
+import scala.jdk.CollectionConverters.*
 
 import cats.data.{Chain, Ior, NonEmptyChain}
 import dev.constructive.eo.data.{Conditional, ConditionalMode}
 import java.util.{ArrayList, List as JList}
-import org.apache.avro.Schema
 import org.apache.avro.generic.{GenericData, IndexedRecord}
 
 /** The `org.apache.avro.generic.IndexedRecord`-carried face of an [[AvroTraversal]] — reachable
@@ -30,18 +30,14 @@ import org.apache.avro.generic.{GenericData, IndexedRecord}
   * '''Laws & preconditions.''' A `Rejection` is never a legitimate record or focus: success and
   * refusal are told apart by one type test.
   */
-final class AvroRecordTraversal[A] private[avro] (
-    private[avro] val prefix: Array[PathStep],
-    private[avro] val focus: AvroFocus[A],
-    private[avro] val rootSchemaCached: Schema,
-    final val conditionalMode: ConditionalMode,
-) extends AvroOpticOps[A]:
+final class AvroRecordTraversal[A] private[avro] (parent: AvroTraversal[A])
+    extends AvroOpticOps[A](parent.focus, parent.conditionalMode, parent.rootSchemaCached):
 
-  override protected def rootSchema: Schema = rootSchemaCached
+  private val prefix: Array[PathStep] = parent.prefix
 
   /** This face with another [[dev.constructive.eo.data.ConditionalMode]]; same paths and codec. */
   def withConditionalMode(mode: ConditionalMode): AvroRecordTraversal[A] =
-    new AvroRecordTraversal[A](prefix, focus, rootSchemaCached, mode)
+    parent.withConditionalMode(mode).record
 
   // ---- Read surface (multi-focus specific) --------------------------
 
@@ -50,7 +46,7 @@ final class AvroRecordTraversal[A] private[avro] (
     * the Vector (`Ior.Both`).
     */
   def getAll(input: IndexedRecord | Array[Byte] | String): Ior[Chain[AvroFailure], Vector[A]] =
-    AvroCodec.parseInputIor(input, rootSchemaCached).flatMap(getAllIor)
+    AvroCodec.parseInputIor(input, rootSchema).flatMap(getAllIor)
 
   /** Walk the prefix; success projects the terminal `java.util.List` plus the parents collected
     * during the walk. A non-array terminal is `NotAnArray`.
@@ -62,16 +58,6 @@ final class AvroRecordTraversal[A] private[avro] (
       case (lst: JList[?], parents) => Right((lst, parents))
       case _                        => Left(AvroFailure.NotAnArray(AvroWalk.terminalOf(prefix)))
     }
-
-  private def toVector(lst: JList[?]): Vector[Any] =
-    val b = Vector.newBuilder[Any]
-    b.sizeHint(lst.size)
-    @tailrec def loop(i: Int): Unit =
-      if i < lst.size then
-        b += lst.get(i)
-        loop(i + 1)
-    loop(0)
-    b.result()
 
   // ---- Fused writes (AvroOpticOps hooks) ------------------------------
 
@@ -122,22 +108,19 @@ final class AvroRecordTraversal[A] private[avro] (
           case None     => AvroWalk.rebuildRecord(parents, prefix, fresh)
 
   private def getAllIor(record: IndexedRecord): Ior[Chain[AvroFailure], Vector[A]] =
-    walkPrefix(record) match
-      case Left(failure)    => Ior.Left(Chain.one(failure))
-      case Right((list, _)) =>
-        // A failed element drops out; its failures join the chain in element order.
-        val notARecord = Chain.one(AvroFailure.NotARecord(AvroWalk.terminalOf(prefix)))
-        val (failures, values) =
-          toVector(list).foldLeft((Chain.empty[AvroFailure], Vector.empty[A])) { (acc, elem) =>
-            val read = elem match
-              case rec: IndexedRecord => focus.readIor(rec)
-              case _                  => Ior.Left(notARecord)
-            read match
-              case Ior.Right(a)    => (acc._1, acc._2 :+ a)
-              case Ior.Left(es)    => (acc._1 ++ es, acc._2)
-              case Ior.Both(es, a) => (acc._1 ++ es, acc._2 :+ a)
-          }
-        if failures.isEmpty then Ior.Right(values) else Ior.Both(failures, values)
+    // A failed element drops out; its failures join the chain in element order.
+    val notARecord = Chain.one(AvroFailure.NotARecord(AvroWalk.terminalOf(prefix)))
+    val none: Ior[Chain[AvroFailure], Vector[A]] = Ior.Right(Vector.empty)
+    Ior.fromEither(walkPrefix(record)).leftMap(Chain.one).flatMap { (list, _) =>
+      list.asScala.foldLeft(none) { (acc, elem) =>
+        elem match
+          case rec: IndexedRecord =>
+            focus
+              .readIor(rec)
+              .fold(acc.addLeft(_), a => acc.map(_ :+ a), (es, a) => acc.addLeft(es).map(_ :+ a))
+          case _ => acc.addLeft(notARecord)
+      }
+    }
 
   // ---- Array allocation ---------------------------------------------
 

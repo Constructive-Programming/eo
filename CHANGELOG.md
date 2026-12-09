@@ -74,7 +74,10 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   at the focus's address without decoding the old focus. `ConfluentWire.SchemaById.catching`
   adapts a throwing registry lookup to the new `SchemaById`. eo-avro's laws now run
   `ConditionalWriteTests` / `ConditionalTraversalTests` in both modes, on the record, byte and
-  traversal faces.
+  traversal faces. The circe and jsoniter bridges share one implementation: `AvroJson` and
+  `AvroJsoniter` both extend `JsonBridge[J]` (`valuePrism`, `bytesPrism`, `bytesToJson`, `render`),
+  and the faces are typed by two aliases in `dev.constructive.eo.avro`: `AvroBytesOptic[T, A, F]`
+  (a `.json` face) and `AvroFace[J, E]` (an `.avro` face).
 - **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
   with a `Basis[F, S]`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,
   `futu` (`Coattr`), `elgot`, and the effectful `cataM` / `paraM` / `histoM` / `hyloM` / `anaM` /

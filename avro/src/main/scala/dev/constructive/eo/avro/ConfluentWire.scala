@@ -253,18 +253,12 @@ object ConfluentWire:
       frameId: Int,
       threadLocalStorage: Boolean = true,
   ): Array[Byte] => Either[AvroFailure, Array[Byte]] =
-    val bridges =
-      new ConcurrentHashMap[Int, Array[Byte] => Either[AvroFailure, Array[Byte]]]()
-
-    def bridgeFor(
-        writerId: Int
-    ): Either[AvroFailure, Array[Byte] => Either[AvroFailure, Array[Byte]]] =
-      cachedPerWriter(bridges, writerId, schemaById) { writerSchema => body =>
-        AvroCodec
-          .decodeResolvedRecord(body, writerSchema, readerSchema, threadLocalStorage)
-          .flatMap(AvroCodec.encodeRecord(_, readerSchema))
-          .map(attach(frameId, _))
-      }
+    val bridgeFor = perWriter(schemaById) { writerSchema => (body: Array[Byte]) =>
+      AvroCodec
+        .decodeResolvedRecord(body, writerSchema, readerSchema, threadLocalStorage)
+        .flatMap(AvroCodec.encodeRecord(_, readerSchema))
+        .map(attach(frameId, _))
+    }
 
     framed => strip(framed).flatMap(f => bridgeFor(f.schemaId).flatMap(bridge => bridge(f.body)))
 
@@ -272,7 +266,7 @@ object ConfluentWire:
   //
   // The write-side twins of the gate ([[resolve]]) and translate ([[resolvingBytes]]) members
   // above, expressed against a target eo prism instead of a reader schema. The prism already
-  // carries its focus schema (`into.codec.schema`) and codec, so the caller supplies only the
+  // carries its focus schema (`into.focus.codec.schema`) and codec, so the caller supplies only the
   // prism — composed from plain Scala types, e.g. `codecPrism[Conversion].field(_.clickInfo)
   // .union[ClickInfo]` — and the registry hook; no frame math, fingerprint compare, branch-index
   // synthesis, or [[AvroFailure]] juggling leaks into their code. Both close over a per-writer-id
@@ -286,7 +280,7 @@ object ConfluentWire:
     *   1. [[strip]] the fragment's 5-byte header → `(writerId, body)`;
     *   2. resolve the writer schema for `writerId` via `schemaById` (cached per id);
     *   3. gate by parsing-canonical-form fingerprint against `into`'s focus schema
-    *      (`into.codec.schema`); on equality graft the bare body into `parent` via
+    *      (`into.focus.codec.schema`); on equality graft the bare body into `parent` via
     *      [[AvroPrism.graftBytes]] (branch index re-synthesised), else refuse with
     *      [[AvroFailure.SchemaMismatch]].
     *
@@ -300,7 +294,7 @@ object ConfluentWire:
       into: AvroPrism[B],
       schemaById: SchemaById,
   ): (Array[Byte], Array[Byte]) => Either[AvroFailure, Array[Byte]] =
-    val branchFingerprint = SchemaNormalization.parsingFingerprint64(into.codec.schema)
+    val branchFingerprint = SchemaNormalization.parsingFingerprint64(into.focus.codec.schema)
     val verdicts = new ConcurrentHashMap[Int, Either[AvroFailure, Unit]]()
 
     def verdictFor(writerId: Int): Either[AvroFailure, Unit] =
@@ -334,14 +328,10 @@ object ConfluentWire:
       into: AvroPrism[B],
       schemaById: SchemaById,
   ): (Array[Byte], Array[Byte]) => Either[AvroFailure, Array[Byte]] =
-    given AvroCodec[B] = into.codec
-    val branchFingerprint = SchemaNormalization.parsingFingerprint64(into.codec.schema)
-    val bridges = new ConcurrentHashMap[Int, Array[Byte] => Either[AvroFailure, Array[Byte]]]()
-
-    def bridgeFor(
-        writerId: Int
-    ): Either[AvroFailure, Array[Byte] => Either[AvroFailure, Array[Byte]]] =
-      cachedPerWriter(bridges, writerId, schemaById) { writerSchema =>
+    given AvroCodec[B] = into.focus.codec
+    val branchFingerprint = SchemaNormalization.parsingFingerprint64(into.focus.codec.schema)
+    val bridgeFor = perWriter[Array[Byte] => Either[AvroFailure, Array[Byte]]](schemaById) {
+      writerSchema =>
         if SchemaNormalization.parsingFingerprint64(writerSchema) == branchFingerprint then
           body => Right(body)
         else
@@ -349,7 +339,7 @@ object ConfluentWire:
             AvroCodec
               .decodeResolvedValue[B](body, writerSchema)
               .flatMap(AvroCodec.encodeValue[B])
-      }
+    }
 
     (parent, framedFragment) =>
       strip(framedFragment).flatMap(f =>
@@ -428,6 +418,13 @@ object ConfluentWire:
         case Right(writerSchema) =>
           Right(cache.computeIfAbsent(writerId, _ => build(writerSchema)).nn)
         case Left(t) => Left(AvroFailure.SchemaResolutionFailed(writerId, t))
+
+  /** A per-writer-id cache of `build(writerSchema)`, looked up through [[cachedPerWriter]]. */
+  private def perWriter[V](schemaById: SchemaById)(
+      build: Schema => V
+  ): Int => Either[AvroFailure, V] =
+    val cache = new ConcurrentHashMap[Int, V]()
+    writerId => cachedPerWriter(cache, writerId, schemaById)(build)
 
   /** Lift an `Either[AvroFailure, A]` into `F`, raising a `Left` as an [[AvroFailureException]]. */
   private def raiseFailure[F[_], A](e: Either[AvroFailure, A])(using F: MonadThrow[F]): F[A] =

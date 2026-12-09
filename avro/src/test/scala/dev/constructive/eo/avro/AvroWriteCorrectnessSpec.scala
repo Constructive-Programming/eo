@@ -43,6 +43,9 @@ final private case class Box(rec: IndexedRecord)
 class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
 
   import AvroSpecFixtures.*
+
+  /** Every `Cash` entry of a ledger; a `Card` entry is passed through. */
+  private val cashT = codecPrism[Ledger](ConditionalMode.Lenient).field(_.entries).each.union[Cash]
   import hearth.kindlings.avroderivation.{AvroDecoder, AvroEncoder, AvroSchemaFor}
 
   type NameQty = NamedTuple.NamedTuple[("name", "qty"), (String, Int)]
@@ -90,7 +93,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   //   path, and the by-name field overlay has to survive either. Two examples that differed only
   //   in how the same basket was framed.
   "byte-face .each.fields: per-element multi-field write, canonical and blocked framing" >> {
-    val basket = Basket("ann", List(Order("tea", 2.5, 1), Order("mate", 4.0, 2)))
+    val basket = annBasket
     val bytes = toBinary(basketRecord(basket), basketSchema)
     val blocked = toBlockedBinary(basketRecord(basket), basketSchema)
     val T = codecPrism[Basket].items.each.fields(_.name, _.price)
@@ -136,24 +139,20 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     val rec = personRecord(Person("Alice", 30))
     val bytes = toBinary(rec, personSchema)
     val decodes = codecPrism[Person].field(_.name).record.getOption(rec) === Some("Alice")
-    ConditionalMode
-      .values
-      .toList
-      .map { mode =>
-        val nameL = codecPrism[Person](mode).field(_.name)
-        refusedAtName(nameL.record.replace("Bob")(rec))
-          .and(refusedAtName(nameL.record.place("Bob")(rec)))
-          .and(refusedAtName(nameL.replace("Bob")(bytes)))
-          .and(refusedAtName(nameL.create("Bob")(bytes)))
-      }
-      .foldLeft(decodes: org.specs2.execute.Result)(_ and _)
+    decodes.and(inEveryMode { mode =>
+      val nameL = codecPrism[Person](mode).field(_.name)
+      refusedAtName(nameL.record.replace("Bob")(rec))
+        .and(refusedAtName(nameL.record.place("Bob")(rec)))
+        .and(refusedAtName(nameL.replace("Bob")(bytes)))
+        .and(refusedAtName(nameL.create("Bob")(bytes)))
+    })
   }
 
   // covers: all-or-nothing multi-focus writes — one refused element refuses the whole write on
   //   both traversal faces, and every refusal is collected (two refused elements, two failures)
   "a traversal write with refused elements writes nothing and reports every refusal" >> {
     given AvroCodec[String] = refusing("BAD")
-    val basket = Basket("ann", List(Order("tea", 2.5, 1), Order("mate", 4.0, 2)))
+    val basket = annBasket
     val rec = basketRecord(basket)
     val bytes = toBinary(rec, basketSchema)
     val namesT = codecPrism[Basket].items.each.name
@@ -171,8 +170,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   ".record.replace on a drilled prism replaces the focus and preserves siblings" >> {
     val rec = personRecord(Person("Alice", 30))
     val out = codecPrism[Person].field(_.name).record.replace("Bob")(rec).accepted
-    (out.get(personSchema.getField("name").pos).toString === "Bob")
-      .and(out.get(personSchema.getField("age").pos).asInstanceOf[Int] === 30)
+    nameAndAge(out) === ("Bob", 30)
   }
 
   // covers: the UPCAST-then-write footgun the Affine re-carrier eliminated — a drilled record
@@ -230,7 +228,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   // covers: traversal writes on byte-sized block framing re-frame the array region canonically
   //   and apply (was: reads succeeded, writes silently passed through)
   "negative-count array framing: traversal writes re-frame and apply" >> {
-    val basket = Basket("ann", List(Order("tea", 2.5, 1), Order("mate", 4.0, 2)))
+    val basket = annBasket
     val blocked = toBlockedBinary(basketRecord(basket), basketSchema)
     val canonical = toBinary(basketRecord(basket), basketSchema)
     // Framing witness: the fixture really is non-canonical, or this test proves nothing.
@@ -303,7 +301,6 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     // framing. A lenient write must be the identity on the bytes, not a canonical re-frame.
     val cardsOnly = Ledger("ann", List(Card("4111"), Card("4222")))
     val blocked = toBlockedBinary(ledgerRecord(cardsOnly), ledgerSchema)
-    val cashT = codecPrism[Ledger](ConditionalMode.Lenient).field(_.entries).each.union[Cash]
     val noFociOk =
       (Arrays.equals(blocked, toBinary(ledgerRecord(cardsOnly), ledgerSchema)) === false)
         .and(cashT.foldMap(List(_))(blocked) === Nil)
@@ -361,7 +358,6 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     val rec = ledgerRecord(ledger)
     val blocked = toBlockedBinary(rec, ledgerSchema)
     val bytes = toBinary(rec, ledgerSchema)
-    val cashT = codecPrism[Ledger](ConditionalMode.Lenient).field(_.entries).each.union[Cash]
     val recordOut = cashT
       .record
       .modify(c => Cash(c.amount + 5L))(rec)
@@ -412,7 +408,7 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     ) match
       case Left(f)  => f.isInstanceOf[AvroFailure.BinaryParseFailed] === true
       case Right(r) =>
-        org.specs2.execute.Failure(s"expected BinaryParseFailed, got $r"): org.specs2.execute.Result
+        unexpected("BinaryParseFailed", r)
   }
 
   // ---- Optional laws for the byte prism (canonical fixtures) -----------
@@ -478,17 +474,13 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
       v1Schema,
     )
 
-    ConditionalMode
-      .values
-      .toList
-      .map { mode =>
-        val nameL = codecPrism[Person](mode).field(_.name)
-        (nameL.getOption(v1Bytes) === None)
-          .and(nameL.modify(_.toUpperCase)(v1Bytes).refusals must beLike {
-            case List(_: AvroFailure.BinaryParseFailed) => ok
-          })
-      }
-      .reduce(_ and _)
+    inEveryMode { mode =>
+      val nameL = codecPrism[Person](mode).field(_.name)
+      (nameL.getOption(v1Bytes) === None)
+        .and(
+          nameL.modify(_.toUpperCase)(v1Bytes).refusals.refusedAs[AvroFailure.BinaryParseFailed]
+        )
+    }
   }
 
   // covers: same-typed field REORDER between writer and reader is undetectable from the bytes —

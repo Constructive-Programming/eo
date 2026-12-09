@@ -75,6 +75,10 @@ object PromoteReader:
   */
 class ConfluentReaderSpec extends Specification:
 
+  // the moved-field writer / reader pair
+  private val ws = summon[AvroCodec[ReorderWriter]].schema
+  private val rs = summon[AvroCodec[ReorderReader]].schema
+
   private type Res[A] = Either[Throwable, A]
 
   private val writerSchema: Schema = summon[AvroCodec[WriterEvent]].schema
@@ -101,7 +105,7 @@ class ConfluentReaderSpec extends Specification:
     read(framed(1, WriterEvent("e-2", 7))) match
       case Right(rec) => rec.get(readerSchema.getField("id").pos).toString === "e-2"
       case Left(t)    =>
-        org.specs2.execute.Failure(s"expected Right(record), got $t"): org.specs2.execute.Result
+        unexpected("Right(record)", t)
   }
 
   // covers: strict frame contract — an unframed payload raises NotConfluentFramed rather than
@@ -138,12 +142,7 @@ class ConfluentReaderSpec extends Specification:
           case _                            => false
         ) === true
       case other =>
-        org
-          .specs2
-          .execute
-          .Failure(
-            s"expected Left(AvroFailureException(ResolveFailed)), got $other"
-          ): org.specs2.execute.Result
+        unexpected("Left(AvroFailureException(ResolveFailed))", other)
   }
 
   "reader: a schemaById lookup failure propagates as F's own error" >> {
@@ -151,10 +150,7 @@ class ConfluentReaderSpec extends Specification:
     read(framed(2, WriterEvent("e-5", 0))) match // id 2 → registry Left
       case Left(_: NoSuchElementException) => true === true
       case other                           =>
-        org
-          .specs2
-          .execute
-          .Failure(s"expected Left(NoSuchElementException), got $other"): org.specs2.execute.Result
+        unexpected("Left(NoSuchElementException)", other)
   }
 
   "resolving Prism: pure read (framed → A) + re-frame round-trip on a known writer schema" >> {
@@ -198,8 +194,6 @@ class ConfluentReaderSpec extends Specification:
   }
 
   "resolving Prism: read across a MOVED-field schema, modify, re-frame back to the reader shape" >> {
-    val ws = summon[AvroCodec[ReorderWriter]].schema
-    val rs = summon[AvroCodec[ReorderReader]].schema
     val cf = ConfluentWire.resolving[ReorderReader](ws, frameId = 7)
     val frame = ConfluentWire.attach(
       7,
@@ -225,8 +219,6 @@ class ConfluentReaderSpec extends Specification:
   // ---- resolvingBytes (framed → reader-layout framed bytes, drift-translating) -----
 
   "resolvingBytes: a drifted-writer frame is TRANSLATED to reader-layout bytes, re-framed under frameId" >> {
-    val ws = summon[AvroCodec[ReorderWriter]].schema
-    val rs = summon[AvroCodec[ReorderReader]].schema
     val reg: ConfluentWire.SchemaById = ConfluentWire.SchemaById.catching {
       case 7  => ws
       case id => throw new NoSuchElementException(s"no schema for id $id")
@@ -244,10 +236,7 @@ class ConfluentReaderSpec extends Specification:
         val framedOk = ConfluentWire.strip(out) match
           case Right(ConfluentWire.Framed(1, _)) => true === true
           case other                             =>
-            org
-              .specs2
-              .execute
-              .Failure(s"expected reframe under id 1, got $other"): org.specs2.execute.Result
+            unexpected("reframe under id 1", other)
         // reader-layout bytes read back (under the reader schema) as the resolved reader value.
         val readBack = ConfluentWire.reader[Res, ReorderReader](_ => Right(rs))(out) === Right(
           ReorderReader(true, "x", 42)
@@ -261,8 +250,6 @@ class ConfluentReaderSpec extends Specification:
   }
 
   "resolvingBytes: schemaById is consulted once per distinct writer id (bridge cached)" >> {
-    val ws = summon[AvroCodec[ReorderWriter]].schema
-    val rs = summon[AvroCodec[ReorderReader]].schema
     var calls = 0
     val counting: ConfluentWire.SchemaById = id =>
       calls += 1
@@ -287,26 +274,21 @@ class ConfluentReaderSpec extends Specification:
       AvroSpecFixtures.toBinaryValue(summon[AvroCodec[WriterEvent]].encode(WriterEvent("e", 1)), ws)
 
     // Raw body, no header. A throwing hook proves the frame check precedes any resolution.
-    val boom: ConfluentWire.SchemaById = _ => throw new AssertionError("hook must not be called")
-    val unframed = ConfluentWire.resolvingBytes(boom, readerSchema, 1)(body) match
-      case Left(AvroFailure.NotConfluentFramed(_)) => true === true
-      case other                                   =>
-        org
-          .specs2
-          .execute
-          .Failure(s"expected NotConfluentFramed, got $other"): org.specs2.execute.Result
+    val unframed = ConfluentWire.resolvingBytes(AvroSpecFixtures.unreachableHook, readerSchema, 1)(
+      body
+    ) must beLike {
+      case Left(_: AvroFailure.NotConfluentFramed) => ok
+    }
 
     // id 99 → the hook throws → SchemaResolutionFailed(99).
     val unknown: ConfluentWire.SchemaById =
       id => Left(new NoSuchElementException(s"no schema for id $id"))
     val unresolvable =
-      ConfluentWire.resolvingBytes(unknown, readerSchema, 1)(ConfluentWire.attach(99, body)) match
-        case Left(AvroFailure.SchemaResolutionFailed(99, _)) => true === true
-        case other                                           =>
-          org
-            .specs2
-            .execute
-            .Failure(s"expected SchemaResolutionFailed(99), got $other"): org.specs2.execute.Result
+      ConfluentWire.resolvingBytes(unknown, readerSchema, 1)(
+        ConfluentWire.attach(99, body)
+      ) must beLike {
+        case Left(AvroFailure.SchemaResolutionFailed(99, _)) => ok
+      }
 
     // Writer resolves, but the reader schema needs a field the writer lacks (no default) →
     // ResolveFailed, surfaced as a Left (the drift is genuinely unresolvable, not merely a gate).
@@ -319,10 +301,7 @@ class ConfluentReaderSpec extends Specification:
       ConfluentWire.resolvingBytes(reg, strictSchema, 1)(ConfluentWire.attach(1, body)) match
         case Left(AvroFailure.ResolveFailed(_)) => true === true
         case other                              =>
-          org
-            .specs2
-            .execute
-            .Failure(s"expected ResolveFailed, got $other"): org.specs2.execute.Result
+          unexpected("ResolveFailed", other)
 
     unframed.and(unresolvable).and(incompatible)
   }

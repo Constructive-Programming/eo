@@ -14,31 +14,22 @@ class AvroTraversalSpec extends Specification:
 
   import AvroSpecFixtures.*
 
+  /** An `Order` record whose schema lacks the `name` field: a per-element walk misses there. */
+  private def nameless(qty: Int): GenericRecord =
+    oneFieldRecord("Order", "qty", Schema.Type.INT, Integer.valueOf(qty))
+
   /** Build a basket whose items array holds `elems`, then run the per-element name traversal. */
   private def runItemsModify(elems: AnyRef*): Conditional[AvroFailure, IndexedRecord] =
     codecPrism[Basket].items.each.name.record.modify(_.toUpperCase)(basketRoot(elems))
 
-  /** Compare two records via apache-avro's structural compare. */
-  private def recordsEqual(a: IndexedRecord, b: IndexedRecord): Boolean =
-    a.getSchema == b.getSchema &&
-      GenericData.get().compare(a, b, a.getSchema) == 0
-
   // covers: write the updated record when every element succeeds,
   // return Ior.Right(Vector) when every element decodes (getAll)
   "AvroTraversal happy path: modify+getAll" >> {
-    val basket = Basket(
-      "Alice",
-      List(Order("x", 1.0, 1), Order("y", 2.0, 2), Order("z", 3.0, 3)),
-    )
-    val record = basketRecord(basket)
-    val expected = basketRecord(
-      basket.copy(items = List(Order("X", 1.0, 1), Order("Y", 2.0, 2), Order("Z", 3.0, 3)))
-    )
+    val record = basketRecord(xyzBasket)
+    val expected = xyzUpperRecord
 
     val written = codecPrism[Basket].items.each.name.record.modify(_.toUpperCase)(record)
-    val correctM = written.toEither match
-      case Right(out) => recordsEqual(out, expected)
-      case _          => false
+    val correctM = sameWrite(written, expected)
 
     val getAllIor = codecPrism[Basket].items.each.name.record.getAll(record)
     val correctGA = getAllIor === Ior.Right(Vector("x", "y", "z"))
@@ -59,19 +50,7 @@ class AvroTraversalSpec extends Specification:
       ) === true
 
     // Build a stump record whose schema lacks `items` entirely.
-    val stumpSchema =
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "owner",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.STRING),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Basket", null, "eo.avro.test", false, fields)
-    val stump = new GenericData.Record(stumpSchema)
-    stump.put(0, "Alice")
+    val stump = ownerOnlyBasket
 
     val mResult = codecPrism[Basket].items.each.name.record.modify(_.toUpperCase)(stump)
     val mOk = mResult.refusals === List(AvroFailure.PathMissing(PathStep.Field("items")))
@@ -86,41 +65,12 @@ class AvroTraversalSpec extends Specification:
   //   two PathMissing entries
   "AvroTraversal per-element failures: one refusal + cross-element accumulation" >> {
     val good = orderRecord(Order("x", 1.0, 1))
-    // A record whose schema lacks the `name` field — the per-element walk surfaces PathMissing.
-    val malformedSchema =
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "qty",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.INT),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Order", null, "eo.avro.test", false, fields)
-    val malformed = new GenericData.Record(malformedSchema)
-    malformed.put(0, Integer.valueOf(99))
-
-    val singleOk = runItemsModify(good, malformed, orderRecord(Order("z", 3.0, 3))).refusals ===
+    val singleOk = runItemsModify(good, nameless(99), orderRecord(Order("z", 3.0, 3))).refusals ===
       List(AvroFailure.PathMissing(PathStep.Field("name")))
 
-    def nameless =
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "qty",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.INT),
-          null,
-          null,
-        )
-      )
-      val s = org.apache.avro.Schema.createRecord("Order", null, "eo.avro.test", false, fields)
-      val r = new GenericData.Record(s)
-      r.put(0, Integer.valueOf(1))
-      r
-
-    val multiOk = runItemsModify(nameless, nameless, orderRecord(Order("z", 3.0, 3))).refusals ===
-      List.fill(2)(AvroFailure.PathMissing(PathStep.Field("name")))
+    val multiOk =
+      runItemsModify(nameless(1), nameless(2), orderRecord(Order("z", 3.0, 3))).refusals ===
+        List.fill(2)(AvroFailure.PathMissing(PathStep.Field("name")))
 
     singleOk.and(multiOk)
   }
@@ -129,36 +79,14 @@ class AvroTraversalSpec extends Specification:
   //   decodable and malformed elements keeps every successful decode AND accumulates the
   //   malformed element's failure, rather than dropping either the good reads or the bad chain
   "AvroTraversal getAll on a mix of good + malformed elements: Ior.Both keeps both" >> {
-    val good1 = orderRecord(Order("x", 1.0, 1))
-    val malformedSchema =
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "qty",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.INT),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Order", null, "eo.avro.test", false, fields)
-    val malformed = new GenericData.Record(malformedSchema)
-    malformed.put(0, Integer.valueOf(99))
-    val good2 = orderRecord(Order("z", 3.0, 3))
-
-    codecPrism[Basket]
-      .items
-      .each
-      .name
-      .record
-      .getAll(
-        basketRoot(Seq(good1, malformed, good2))
-      ) match
+    val mixed = Seq(orderRecord(Order("x", 1.0, 1)), nameless(99), orderRecord(Order("z", 3.0, 3)))
+    codecPrism[Basket].items.each.name.record.getAll(basketRoot(mixed)) match
       case Ior.Both(chain, vec) =>
         (chain.length === 1L)
           .and(chain.headOption.get === AvroFailure.PathMissing(PathStep.Field("name")))
           .and(vec === Vector("x", "z"))
       case other =>
-        org.specs2.execute.Failure(s"expected Ior.Both, got $other"): org.specs2.execute.Result
+        unexpected("Ior.Both", other)
   }
 
   // covers: place overwrites every element's focused field with a constant,
@@ -171,31 +99,15 @@ class AvroTraversalSpec extends Specification:
     )
 
     val place = codecPrism[Basket].items.each.name.record.place("Z")(record)
-    val placeOk = place.toEither match
-      case Right(out) => recordsEqual(out, expectedZ)
-      case _          => false
+    val placeOk = sameWrite(place, expectedZ)
 
     val upcase: String => String = _.toUpperCase
     val expectedZZZ = basketRecord(
       basket.copy(items = List(Order("ZZZ", 1.0, 1), Order("ZZZ", 2.0, 2)))
     )
     val transfer = codecPrism[Basket].items.each.name.record.transfer(upcase)(record)("zzz")
-    val transferOk = transfer.toEither match
-      case Right(out) => recordsEqual(out, expectedZZZ)
-      case _          => false
-    val stumpSchema =
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "owner",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.STRING),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Basket", null, "eo.avro.test", false, fields)
-    val stump = new GenericData.Record(stumpSchema)
-    stump.put(0, "Alice")
+    val transferOk = sameWrite(transfer, expectedZZZ)
+    val stump = ownerOnlyBasket
 
     val placeMissing =
       codecPrism[Basket].items.each.name.record.place("Z")(stump).isRejected === true

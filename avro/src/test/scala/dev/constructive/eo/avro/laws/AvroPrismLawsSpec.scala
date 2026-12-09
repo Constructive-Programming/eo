@@ -5,8 +5,8 @@ package laws
 import scala.collection.immutable.ArraySeq
 
 import _root_.dev.constructive.eo.data.Affine
-import _root_.dev.constructive.eo.laws.{ConditionalTraversalLaws, ConditionalWriteLaws}
 import _root_.dev.constructive.eo.laws.discipline.{ConditionalTraversalTests, ConditionalWriteTests}
+import _root_.dev.constructive.eo.laws.{ConditionalTraversalLaws, ConditionalWriteLaws}
 
 /** Unit 9: witness that the avro optics are lawful fallible optics. The record face of
   * [[AvroPrism]] (an [[AvroRecordPrism]], reached via `.record`) and the byte face are
@@ -194,10 +194,10 @@ class AvroPrismLawsSpec extends Specification with Discipline with ScalaCheck:
       val f: NameAge => NameAge = nt => (name = nt.name + suffix, age = nt.age)
 
       val modIdOk =
-        L.modify(identity[NameAge])(record).toEither.toOption.exists(recordsEqual(_, record))
+        sameWrite(L.modify(identity[NameAge])(record), record)
 
       val expectedMod = personRecord(p.copy(name = p.name + suffix))
-      val modOk = L.modify(f)(record).toEither.toOption.exists(recordsEqual(_, expectedMod))
+      val modOk = sameWrite(L.modify(f)(record), expectedMod)
 
       val getOk = L.get(record) match
         case Ior.Right(nt) => nt.name == p.name && nt.age == p.age
@@ -210,16 +210,12 @@ class AvroPrismLawsSpec extends Specification with Discipline with ScalaCheck:
 
       val nameL = codecPrism[Person].field(_.name).record
       val ageL = codecPrism[Person].field(_.age).record
-      val stepByStep =
-        nameL
-          .modify((s: String) => s.toUpperCase)(record)
-          .toEither
-          .flatMap(r => ageL.modify((i: Int) => i + 1)(r).toEither)
+      val stepByStep = Conditional.rebuildWith(nameL.modify((s: String) => s.toUpperCase)(record))(
+        ageL.modify((i: Int) => i + 1)
+      )
       val both =
         L.modify((nt: NameAge) => (name = nt.name.toUpperCase, age = nt.age + 1): NameAge)(record)
-      val composeOk = (stepByStep, both.toEither) match
-        case (Right(a), Right(b)) => recordsEqual(a, b)
-        case _                    => false
+      val composeOk = sameWrite(stepByStep, both)
 
       modIdOk && modOk && getOk && roundTripOk && composeOk
   }
@@ -240,15 +236,15 @@ class AvroPrismLawsSpec extends Specification with Discipline with ScalaCheck:
         case _               => false
 
       val modIdOk =
-        U.modify(identity[Long])(record).toEither.toOption.exists(recordsEqual(_, record))
+        sameWrite(U.modify(identity[Long])(record), record)
 
       val f: Long => Long = _ + 1L
       val g: Long => Long = _ * 2L
-      val twoStep = U.modify(f)(record).toEither.flatMap(r => U.modify(g)(r).toEither)
-      val composed = U.modify(f.andThen(g))(record)
-      val composeOk = (twoStep, composed.toEither) match
-        case (Right(a), Right(b)) => recordsEqual(a, b)
-        case _                    => false
+      val composeOk =
+        sameWrite(
+          Conditional.rebuildWith(U.modify(f)(record))(U.modify(g)),
+          U.modify(f.andThen(g))(record)
+        )
 
       getOk && modIdOk && composeOk
   }
@@ -268,34 +264,23 @@ class AvroPrismLawsSpec extends Specification with Discipline with ScalaCheck:
       val T = codecPrism[AvroSpecFixtures.Basket].items.each.name.record
 
       val modIdOk =
-        T.modify(identity[String])(record).toEither.toOption.exists(recordsEqual(_, record))
+        sameWrite(T.modify(identity[String])(record), record)
 
       val f: String => String = _.toUpperCase
       val g: String => String = _ + suffix
-      val twoStep = T.modify(f)(record).toEither.flatMap(r => T.modify(g)(r).toEither)
-      val composed = T.modify(f.andThen(g))(record)
-      val composeOk = (twoStep, composed.toEither) match
-        case (Right(a), Right(c)) => recordsEqual(a, c)
-        case _                    => false
+      val composeOk =
+        sameWrite(
+          Conditional.rebuildWith(T.modify(f)(record))(T.modify(g)),
+          T.modify(f.andThen(g))(record)
+        )
 
-      val once = T.modify(_ => name)(record).toEither
-      val twice = once.flatMap(r => T.modify(_ => name)(r).toEither)
-      val idemOk = (once, twice) match
-        case (Right(a), Right(c)) => recordsEqual(a, c)
-        case _                    => false
+      val once = T.modify(_ => name)(record)
+      val idemOk = sameWrite(once, Conditional.rebuildWith(once)(T.modify(_ => name)))
 
       modIdOk && composeOk && idemOk
   }
 
   // ---- Helpers -----------------------------------------------------
-
-  /** Compare two records via apache-avro's structural compare. Uses the lhs's schema as the
-    * comparison schema so two records under different schema instances but identical declared
-    * shapes compare equal positionally.
-    */
-  private def recordsEqual(a: IndexedRecord, b: IndexedRecord): Boolean =
-    a.getSchema == b.getSchema &&
-      GenericData.get().compare(a, b, a.getSchema) == 0
 
 end AvroPrismLawsSpec
 
@@ -309,13 +294,7 @@ object AvroPrismLawsSpec:
   /** A byte-face optic over [[Bytes]]: reads see the array, what a write returns is wrapped back.
     */
   def contentEquality[A, F[_, _]](
-      o: Optic[
-        Array[Byte],
-        Conditional[AvroFailure, Array[Byte]],
-        A,
-        Conditional[AvroFailure, A],
-        F
-      ]
+      o: AvroBytesOptic[AvroBytes, A, F]
   ): Optic[Bytes, Conditional[AvroFailure, Bytes], A, Conditional[AvroFailure, A], F] =
     Optic
       .outerProfunctor[A, Conditional[AvroFailure, A], F]

@@ -10,7 +10,7 @@ import org.apache.avro.util.Utf8
   * `AvroJson`'s (see that scaladoc) — this spec pins the jsoniter rendering to exact JSON text so a
   * drift in either walk is visible.
   */
-class AvroJsoniterSpec extends Specification:
+class AvroJsoniterSpec extends Specification with BridgeFacesKit:
 
   import AvroJsoniterSpec.given
 
@@ -65,9 +65,6 @@ class AvroJsoniterSpec extends Specification:
     rec.put("nested", nested)
     rec
 
-  def toAvroBinary(rec: IndexedRecord): Array[Byte] =
-    AvroBinaryCursor.writeDatum(rec, rec.getSchema)
-
   "avroToJson" should {
     "render every branch of the walk with AvroJson's conventions" in {
       new String(AvroJsoniter.avroToJson(everything), UTF_8) ===
@@ -96,40 +93,9 @@ class AvroJsoniterSpec extends Specification:
 
   // ---- valuePrism and its torn/mended diagonal family ----
 
-  val comboCodec = summon[AvroCodec[Combo]]
-  val combo = Combo("x", 9L, active = true)
-  def comboRec: IndexedRecord = comboCodec.encode(combo).accepted.asInstanceOf[IndexedRecord]
-
   def str(bytes: Array[Byte]): String = new String(bytes, UTF_8)
 
-  "valuePrism" should {
-    "tear a generic value into a typed A; mend renders JSON bytes" in {
-      val p = AvroJsoniter.valuePrism[Combo]
-      (p.getOption(comboRec) === Some(combo))
-        .and(str(p.reverseGet(comboRec)) === str(AvroJsoniter.avroToJson(comboRec)))
-    }
-
-    "surrender the structural JSON-bytes view on a decode miss" in {
-      val rejecting = new AvroCodec[Combo]:
-        def schema = comboCodec.schema
-        def encode(c: Combo) = comboCodec.encode(c)
-        def decodeEither(any: Any) = Left(new RuntimeException("rejected"))
-      AvroJsoniter.valuePrism[Combo](using rejecting).tear(comboRec).left.map(str) ===
-        Left(str(AvroJsoniter.avroToJson(comboRec)))
-    }
-  }
-
-  "bytesPrism" should {
-    "tear typed off Avro bytes and mend typed back out as JSON bytes" in {
-      val bytes = toAvroBinary(comboRec)
-      val upper = comboCodec.encode(combo.copy(name = "X")).accepted.asInstanceOf[IndexedRecord]
-      (AvroJsoniter.bytesPrism[Combo].getOption(bytes) === Some(combo))
-        .and(
-          str(AvroJsoniter.bytesPrism[Combo].modify(_.copy(name = "X"))(bytes).accepted) ===
-            str(AvroJsoniter.avroToJson(upper))
-        )
-    }
-  }
+  diagonalExamples[JsoniterBytes](AvroJsoniter, str)
 
   "recordPrism" should {
     "tear typed off a resolved record and mend a record out as JSON bytes" in {
@@ -143,51 +109,19 @@ class AvroJsoniterSpec extends Specification:
 
   // ---- .json face: drilled cursor in, JSON document bytes out ----
 
-  val bagCodec = summon[AvroCodec[Bag]]
-  val bag = Bag("t", List(1, 2, 3))
-  def bagRec(b: Bag): IndexedRecord = bagCodec.encode(b).accepted.asInstanceOf[IndexedRecord]
+  jsonFaceExamples(
+    bridge = AvroJsoniter,
+    show = str,
+    json = [A] => (p: AvroPrism[A]) => p.json,
+    jsonEach = [A] => (t: AvroTraversal[A]) => t.json,
+  )
 
-  ".json face" should {
-    "read the typed focus and modify the whole document out as JSON bytes" in {
-      val bytes = toAvroBinary(comboRec)
-      val p = codecPrism[Combo].field(_.name).json
-      val upper = comboCodec.encode(combo.copy(name = "X")).accepted.asInstanceOf[IndexedRecord]
-      (p.getOption(bytes) === Some("x"))
-        .and(str(p.modify(_.toUpperCase)(bytes).accepted) === str(AvroJsoniter.avroToJson(upper)))
-    }
-
+  ".json face on a .fields focus" should {
     "drill via Dynamic selection and .fields" in {
       val bytes = toAvroBinary(comboRec)
       val nameAndActive = codecPrism[Combo].fields(_.name, _.active)
       (codecPrism[Combo].name.json.getOption(bytes) === Some("x"))
         .and(nameAndActive.json.getOption(bytes).map(_.toTuple) === Some(("x", true)))
-    }
-
-    ".at drills an element; .each folds and rewrites every element" in {
-      val bytes = toAvroBinary(bagRec(bag))
-      val bumped = bagRec(Bag("t", List(2, 3, 4)))
-      (codecPrism[Bag].field(_.items).at(1).json.getOption(bytes) === Some(2))
-        .and(
-          str(codecPrism[Bag].field(_.items).each.json.modify(_ + 1)(bytes).accepted) ===
-            str(AvroJsoniter.avroToJson(bumped))
-        )
-    }
-
-    "a path miss renders the document unchanged when Lenient, and refuses when Strict" in {
-      val bytes = toAvroBinary(bagRec(bag))
-      val lenient = codecPrism[Bag](ConditionalMode.Lenient).field(_.items).at(9).json
-      (str(lenient.replace(0)(bytes).accepted) === str(AvroJsoniter.avroToJson(bagRec(bag))))
-        .and(codecPrism[Bag].field(_.items).at(9).json.replace(0)(bytes).refusals must beLike {
-          case List(_: AvroFailure.IndexOutOfRange) => ok
-        })
-    }
-
-    "render: read the drilled focus as a standalone JSON document" in {
-      codecPrism[Combo]
-        .field(_.name)
-        .andThen(AvroJsoniter.render[String])
-        .getOption(toAvroBinary(comboRec))
-        .map(json => str(json.accepted)) === Some("\"x\"")
     }
   }
 
@@ -371,7 +305,6 @@ class AvroJsoniterSpec extends Specification:
   // ---- .avro face: the drilled focus is the unit of conversion ----
 
   def comboJson: Array[Byte] = AvroJsoniter.avroToJson(comboRec)
-  def nameSchema: Schema = comboCodec.schema.getField("name").schema
 
   ".avro face" should {
     "read the drilled focus as its Avro binary encoding" in {
@@ -391,12 +324,10 @@ class AvroJsoniterSpec extends Specification:
     }
 
     "miss on read, and refuse every write, when the slice does not parse under the focus schema" in {
-      val badSize = """{"name":"x","size":"oops","active":true}""".getBytes(UTF_8)
-      val face = JsoniterPrism[Combo].field(_.size).avro
-      (face.getOption(badSize) === None)
-        .and(face.modify(identity)(badSize).refusals must beLike {
-          case List(_: AvroFailure.JsonParseFailed) => ok
-        })
+      refusesUnparsable(
+        JsoniterPrism[Combo].field(_.size).avro,
+        """{"name":"x","size":"oops","active":true}""".getBytes(UTF_8),
+      )
     }
   }
 
@@ -418,7 +349,3 @@ object AvroJsoniterSpec:
   given JsoniterCodec[Long] = JsoniterCodec.derived
 
 end AvroJsoniterSpec
-
-/** Codec fixtures at top level (kindlings derivation macro-facing convention). */
-case class Combo(name: String, size: Long, active: Boolean)
-case class Bag(tag: String, items: List[Int])

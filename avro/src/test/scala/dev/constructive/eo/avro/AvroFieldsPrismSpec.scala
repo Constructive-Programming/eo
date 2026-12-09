@@ -2,76 +2,13 @@ package dev.constructive.eo
 package avro
 
 /** Behaviour spec for the multi-field NamedTuple Prism ([[AvroPrism]] with a Fields focus) on the
-  * Avro carrier.
-  *
-  * Mirrors `dev.constructive.eo.circe.JsonFieldsPrismLawsSpec`'s forAll-property block. Discipline
-  * `PrismTests` is omitted: the Avro Prism laws would require `reverseGet(focus) == input`, which
-  * for the multi-field case demands that the NamedTuple's derived schema be record-equivalent to
-  * the parent's schema — and `IndexedRecord.equals` is schema-name sensitive. The behavioural
-  * properties below cover the same ground (modify-identity, place-then-get round-trip, and the
-  * focused-modify ↔ chained-single-modify equivalence) without requiring that schema-identity
-  * coincidence.
+  * Avro carrier: the partial-miss and failure surfaces. Its forAll properties (modify-identity,
+  * place-then-get round-trip, the focused-modify ↔ chained-single-modify equivalence) live in
+  * `AvroPrismLawsSpec` with the other member-write properties.
   */
-class AvroFieldsPrismSpec extends Specification with ScalaCheck:
+class AvroFieldsPrismSpec extends Specification:
 
   import AvroSpecFixtures.*
-
-  private given Arbitrary[Person] = Arbitrary(
-    for
-      n <- Gen.alphaStr.map(_.take(10)).suchThat(_.nonEmpty)
-      a <- Gen.choose(0, 120)
-    yield Person(n, a)
-  )
-
-  // ---- forAll properties on the default Ior surface ---------------
-  //
-  // 2026-04-29 consolidation: 5 forAll-property blocks → 1 composite forAll. All five
-  // semantic invariants live in one property, joined by &&.
-
-  // covers: modify(identity) on valid Person record writes the record back,
-  //   modify(f) on valid record writes the updated fields,
-  //   get(valid record) decodes to a NameAge whose name/age match the Person,
-  //   place-then-getOption round-trips the focus,
-  //   two-step modify on disjoint fields == single .fields modify (composability bonus)
-  "AvroFieldsPrism record surface forAll: modify-id / modify / get / round-trip / compose" >> forAll {
-    (p: Person, suffix: String, newName: String, newAge: Int) =>
-      val record = personRecord(p)
-      val L = codecPrism[Person].fields(_.name, _.age).record
-      val f: NameAge => NameAge = nt => (name = nt.name + suffix, age = nt.age)
-
-      val modIdOk = L.modify(identity[NameAge])(record).toEither match
-        case Right(out) => recordsEqual(out, record)
-        case _          => false
-
-      val expectedMod = personRecord(p.copy(name = p.name + suffix))
-      val modOk = L.modify(f)(record).toEither match
-        case Right(out) => recordsEqual(out, expectedMod)
-        case _          => false
-
-      val getOk = L.get(record) match
-        case Ior.Right(nt) => nt.name == p.name && nt.age == p.age
-        case _             => false
-
-      val nt: NameAge = (name = newName, age = newAge)
-      val roundTripOk = L.place(nt)(record).toEither.toOption.flatMap(L.getOption) match
-        case Some(read) => read.name == newName && read.age == newAge
-        case None       => false
-
-      val nameL = codecPrism[Person].field(_.name).record
-      val ageL = codecPrism[Person].field(_.age).record
-      val stepByStep =
-        nameL
-          .modify((s: String) => s.toUpperCase)(record)
-          .toEither
-          .flatMap(r => ageL.modify((i: Int) => i + 1)(r).toEither)
-      val both =
-        L.modify((nt: NameAge) => (name = nt.name.toUpperCase, age = nt.age + 1): NameAge)(record)
-      val composeOk = (stepByStep, both.toEither) match
-        case (Right(a), Right(b)) => recordsEqual(a, b)
-        case _                    => false
-
-      modIdOk && modOk && getOk && roundTripOk && composeOk
-  }
 
   // ---- Atomic-read miss surface (D4) ------------------------------
   //
@@ -91,7 +28,7 @@ class AvroFieldsPrismSpec extends Specification with ScalaCheck:
         (chain.length === 1L)
           .and(chain.headOption.get === AvroFailure.PathMissing(PathStep.Field("name")))
       case other =>
-        org.specs2.execute.Failure(s"expected Ior.Left, got $other"): org.specs2.execute.Result
+        unexpected("Ior.Left", other)
 
     val modifyOk =
       (L.modify(identity[NameAge])(ageOnly).refusals ===
@@ -138,8 +75,7 @@ class AvroFieldsPrismSpec extends Specification with ScalaCheck:
       fresh
 
     val out = L.transform(upperName)(record).accepted
-    (out.get(personSchema.getField("name").pos).toString === "ALICE")
-      .and(out.get(personSchema.getField("age").pos).asInstanceOf[Int] === 30)
+    nameAndAge(out) === ("ALICE", 30)
   }
 
   // covers: buildSubRecord's missing-field branch (`if parentField == null then null`) — unlike
@@ -168,22 +104,7 @@ class AvroFieldsPrismSpec extends Specification with ScalaCheck:
     * missing slot.
     */
   private def ageOnlyRecord(age: Int): GenericRecord =
-    val ageOnlySchema =
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field("age", Schema.create(Schema.Type.INT), null, null)
-      )
-      Schema.createRecord("Person", null, "eo.avro.test", false, fields)
-    val rec = new GenericData.Record(ageOnlySchema)
-    rec.put(0, Integer.valueOf(age))
+    val rec = oneFieldRecord("Person", "age", Schema.Type.INT, Integer.valueOf(age))
     rec
-
-  /** Compare two records via apache-avro's structural compare. Uses the lhs's schema as the
-    * comparison schema so two records under different schema instances but identical declared
-    * shapes compare equal positionally.
-    */
-  private def recordsEqual(a: IndexedRecord, b: IndexedRecord): Boolean =
-    a.getSchema == b.getSchema &&
-      GenericData.get().compare(a, b, a.getSchema) == 0
 
 end AvroFieldsPrismSpec

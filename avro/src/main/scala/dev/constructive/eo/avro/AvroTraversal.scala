@@ -1,11 +1,13 @@
-package dev.constructive.eo.avro
+package dev.constructive.eo
+package avro
 
 import scala.language.dynamics
 
 import cats.data.NonEmptyChain
-import dev.constructive.eo.data.{Conditional, ConditionalMode, MultiFocus, PSVec}
-import dev.constructive.eo.optics.Traversal
 import org.apache.avro.Schema
+
+import data.{Conditional, ConditionalMode, MultiFocus, PSVec}
+import optics.Traversal
 
 /** Multi-focus counterpart to [[AvroPrism]], carried on the BINARY WIRE FORM like the prism, whose
   * writes are all-or-nothing:
@@ -56,8 +58,8 @@ import org.apache.avro.Schema
 final class AvroTraversal[A] private[avro] (
     private[avro] val prefix: Array[PathStep],
     private[avro] val focus: AvroFocus[A],
-    private[avro] val rootSchemaCached: Schema,
     final val conditionalMode: ConditionalMode,
+    private[avro] val rootSchemaCached: Schema,
 ) extends Traversal[
       Array[Byte],
       Conditional[AvroFailure, Array[Byte]],
@@ -70,13 +72,6 @@ final class AvroTraversal[A] private[avro] (
     * whole-walk failure) and the source's own refusals in element order.
     */
   type X = (Array[Byte], Option[AvroBinaryCursor.ElementSpans], List[AvroFailure])
-
-  /** The per-element focus path (`path` for a Leaf focus, `parentPath` for a Fields focus). */
-  private[avro] def suffix: Array[PathStep] = focus match
-    case l: AvroFocus.Leaf[A]   => l.path
-    case f: AvroFocus.Fields[A] => f.parentPath
-
-  private[avro] def codec: AvroCodec[A] = focus.codec
 
   // ---- Dynamic field sugar -----------------------------------------
 
@@ -124,7 +119,7 @@ final class AvroTraversal[A] private[avro] (
     * [[conditionalMode]], and a refused encode refuses the whole write.
     */
   def create(a: A): Array[Byte] => Conditional[AvroFailure, Array[Byte]] = bytes =>
-    AvroBinaryCursor.locateElements(bytes, rootSchemaCached, prefix, suffix) match
+    AvroBinaryCursor.locateElements(bytes, rootSchemaCached, prefix, focus.path) match
       case Left(failure) => AvroFocus.settle(bytes, failure, conditionalMode)
       case Right(plan)   =>
         val misses = plan
@@ -144,10 +139,10 @@ final class AvroTraversal[A] private[avro] (
     * codec.
     */
   def withConditionalMode(mode: ConditionalMode): AvroTraversal[A] =
-    new AvroTraversal[A](prefix, focus, rootSchemaCached, mode)
+    new AvroTraversal[A](prefix, focus, mode, rootSchemaCached)
 
   private def scan(bytes: Array[Byte]): MultiFocus[PSVec][X, A] =
-    AvroBinaryCursor.locateElements(bytes, rootSchemaCached, prefix, suffix) match
+    AvroBinaryCursor.locateElements(bytes, rootSchemaCached, prefix, focus.path) match
       case Left(failure) =>
         val refusals = if AvroFocus.refuses(failure, conditionalMode) then List(failure) else Nil
         MultiFocus((bytes, None, refusals), PSVec.empty[A])
@@ -165,7 +160,7 @@ final class AvroTraversal[A] private[avro] (
                 if AvroFocus.refuses(failure, conditionalMode) then refusals += failure
                 e
               case Right(span) =>
-                AvroBinaryCursor.decodeSlice(bytes, span, codec) match
+                AvroBinaryCursor.decodeSlice(bytes, span, focus.codec) match
                   case Right(a) =>
                     decoded += a
                     e
@@ -220,7 +215,7 @@ final class AvroTraversal[A] private[avro] (
     * }}}
     */
   def record: AvroRecordTraversal[A] =
-    new AvroRecordTraversal[A](prefix, focus, rootSchemaCached, conditionalMode)
+    new AvroRecordTraversal[A](this)
 
   // ---- Path extension (used by field / at / selectDynamic macros) --
 
@@ -244,7 +239,7 @@ final class AvroTraversal[A] private[avro] (
           declIdx,
           caseNames,
           "AvroTraversal.field",
-          parent => AvroProbe.fieldName(codec, codecB, slots, declIdx, parent),
+          focus.fieldProbe(codecB, slots, declIdx),
         )
       )
     )
@@ -272,7 +267,7 @@ final class AvroTraversal[A] private[avro] (
         s"AvroTraversal.field: prefix does not point at an array (found ${arr.getType})."
       )
     else
-      AvroWalk.schemaAt(arr.getElementType, suffix) match
+      AvroWalk.schemaAt(arr.getElementType, focus.path) match
         case Right(s)  => s
         case Left(err) =>
           throw new IllegalArgumentException(
@@ -293,14 +288,15 @@ final class AvroTraversal[A] private[avro] (
   private def widenSuffixStep[B](
       step: PathStep
   )(using codecB: AvroCodec[B]): AvroTraversal[B] =
+    val suffix = focus.path
     val newSuffix = new Array[PathStep](suffix.length + 1)
     System.arraycopy(suffix, 0, newSuffix, 0, suffix.length)
     newSuffix(suffix.length) = step
     new AvroTraversal[B](
       prefix,
       new AvroFocus.Leaf[B](newSuffix, codecB),
-      rootSchemaCached,
       conditionalMode,
+      rootSchemaCached,
     )
 
   /** Hand off the current (prefix, suffix) as a multi-field [[AvroTraversal]] whose focus is an
@@ -320,14 +316,14 @@ final class AvroTraversal[A] private[avro] (
         declIdxs(i),
         caseNames,
         "AvroTraversal.fields",
-        _ => AvroProbe.fieldNameByChange(codec, slots, declIdxs(i), parent),
+        _ => AvroProbe.fieldNameByChange(focus.codec, slots, declIdxs(i), parent),
       )
     )
     new AvroTraversal[B](
       prefix,
-      new AvroFocus.Fields[B](suffix, resolved, codecB),
-      rootSchemaCached,
+      new AvroFocus.Fields[B](focus.path, resolved, codecB),
       conditionalMode,
+      rootSchemaCached,
     )
 
 end AvroTraversal

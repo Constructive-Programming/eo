@@ -41,3 +41,30 @@ extension [E, T](written: Conditional[E, T])
 
   /** The rejection's failures, in order; empty when the write went through. */
   def refusals: List[E] = written.fold(_.toChain.toList, _ => Nil)
+
+/** Structural record equality: the same schema, and apache-avro's compare finds no difference. */
+def recordsEqual(a: IndexedRecord, b: IndexedRecord): Boolean =
+  a.getSchema == b.getSchema && GenericData.get().compare(a, b, a.getSchema) == 0
+
+/** Both writes went through, to structurally equal records. */
+def sameWrite(
+    a: Conditional[AvroFailure, IndexedRecord],
+    b: Conditional[AvroFailure, IndexedRecord],
+): Boolean =
+  a.fold(_ => false, x => b.fold(_ => false, recordsEqual(x, _)))
+
+/** `check` holds in every [[ConditionalMode]]. */
+def inEveryMode(check: ConditionalMode => org.specs2.execute.Result): org.specs2.execute.Result =
+  org.specs2.execute.Result.foreach(ConditionalMode.values.toList)(check)
+
+/** A failed example: `what` was expected, `got` came instead. */
+def unexpected(what: String, got: Any): org.specs2.execute.Result =
+  org.specs2.execute.Failure(s"expected $what, got $got")
+
+extension (refusals: List[?])
+
+  /** Exactly one refusal, of type `F`. */
+  def refusedAs[F](using tag: scala.reflect.ClassTag[F]): org.specs2.execute.Result =
+    refusals match
+      case List(_: F) => org.specs2.execute.Success()
+      case other      => unexpected(s"one ${tag.runtimeClass.getSimpleName} refusal", other)

@@ -352,6 +352,48 @@ object AvroSpecFixtures:
   def toBinary(record: GenericRecord, schema: Schema): Array[Byte] =
     AvroBinaryCursor.writeDatum(record, schema)
 
+  /** A record schema `eo.avro.test.<record>` with the single primitive field `field` — a stand-in
+    * for a record that lacks the real one's other fields.
+    */
+  def oneFieldSchema(record: String, field: String, tpe: Schema.Type): Schema =
+    val fields = new ArrayList[Schema.Field]()
+    fields.add(new Schema.Field(field, Schema.create(tpe), null, null))
+    Schema.createRecord(record, null, "eo.avro.test", false, fields)
+
+  /** A record of [[oneFieldSchema]] holding `value`. */
+  def oneFieldRecord(record: String, field: String, tpe: Schema.Type, value: Any): GenericRecord =
+    val r = new GenericData.Record(oneFieldSchema(record, field, tpe))
+    r.put(0, value)
+    r
+
+  /** A `Basket` record that lacks `items`: the owner alone. */
+  def ownerOnlyBasket: GenericRecord =
+    oneFieldRecord("Basket", "owner", Schema.Type.STRING, "Alice")
+
+  /** Alice's three-line basket, `x` / `y` / `z`. */
+  val xyzBasket: Basket =
+    Basket("Alice", List(Order("x", 1.0, 1), Order("y", 2.0, 2), Order("z", 3.0, 3)))
+
+  /** [[xyzBasket]] with every name upper-cased, as a record. */
+  def xyzUpperRecord: GenericRecord =
+    basketRecord(
+      xyzBasket.copy(items = xyzBasket.items.map(o => o.copy(name = o.name.toUpperCase)))
+    )
+
+  /** Ann's two-line basket. */
+  val annBasket: Basket = Basket("ann", List(Order("tea", 2.5, 1), Order("mate", 4.0, 2)))
+
+  /** A `Person` record's fields, read positionally. */
+  /** A registry hook that fails the test if it is ever consulted. */
+  val unreachableHook: ConfluentWire.SchemaById =
+    _ => throw new AssertionError("hook must not be called")
+
+  def nameAndAge(r: IndexedRecord): (String, Int) =
+    (
+      r.get(personSchema.getField("name").pos).toString,
+      r.get(personSchema.getField("age").pos).asInstanceOf[Int]
+    )
+
   /** Build a record by name + value pairs against the supplied schema, useful when the spec wants a
     * "broken" record for failure-path tests.
     */

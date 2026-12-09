@@ -44,18 +44,15 @@ class StringInputSpec extends Specification:
     val expected = personRecord(Person("ALICE", 30))
     val nameL = codecPrism[Person].field(_.name).record
 
-    val modOk = nameL.modify((s: String) => s.toUpperCase)(str).toEither match
-      case Right(out) => recordsEqual(out, expected)
-      case _          => false
+    val modOk = sameWrite(nameL.modify((s: String) => s.toUpperCase)(str), expected)
     val getOk = nameL.get(str) match
       case Ior.Right(s) => s == "Alice"
       case _            => false
-    val placeOk = nameL.place("Bob")(str).toEither match
-      case Right(out) => recordsEqual(out, personRecord(Person("Bob", 30)))
-      case _          => false
-    val transferOk = nameL.transfer((s: String) => s.toUpperCase)(str)("alice").toEither match
-      case Right(out) => recordsEqual(out, personRecord(Person("ALICE", 30)))
-      case _          => false
+    val placeOk = sameWrite(nameL.place("Bob")(str), personRecord(Person("Bob", 30)))
+    val transferOk = sameWrite(
+      nameL.transfer((s: String) => s.toUpperCase)(str)("alice"),
+      personRecord(Person("ALICE", 30))
+    )
 
     val badStr = "not json at all"
     val badIorOk = nameL.modify((s: String) => s.toUpperCase)(badStr).refusals match
@@ -65,9 +62,10 @@ class StringInputSpec extends Specification:
     val fp = codecPrism[Person].fields(_.name, _.age).record
     val fieldsExpected = personRecord(Person("ALICE", 31))
     val fieldsOk =
-      fp.modify(nt => (name = nt.name.toUpperCase, age = nt.age + 1))(str).toEither match
-        case Right(out) => recordsEqual(out, fieldsExpected)
-        case _          => false
+      sameWrite(
+        fp.modify(nt => (name = nt.name.toUpperCase, age = nt.age + 1))(str),
+        fieldsExpected
+      )
     val fieldsBadOk = fp.modify(identity)("{ malformed").refusals match
       case List(_: AvroFailure.JsonParseFailed) => true
       case _                                    => false
@@ -76,13 +74,9 @@ class StringInputSpec extends Specification:
     val recordInput = personRecord(p)
     val fromRecord = nameL.modify((s: String) => s.toUpperCase)(recordInput)
     val fromString = nameL.modify((s: String) => s.toUpperCase)(str)
-    val parity = (fromRecord.toEither, fromString.toEither) match
-      case (Right(a), Right(b)) => recordsEqual(a, b)
-      case _                    => false
+    val parity = sameWrite(fromRecord, fromString)
     val passExpected = personRecord(p.copy(name = "ALICE"))
-    val recordOk = fromRecord.toEither match
-      case Right(out) => recordsEqual(out, passExpected)
-      case _          => false
+    val recordOk = sameWrite(fromRecord, passExpected)
 
     (modOk === true)
       .and(getOk === true)
@@ -103,9 +97,8 @@ class StringInputSpec extends Specification:
       basket.copy(items = List(Order("A", 1.0, 1), Order("B", 2.0, 2)))
     )
 
-    val modOk = codecPrism[Basket].items.each.name.record.modify(_.toUpperCase)(str).toEither match
-      case Right(out) => recordsEqual(out, expected)
-      case _          => false
+    val modOk =
+      sameWrite(codecPrism[Basket].items.each.name.record.modify(_.toUpperCase)(str), expected)
 
     val badIorOk =
       codecPrism[Basket]
@@ -120,11 +113,6 @@ class StringInputSpec extends Specification:
 
     (modOk === true).and(badIorOk === true)
   }
-
-  /** Compare two records via apache-avro's structural compare; sidesteps the Eq-given import. */
-  private def recordsEqual(a: IndexedRecord, b: IndexedRecord): Boolean =
-    a.getSchema == b.getSchema &&
-      GenericData.get().compare(a, b, a.getSchema) == 0
 
   // Suppress unused-import lints for GenericRecord / GenericData when assertions skip them.
   private val _ = (classOf[GenericRecord], GenericData.get())

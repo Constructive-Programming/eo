@@ -354,6 +354,17 @@ private[avro] object AvroBinaryCursor:
       * [[AvroFailure.BinaryParseFailed]] rejection — the apache-avro boundary of the bridges'
       * `.avro` faces.
       */
+    /** Decode the value slice addressed by `span` under its resolved schema (may throw). */
+    def readSpan(bytes: Array[Byte], span: BinarySpan): D =
+      read(
+        bytes,
+        span.valueStart,
+        span.end - span.valueStart,
+        span.valueSchema,
+        span.valueSchema,
+        threadLocalStorage = true,
+      )
+
     def parseOrReject(bytes: Array[Byte], schema: Schema): Written[D] =
       try read(bytes, 0, bytes.length, schema, schema, threadLocalStorage = true)
       catch case NonFatal(t) => Conditional.reject(AvroFailure.BinaryParseFailed(t))
@@ -448,17 +459,7 @@ private[avro] object AvroBinaryCursor:
       span: BinarySpan,
       codec: AvroCodec[A],
   ): Either[Throwable, A] =
-    try
-      codec.decodeEither(
-        leaves.read(
-          bytes,
-          span.valueStart,
-          span.end - span.valueStart,
-          span.valueSchema,
-          span.valueSchema,
-          threadLocalStorage = true,
-        )
-      )
+    try codec.decodeEither(leaves.readSpan(bytes, span))
     catch case NonFatal(t) => Left(t)
 
   /** Encode `a` for the focused `span` of `bytes` — the write step shared by the byte prism and
@@ -504,17 +505,7 @@ private[avro] object AvroBinaryCursor:
       span: BinarySpan,
       fields: AvroFocus.Fields[A],
   ): Either[Throwable, A] =
-    try
-      fields.decodeProjected(
-        records.read(
-          bytes,
-          span.valueStart,
-          span.end - span.valueStart,
-          span.valueSchema,
-          span.valueSchema,
-          threadLocalStorage = true,
-        )
-      )
+    try fields.decodeProjected(records.readSpan(bytes, span))
     catch case NonFatal(t) => Left(t)
 
   /** Encode step for FIELDS focuses — a `.fields(...)` span addresses the PARENT record, and the
@@ -533,15 +524,7 @@ private[avro] object AvroBinaryCursor:
       a: A,
   ): Written[Array[Byte]] =
     val parent: Written[IndexedRecord] =
-      try
-        records.read(
-          bytes,
-          span.valueStart,
-          span.end - span.valueStart,
-          span.valueSchema,
-          span.valueSchema,
-          threadLocalStorage = true,
-        )
+      try records.readSpan(bytes, span)
       catch case NonFatal(t) => Conditional.reject(AvroFailure.BinaryParseFailed(t))
     Conditional.rebuildWith(parent) { p =>
       Conditional.rebuildWith(fields.writeFields(p, a))(writeAt(_, span, fields.terminalStep))

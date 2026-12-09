@@ -29,10 +29,9 @@ class AvroFieldsTraversalSpec extends Specification:
       .record
       .modify(f)(basketRoot(elems))
 
-  /** Compare two records via apache-avro's structural compare. */
-  private def recordsEqual(a: IndexedRecord, b: IndexedRecord): Boolean =
-    a.getSchema == b.getSchema &&
-      GenericData.get().compare(a, b, a.getSchema) == 0
+  /** Upper-cases the name and doubles the price. */
+  private val upper: NamePrice => NamePrice =
+    nt => (name = nt.name.toUpperCase, price = nt.price * 2)
 
   // ---- Happy path --------------------------------------------------
 
@@ -49,8 +48,6 @@ class AvroFieldsTraversalSpec extends Specification:
       ),
     )
     val record = basketRecord(basket)
-    val f: NamePrice => NamePrice =
-      nt => (name = nt.name.toUpperCase, price = nt.price * 2)
 
     val expected = basketRecord(
       basket.copy(items =
@@ -62,10 +59,8 @@ class AvroFieldsTraversalSpec extends Specification:
       )
     )
 
-    val written = codecPrism[Basket].items.each.fields(_.name, _.price).record.modify(f)(record)
-    val correct = written.toEither match
-      case Right(out) => recordsEqual(out, expected)
-      case _          => false
+    val written = codecPrism[Basket].items.each.fields(_.name, _.price).record.modify(upper)(record)
+    val correct = sameWrite(written, expected)
     val getAll = codecPrism[Basket].items.each.fields(_.name, _.price).record.getAll(record)
     val getAllOk = getAll.toOption must beSome.which { vec =>
       (vec.length === 3)
@@ -118,7 +113,6 @@ class AvroFieldsTraversalSpec extends Specification:
       r
 
     val third = orderRecord(Order("z", 3.0, qty = 3))
-    val upper: NamePrice => NamePrice = nt => (name = nt.name.toUpperCase, price = nt.price * 2)
     val singleOk = runFieldsModify(Seq(good, brokenElem, third), upper).refusals ===
       List(AvroFailure.PathMissing(PathStep.Field("price")))
     val lenientOk =
@@ -129,20 +123,7 @@ class AvroFieldsTraversalSpec extends Specification:
         .and((items.get(1) eq brokenElem) === true)
         .and(items.get(2).get(0).toString === "Z")
 
-    def emptyOrder =
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "qty",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.INT),
-          null,
-          null,
-        )
-      )
-      val s = org.apache.avro.Schema.createRecord("Order", null, "eo.avro.test", false, fields)
-      val r = new GenericData.Record(s)
-      r.put(0, Integer.valueOf(2))
-      r
+    def emptyOrder = oneFieldRecord("Order", "qty", Schema.Type.INT, Integer.valueOf(2))
 
     val bothOk = runFieldsModify(Seq(good, emptyOrder)).refusals must containTheSameElementsAs(
       List(
@@ -172,25 +153,13 @@ class AvroFieldsTraversalSpec extends Specification:
       case Right(out) => recordsEqual(out, emptyRec)
       case _          => false
 
-    val stumpSchema =
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "owner",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.STRING),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Basket", null, "eo.avro.test", false, fields)
-    val stump = new GenericData.Record(stumpSchema)
-    stump.put(0, "Alice")
+    val stump = ownerOnlyBasket
     val missingOk = codecPrism[Basket]
       .items
       .each
       .fields(_.name, _.price)
       .record
-      .modify(nt => (name = nt.name, price = nt.price))(stump)
+      .modify(identity)(stump)
       .isRejected === true
 
     val basket = Basket("Alice", List(Order("a", 0.5, qty = 1), Order("b", 0.6, qty = 2)))
@@ -200,9 +169,7 @@ class AvroFieldsTraversalSpec extends Specification:
     )
     val place =
       codecPrism[Basket].items.each.fields(_.name, _.price).record.place(nt)(basketRecord(basket))
-    val placeOk = place.toEither match
-      case Right(out) => recordsEqual(out, expectedZ)
-      case _          => false
+    val placeOk = sameWrite(place, expectedZ)
 
     (emptyOk === true)
       .and(missingOk)

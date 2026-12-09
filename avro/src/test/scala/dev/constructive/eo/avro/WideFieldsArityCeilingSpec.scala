@@ -114,30 +114,7 @@ class WideFieldsArityCeilingSpec extends Specification:
       )(record)
       .accepted
 
-    val written = Seq(
-      "f01" -> "b01",
-      "f02" -> "b02",
-      "f03" -> "b03",
-      "f04" -> "b04",
-      "f05" -> "b05",
-      "f06" -> "b06",
-      "f07" -> "b07",
-      "f08" -> "b08",
-      "f09" -> "b09",
-      "f10" -> "b10",
-      "f11" -> "b11",
-      "f12" -> "b12",
-      "f13" -> "b13",
-      "f14" -> "b14",
-      "f15" -> "b15",
-      "f16" -> "b16",
-      "f17" -> "b17",
-      "f18" -> "b18",
-      "f19" -> "b19",
-      "f20" -> "b20",
-      "f21" -> "b21",
-      "f22" -> "b22",
-    )
+    val written = rewritten(22)
     val untouched = Seq("f23", "f24", "f25")
 
     val decoded = L.getOption(out)
@@ -234,31 +211,7 @@ class WideFieldsArityCeilingSpec extends Specification:
       )(record)
       .accepted
 
-    val written = Seq(
-      "f01" -> "b01",
-      "f02" -> "b02",
-      "f03" -> "b03",
-      "f04" -> "b04",
-      "f05" -> "b05",
-      "f06" -> "b06",
-      "f07" -> "b07",
-      "f08" -> "b08",
-      "f09" -> "b09",
-      "f10" -> "b10",
-      "f11" -> "b11",
-      "f12" -> "b12",
-      "f13" -> "b13",
-      "f14" -> "b14",
-      "f15" -> "b15",
-      "f16" -> "b16",
-      "f17" -> "b17",
-      "f18" -> "b18",
-      "f19" -> "b19",
-      "f20" -> "b20",
-      "f21" -> "b21",
-      "f22" -> "b22",
-      "f23" -> "b23",
-    )
+    val written = rewritten(23)
     val untouched = Seq("f24", "f25")
 
     val decoded = L.getOption(out)
@@ -450,6 +403,10 @@ class WideFieldsArityCeilingSpec extends Specification:
   }
 
   // ---- helpers -----------------------------------------------------------
+
+  /** The first `n` fields as the replace writes them: `f01 -> b01`, … */
+  private def rewritten(n: Int): Seq[(String, String)] =
+    (1 to n).map(i => ("f%02d".format(i), "b%02d".format(i)))
 
   /** Every `(schemaName, renderedValue)` pair the record does NOT carry. `Nil` on success, and a
     * readable per-field diff on failure — a positional shuffle shows up as the whole list.

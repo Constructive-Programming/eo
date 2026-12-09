@@ -28,6 +28,9 @@ class CrossCarrierCompositionSpec extends Specification:
   import AvroSpecFixtures.*
   import CrossCarrierCompositionSpec.*
 
+  /** The envelope's payload record, as a hand-written lens. */
+  private val payloadL = Lens[Envelope, IndexedRecord](_.payload, (e, r) => e.copy(payload = r))
+
   // covers: scenario (1) — plain Lens(Box) → AvroFieldsPrism → AffineFold chain returns
   //   Some(name) on an adult payload, None on a minor (AffineFold miss), None on an
   //   undecodable payload (record under a schema with no `name` field)
@@ -54,45 +57,19 @@ class CrossCarrierCompositionSpec extends Specification:
 
     val adultBox = Box(personRecord(Person("Alice", 30)))
     val minorBox = Box(personRecord(Person("Bob", 12)))
-    val brokenSchema = {
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "tag",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.STRING),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Broken", null, "eo.avro.test", false, fields)
-    }
-    val brokenRec = new GenericData.Record(brokenSchema)
-    brokenRec.put(0, "not a person")
+    val brokenRec = oneFieldRecord("Broken", "tag", Schema.Type.STRING, "not a person")
     val brokenBox = Box(brokenRec)
     val s1 = (boxChain(adultBox) === Some("Alice"))
       .and(boxChain(minorBox) === None)
       .and(boxChain(brokenBox) === None)
 
     // ---- (2) single-field ----
-    val outer2 = Lens[Envelope, IndexedRecord](_.payload, (e, r) => e.copy(payload = r))
+    val outer2 = payloadL
     val inner2: AvroOptic[String] = codecPrism[Person].field(_.name).record
     val chain2 = outer2.conditional[AvroFailure].andThen(inner2)
 
     val validEnv = Envelope("env", personRecord(Person("Alice", 30)))
-    val emptySchema = {
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "other",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.INT),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Empty", null, "eo.avro.test", false, fields)
-    }
-    val emptyRec = new GenericData.Record(emptySchema)
-    emptyRec.put(0, Integer.valueOf(0))
+    val emptyRec = oneFieldRecord("Empty", "other", Schema.Type.INT, Integer.valueOf(0))
     val emptyEnv = Envelope("env", emptyRec)
 
     val direct = codecPrism[Person].field(_.name).record
@@ -103,7 +80,6 @@ class CrossCarrierCompositionSpec extends Specification:
       .and(diag2)
 
     // ---- (3) multi-field ----
-    val outerGen = lens[Envelope](_.payload)
     val inner3: AvroOptic[NameAge] = codecPrism[Person].fields(_.name, _.age).record
     val chain3: Optic[
       Envelope,
@@ -111,7 +87,7 @@ class CrossCarrierCompositionSpec extends Specification:
       NameAge,
       Conditional[AvroFailure, NameAge],
       Affine,
-    ] = outerGen.conditional[AvroFailure].andThen(inner3)
+    ] = lens[Envelope](_.payload).conditional[AvroFailure].andThen(inner3)
     val validEnv3 = Envelope("env", personRecord(Person("Alice", 30)))
 
     val f: NameAge => NameAge = nt => (name = nt.name.toUpperCase, age = nt.age + 1)
@@ -135,20 +111,7 @@ class CrossCarrierCompositionSpec extends Specification:
         (nameOut === "ALICE").and(ageOut === 31)
       case other => ko(s"expected the write to land, got $other")
 
-    val nameOnlySchema = {
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "name",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.STRING),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Person", null, "eo.avro.test", false, fields)
-    }
-    val nameOnlyRec = new GenericData.Record(nameOnlySchema)
-    nameOnlyRec.put(0, "Alice")
+    val nameOnlyRec = oneFieldRecord("Person", "name", Schema.Type.STRING, "Alice")
     val diag3 =
       codecPrism[Person].fields(_.name, _.age).record.get(nameOnlyRec) match
         case Ior.Left(c) =>
@@ -163,14 +126,11 @@ class CrossCarrierCompositionSpec extends Specification:
   // covers: manual composition outer.conditional.modify(trav.modify(f)) writes every element,
   // diagnostic case: traversal.modify directly reports the element failure
   "(4) generics lens → AvroTraversal: manual composition (write + diagnostic)" >> {
-    val outer = Lens[Envelope, IndexedRecord](_.payload, (e, r) => e.copy(payload = r))
+    val outer = payloadL
     val trav = codecPrism[Basket].items.each.name.record
 
-    val basket = Basket("Alice", List(Order("x", 1.0, 1), Order("y", 2.0, 2), Order("z", 3.0, 3)))
-    val env = Envelope("env", basketRecord(basket))
-    val expected = basketRecord(
-      basket.copy(items = List(Order("X", 1.0, 1), Order("Y", 2.0, 2), Order("Z", 3.0, 3)))
-    )
+    val env = Envelope("env", basketRecord(xyzBasket))
+    val expected = xyzUpperRecord
 
     val writeOk = recordsEqual(
       outer
@@ -201,8 +161,10 @@ class CrossCarrierCompositionSpec extends Specification:
   // covers: manual composition through outer.conditional,
   // diagnostic case: missing per-element field surfaces through direct .modify
   "(5) generics lens → multi-field AvroTraversal: manual (write + per-elem diagnostic)" >> {
-    val outer = Lens[Envelope, IndexedRecord](_.payload, (e, r) => e.copy(payload = r))
+    val outer = payloadL
     val fieldsT = codecPrism[Basket].items.each.fields(_.name, _.price).record
+    val upperDoubled: NamePrice => NamePrice =
+      nt => (name = nt.name.toUpperCase, price = nt.price * 2)
 
     val basket = Basket("Alice", List(Order("x", 1.0, 1), Order("y", 2.0, 2)))
     val env = Envelope("env", basketRecord(basket))
@@ -213,7 +175,7 @@ class CrossCarrierCompositionSpec extends Specification:
       outer
         .conditional[AvroFailure]
         .modify(
-          fieldsT.modify(nt => (name = nt.name.toUpperCase, price = nt.price * 2): NamePrice)
+          fieldsT.modify(upperDoubled)
         )(
           env
         )
@@ -255,15 +217,6 @@ class CrossCarrierCompositionSpec extends Specification:
 
     (writeOk === true).and(diagOk)
   }
-
-  /** Compare two records via apache-avro's structural compare. Mirrors the equivalent helpers in
-    * the per-spec test files (`AvroPrismSpec.recordsEqual`, etc.); the public [[cats.Eq]] given for
-    * `IndexedRecord` does the same job but the per-spec helper keeps these comparisons independent
-    * of the cats `===` vs structural-`===` distinction.
-    */
-  private def recordsEqual(a: IndexedRecord, b: IndexedRecord): Boolean =
-    a.getSchema == b.getSchema &&
-      GenericData.get().compare(a, b, a.getSchema) == 0
 
 end CrossCarrierCompositionSpec
 

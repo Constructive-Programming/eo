@@ -87,10 +87,7 @@ class AvroBridgeSpec extends Specification:
       case Left(AvroFailure.BinaryParseFailed(_) | AvroFailure.DecodeFailed(_, _)) =>
         true === true: org.specs2.execute.Result
       case other =>
-        org
-          .specs2
-          .execute
-          .Failure(s"expected Left(decode failure), got $other"): org.specs2.execute.Result
+        unexpected("Left(decode failure)", other)
 
     noneOk.and(leftOk)
   }

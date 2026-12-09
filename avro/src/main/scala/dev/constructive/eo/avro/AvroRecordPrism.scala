@@ -1,10 +1,11 @@
-package dev.constructive.eo.avro
+package dev.constructive.eo
+package avro
 
 import cats.data.{Chain, Ior}
-import dev.constructive.eo.data.{Affine, Conditional, ConditionalMode}
-import dev.constructive.eo.optics.Optic
-import org.apache.avro.Schema
 import org.apache.avro.generic.IndexedRecord
+
+import data.{Affine, Conditional, ConditionalMode}
+import optics.Optic
 
 /** The `org.apache.avro.generic.IndexedRecord`-carried face of an [[AvroPrism]], whose writes can
   * be refused — reachable ONLY through [[AvroPrism.record]], never constructed directly:
@@ -45,26 +46,21 @@ import org.apache.avro.generic.IndexedRecord
   * asymmetric. A `Rejection` is never a legitimate record or focus: success and refusal are told
   * apart by one type test.
   */
-final class AvroRecordPrism[A] private[avro] (
-    private[avro] val focus: AvroFocus[A],
-    private[avro] val rootSchemaCached: Schema,
-    final val conditionalMode: ConditionalMode,
-) extends Optic[
+final class AvroRecordPrism[A] private[avro] (parent: AvroPrism[A])
+    extends Optic[
       IndexedRecord,
       Conditional[AvroFailure, IndexedRecord],
       A,
       Conditional[AvroFailure, A],
       Affine,
     ],
-      AvroOpticOps[A]:
+      AvroOpticOps[A](parent.focus, parent.conditionalMode, parent.rootSchemaCached):
 
   /** Structural leftover: `Fst[X]` is the miss's pass-through (the source when lenient, a rejection
     * when strict or when the focus does not decode), `Snd[X]` the single-walk writer captured by
     * [[to]].
     */
   type X = AvroFocus.Seam[A]
-
-  override protected def rootSchema: Schema = rootSchemaCached
 
   // ---- Abstract Optic members ---------------------------------------
 
@@ -75,11 +71,11 @@ final class AvroRecordPrism[A] private[avro] (
     * returned as is; a `Miss` returns its pass-through.
     */
   def from(aff: Affine[X, Conditional[AvroFailure, A]]): Conditional[AvroFailure, IndexedRecord] =
-    aff.fold(identity, (write, b) => Conditional.rebuildWith(b)(write))
+    AvroFocus.rebuild(aff)
 
   /** This face with another [[dev.constructive.eo.data.ConditionalMode]]; same path and codec. */
   def withConditionalMode(mode: ConditionalMode): AvroRecordPrism[A] =
-    new AvroRecordPrism[A](focus, rootSchemaCached, mode)
+    parent.withConditionalMode(mode).record
 
   // ---- Read surface --------------------------------------------------
 
@@ -87,7 +83,7 @@ final class AvroRecordPrism[A] private[avro] (
     * through the Ior channel.
     */
   def get(input: IndexedRecord | Array[Byte] | String): Ior[Chain[AvroFailure], A] =
-    AvroCodec.parseInputIor(input, rootSchemaCached).flatMap(focus.readIor)
+    AvroCodec.parseInputIor(input, rootSchema).flatMap(focus.readIor)
 
   /** Encode `a` standalone into the codec's `IndexedRecord` payload — [[AvroFailure.EncodeRefused]]
     * when the codec refuses, [[AvroFailure.NotARecord]] when its encoding is not a record. Lawful
@@ -100,22 +96,5 @@ final class AvroRecordPrism[A] private[avro] (
       case rec: IndexedRecord => rec
       case _                  => Conditional.reject(AvroFailure.NotARecord(focus.terminalStep))
     }
-
-  // ---- AvroOpticOps wiring -------------------------------------------
-
-  override protected def writeRecord(
-      record: IndexedRecord,
-      f: A => Written[A],
-  ): Written[IndexedRecord] =
-    focus.write(record, f, conditionalMode)
-
-  override protected def transformRecord(
-      record: IndexedRecord,
-      f: IndexedRecord => IndexedRecord,
-  ): Written[IndexedRecord] =
-    focus.transform(record, f, conditionalMode)
-
-  override protected def createRecord(record: IndexedRecord, a: A): Written[IndexedRecord] =
-    focus.create(record, a, conditionalMode)
 
 end AvroRecordPrism

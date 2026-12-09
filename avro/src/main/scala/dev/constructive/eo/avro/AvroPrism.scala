@@ -1,11 +1,12 @@
-package dev.constructive.eo.avro
+package dev.constructive.eo
+package avro
 
 import scala.language.dynamics
 
-import dev.constructive.eo.data.{Affine, Conditional, ConditionalMode}
-import dev.constructive.eo.optics.Optic
 import java.util.Arrays
 import org.apache.avro.Schema
+
+import data.{Affine, Conditional, ConditionalMode}
 
 /** Optic from the Avro BINARY WIRE FORM to a native type `A`, whose writes can be refused — the
   * wire bytes are the default carrier:
@@ -146,13 +147,7 @@ final class AvroPrism[A] private[avro] (
     private[avro] val focus: AvroFocus[A],
     private[avro] val rootSchemaCached: Schema,
     final val conditionalMode: ConditionalMode,
-) extends Optic[
-      Array[Byte],
-      Conditional[AvroFailure, Array[Byte]],
-      A,
-      Conditional[AvroFailure, A],
-      Affine,
-    ],
+) extends AvroBytesOptic[AvroBytes, A, Affine],
       Dynamic:
 
   /** Structural leftover: `Fst[X]` is what a miss returns (the payload, or a rejection), `Snd[X]`
@@ -160,15 +155,10 @@ final class AvroPrism[A] private[avro] (
     */
   type X = (Written[Array[Byte]], (Array[Byte], AvroBinaryCursor.BinarySpan))
 
-  /** The focus's storage path (`path` for a Leaf focus, `parentPath` for a Fields focus). Used by
-    * the byte walk, the `widenPath*` helpers, and tests that introspect the cursor position.
+  /** The focus's storage path (the parent record's for a Fields focus). Used by the byte walk, the
+    * `widenPath*` helpers, and tests that introspect the cursor position.
     */
-  private[avro] def path: Array[PathStep] = focus match
-    case l: AvroFocus.Leaf[A]   => l.path
-    case f: AvroFocus.Fields[A] => f.parentPath
-
-  /** Codec accessor — the slice decode / splice encode side of the focus. */
-  private[avro] def codec: AvroCodec[A] = focus.codec
+  private[avro] def path: Array[PathStep] = focus.path
 
   /** Dynamic field sugar — `codecPrism[Person].name` lowers to `codecPrism[Person].field(_.name)`
     * via the macro. Shadowed by real members ([[record]], `field`, `at`, …); use the explicit
@@ -213,7 +203,7 @@ final class AvroPrism[A] private[avro] (
           // name before decoding (a whole-parent decode through the NT codec misreads or fails
           // whenever the NT's names or arity diverge; see AvroBinaryCursor.decodeFieldsProjection).
           case f: AvroFocus.Fields[A] => AvroBinaryCursor.decodeFieldsProjection(bytes, span, f)
-          case _: AvroFocus.Leaf[A]   => AvroBinaryCursor.decodeSlice(bytes, span, codec)
+          case _: AvroFocus.Leaf[A]   => AvroBinaryCursor.decodeSlice(bytes, span, focus.codec)
         decoded match
           case Right(a) => new Affine.Hit[X, A]((bytes, span), a)
           case Left(t)  =>
@@ -248,7 +238,7 @@ final class AvroPrism[A] private[avro] (
     *   codecPrism[Person].field(_.name).record.modify(_.toUpperCase)(record)
     * }}}
     */
-  def record: AvroRecordPrism[A] = new AvroRecordPrism[A](focus, rootSchemaCached, conditionalMode)
+  def record: AvroRecordPrism[A] = new AvroRecordPrism[A](this)
 
   // ---- Byte-span surface (slice / graft) -----------------------------
   //
@@ -337,7 +327,7 @@ final class AvroPrism[A] private[avro] (
           declIdx,
           caseNames,
           "AvroPrism.field",
-          parent => AvroProbe.fieldName(codec, codecB, slots, declIdx, parent),
+          focus.fieldProbe(codecB, slots, declIdx),
         )
       )
     )
@@ -412,7 +402,7 @@ final class AvroPrism[A] private[avro] (
         declIdxs(i),
         caseNames,
         "AvroPrism.fields",
-        parent => AvroProbe.fieldNameByChange(codec, slots, declIdxs(i), parent),
+        parent => AvroProbe.fieldNameByChange(focus.codec, slots, declIdxs(i), parent),
       )
     )
 
@@ -421,8 +411,8 @@ final class AvroPrism[A] private[avro] (
     new AvroTraversal[B](
       path,
       new AvroFocus.Leaf[B](Array.empty[PathStep], codecB),
-      rootSchemaCached,
       conditionalMode,
+      rootSchemaCached,
     )
 
 end AvroPrism
