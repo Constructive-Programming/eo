@@ -24,7 +24,7 @@ morphing from one carrier to another, sometimes hand-rolling
   — why an optic is a plain value with an exposed carrier, and why
   that suits an eager language.
 - [Carriers](carriers.md) — the shape in the middle of each optic, and
-  the typeclasses that decide what it can do.
+  the typeclasses that decide what each can do.
 - [Composition](composition.md) — one `.andThen` within a carrier and
   across carriers, and the bridge graph behind it.
 - [Capabilities](capabilities.md) — consume via capability, construct
