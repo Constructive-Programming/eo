@@ -21,7 +21,7 @@ choices buys something at *your* call site:
 - **Efficiency.** Optic operations compile down to plain function
   composition wherever possible. The fused `inline` composers mean a
   deeply composed optic dispatches like hand-written code instead of
-  a chain of allocated closures — on the [benchmarks](benchmarks.md),
+  a chain of allocated closures — on the [benchmarks](benchmarks/README.md),
   composed getters and modifies run ~2× faster than the equivalent
   Monocle composition at depth 6, and `each`-style traversals reach
   ~3–6× from a few hundred elements up (Monocle wins some single-hop
@@ -273,7 +273,7 @@ splice-writes on encoded data with no full decode/re-encode cycle.
 Monocle's `monocle.function.Plated` keeps its recursion simple and
 direct — which reads beautifully, but overflows the stack on
 degenerate spines (`transform` / `universe` on a deep chain; see the
-[benchmarks](benchmarks.md)). eo's `Plated` trades that
+[benchmarks](benchmarks/README.md)). eo's `Plated` trades that
 simplicity for stack safety: it clears a 100k-deep spine —
 `transform` / `everywhere` on a call-stack/heap-machine hybrid, the
 reads on a worklist, `rewrite` trampolined through `cats.Eval`.

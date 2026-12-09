@@ -1,170 +1,4 @@
-# Quality Assurance
-
-`eo` is mostly a *type-level* library: a large part of its correctness is
-discharged by the compiler before any test runs. The quality signals it tracks
-reflect that, in roughly increasing cost-to-fool order:
-
-1. **Types as tests** — the [composition matrix](#composition-matrix) pins, at
-   compile time, exactly which optic families compose with which (and at what
-   strength), and which combinations are deliberately rejected. A regression
-   that loosened or broke the lattice fails to compile.
-2. **Fixed-index footprint** — `Indexed` uses dedicated full-grid
-   composition, not the classical carrier seams. Its pinned
-   [footprint](#the-indexed-footprint) is separate.
-3. **Discipline law suites** — `eo-laws` defines the optic and typeclass
-   laws; `eo-tests` and the integration modules run them against concrete
-   instances.
-4. **Statement / branch [coverage](#coverage)** (scoverage) — the project's
-   primary runtime-quality signal. The 2026-12-04 aggregate is 90.4 % of
-   statements and 83.9 % of branches. What stays uncovered is mostly pure
-   type-level machinery with no runtime footprint, or code reachable only
-   once a downstream carrier instance is added.
-5. **[Mutation testing](#mutation-testing)** (stryker4s) — the strongest and
-   most expensive signal, and the one that historically did *not* pay its way
-   here. It was reintroduced once the `schemes` module grew real runtime
-   machinery (the `ArrayBuffer`-stack fold machine, the effectful M-drivers, `PSVec`)
-   and the opaque-carrier compose work added runtime dispatch to `core`.
-
-The numbers below are regenerated from the live reports by
-[`site/tools/gen-qa-report.py`](https://github.com/Constructive-Programming/eo/blob/main/site/tools/gen-qa-report.py);
-see [Regenerating these numbers](#regenerating-these-numbers).
-
-## Composition matrix
-
-Every `(outer family ∘ inner family)` pair either composes — *import-free and
-without a type ascription*, landing at the strength described in the
-[optic taxonomy](optics/README.md) — or it does **not** compile, because the cell is
-void by design (building through a non-invertible optic, writing through a
-read-only one, reading through a write-only one). The grid is the pass/fail
-projection of
-[`CompositionMatrixSpec`](https://github.com/Constructive-Programming/eo/blob/main/tests/src/test/scala/dev/constructive/eo/CompositionMatrixSpec.scala),
-which is the single source of truth — if a cell starts needing an import or an
-ascription, that spec goes red.
-
-<!-- BEGIN GENERATED: matrix -->
-
-| outer ∘ inner | iso | lens | prism | optional | trav | getter | affold | fold | modify | review | unfold |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| **iso** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| **lens** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ |
-| **prism** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| **optional** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ |
-| **trav** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ |
-| **getter** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ |
-| **affold** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ |
-| **fold** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ |
-| **modify** | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ |
-| **review** | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
-| **unfold** | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
-
-*✓ composes import-free at the strength shown in the [optic taxonomy](optics/README.md); ✗ does not compile (void by design — building through a read-only optic, reading through a write-only one, etc.). 87 composing / 34 void cells, pinned by `CompositionMatrixSpec`.*
-
-*✓ is a **typing claim**: the chain resolves with no expected-type ascription and no `given` imports, landing at the family shown. It does not say the composite is *behaved* — runtime semantics are pinned by behaviour specs (`MultiFocusCrossFamilySpec` for the container carrier's composition rules). The grid is also carrier-level: `trav` and `fold` describe `MultiFocus[PSVec]` (the `Traversal` class, `each`, `Plated`); the fixed-index `Indexed` prototype has its own table below.*
-
-<!-- END GENERATED: matrix -->
-
-### The Indexed footprint
-
-`trav` and `fold` in the grid above mean `MultiFocus[PSVec]` — the
-Traversal container carrier. `Indexed` instead extends `Optic`
-over `GlassF[I] = [X, A] =>> (context: X, values: I => A)` with
-existential residual `X`. `Indexed.Grate` fixes `X = Unit` for monomorphic
-optics; `Indexed.PGrate` does the same for polymorphic optics.
-Its dedicated `andThen` uses product indexes, but no generic
-classical-family bridges or `AssociativeFunctor[GlassF[I]]` are
-installed. Rejected seams describe today's API, not a proof that
-every possible explicit bridge is structurally impossible.
-The supported `glass.andThen(modify)` direction uses the existing
-writable-outer `Optic` extension, not a Glass Composer bridge;
-`modify.andThen(glass)` is not supported.
-
-<p align="center">
-  <a href="optics/indexed.md">Indexed reference</a> ·
-  <a href="optics/multifocus.md#composition-limits">Composition limits</a>
-</p>
-
-<!-- BEGIN GENERATED: grate -->
-
-| family `f` | `f` ∘ grate | grate ∘ `f` |
-|---|---|---|
-| **iso** | ✗ | ✗ |
-| **lens** | ✗ | ✗ |
-| **prism** | ✗ | ✗ |
-| **optional** | ✗ | ✗ |
-| **trav** | ✗ | ✗ |
-| **getter** | ✗ | ✗ |
-| **affold** | ✗ | ✗ |
-| **fold** | ✗ | ✗ |
-| **modify** | ✗ | ✓ |
-| **review** | ✗ | ✗ |
-| **unfold** | ✗ | ✗ |
-| **grate** | ✓ | ✓ |
-
-*The fixed-index `Indexed` prototype, constructed with `Indexed.representable`: 3 composing / 21 void cells, pinned by `GrateShapeSpec`.
-Full-grid glass composition retains both index axes; it does not sample a representative coordinate or compare indexes. An Iso can be constructed explicitly with `Indexed.iso`, which has a `Unit` index; this is not an automatic bridge from the classical Iso family. A ✗ cell records the current API's unsupported seam, not a proof that such an optic cannot exist. Runtime round trips, polymorphic writes and reassociated nested grids are exercised by `GlassSpec`.*
-
-<!-- END GENERATED: grate -->
-
-The two tables answer different questions: the grid covers classical
-composition, while this table records the current `Indexed` seams. Cell
-verdicts come from [`GrateShapeSpec`](https://github.com/Constructive-Programming/eo/blob/main/tests/src/test/scala/dev/constructive/eo/GrateShapeSpec.scala)
-(compile-level); runtime evidence comes from
-[`GlassSpec`](https://github.com/Constructive-Programming/eo/blob/main/core/src/test/scala/dev/constructive/eo/GlassSpec.scala):
-round trips, arbitrary tabulations, full-grid writes and reassociated
-composition. Passing tests are evidence, not universal proof of the
-constructor laws. Unit-context composition normalization remains open.
-
-## Coverage
-
-Statement and branch coverage per package, from the cross-module scoverage
-**aggregate** (`sbt coverageAll`). `BC/SC` is the branch-coverage ÷
-statement-coverage ratio — a value well below 1 flags a package whose
-conditionals are under-exercised relative to its straight-line code, even when
-its statement coverage looks healthy. Packages with no branch statements show
-`—`.
-
-<!-- BEGIN GENERATED: coverage -->
-
-| Package | Statements | Stmt&nbsp;% | Branches | Branch&nbsp;% | BC/SC |
-|---|--:|--:|--:|--:|--:|
-| `dev.constructive.eo` | 47/50 | 94.0% | 2/2 | 100.0% | 1.06 |
-| `dev.constructive.eo.accessor` | 8/8 | 100.0% | — | — | — |
-| `dev.constructive.eo.avro` | 2607/2891 | 90.2% | 555/665 | 83.5% | 0.93 |
-| `dev.constructive.eo.avro.circe` | 254/266 | 95.5% | 47/51 | 92.2% | 0.97 |
-| `dev.constructive.eo.avro.jsoniter` | 404/431 | 93.7% | 91/103 | 88.3% | 0.94 |
-| `dev.constructive.eo.avro.vulcan` | 334/414 | 80.7% | 85/115 | 73.9% | 0.92 |
-| `dev.constructive.eo.chimney` | 81/95 | 85.3% | 8/13 | 61.5% | 0.72 |
-| `dev.constructive.eo.circe` | 643/804 | 80.0% | 136/181 | 75.1% | 0.94 |
-| `dev.constructive.eo.compose` | 123/144 | 85.4% | 11/14 | 78.6% | 0.92 |
-| `dev.constructive.eo.data` | 1066/1159 | 92.0% | 186/199 | 93.5% | 1.02 |
-| `dev.constructive.eo.forgetful` | 26/26 | 100.0% | — | — | — |
-| `dev.constructive.eo.generics` | 965/1106 | 87.3% | 203/243 | 83.5% | 0.96 |
-| `dev.constructive.eo.iron` | 28/28 | 100.0% | 6/6 | 100.0% | 1.00 |
-| `dev.constructive.eo.jsoniter` | 909/919 | 98.9% | 228/230 | 99.1% | 1.00 |
-| `dev.constructive.eo.kyo` | 233/270 | 86.3% | 39/50 | 78.0% | 0.90 |
-| `dev.constructive.eo.kyo.schema` | 194/238 | 81.5% | 52/75 | 69.3% | 0.85 |
-| `dev.constructive.eo.laws` | 212/212 | 100.0% | 6/6 | 100.0% | 1.00 |
-| `dev.constructive.eo.laws.data` | 29/29 | 100.0% | — | — | — |
-| `dev.constructive.eo.laws.data.discipline` | 21/21 | 100.0% | — | — | — |
-| `dev.constructive.eo.laws.discipline` | 268/268 | 100.0% | 3/3 | 100.0% | 1.00 |
-| `dev.constructive.eo.laws.discipline.internal` | 42/44 | 95.5% | 1/2 | 50.0% | 0.52 |
-| `dev.constructive.eo.laws.eo` | 95/95 | 100.0% | — | — | — |
-| `dev.constructive.eo.laws.eo.discipline` | 141/147 | 95.9% | — | — | — |
-| `dev.constructive.eo.laws.typeclass` | 52/52 | 100.0% | — | — | — |
-| `dev.constructive.eo.laws.typeclass.discipline` | 58/58 | 100.0% | — | — | — |
-| `dev.constructive.eo.optics` | 1029/1175 | 87.6% | 144/171 | 84.2% | 0.96 |
-| `dev.constructive.eo.schemes` | 634/663 | 95.6% | 123/134 | 91.8% | 0.96 |
-| `dev.constructive.eo.schemes.laws` | 112/112 | 100.0% | — | — | — |
-| `dev.constructive.eo.schemes.laws.discipline` | 61/61 | 100.0% | — | — | — |
-| `dev.constructive.eo.spark` | 838/915 | 91.6% | 83/105 | 79.0% | 0.86 |
-| `dev.constructive.eo.zio` | 102/106 | 96.2% | 3/4 | 75.0% | 0.78 |
-| `dev.constructive.eo.zio.json` | 162/183 | 88.5% | 45/61 | 73.8% | 0.83 |
-| `dev.constructive.eo.zio.prelude` | 23/37 | 62.2% | 7/12 | 58.3% | 0.94 |
-| `dev.constructive.eo.zio.schema` | 175/224 | 78.1% | 39/63 | 61.9% | 0.79 |
-
-<!-- END GENERATED: coverage -->
-
-## Mutation testing
+# Mutation testing
 
 stryker4s mutates each module's `main` sources and re-runs that module's own
 test suite per mutant. *Score (total)* counts no-coverage mutants against the
@@ -181,7 +15,7 @@ survivors (in `laws`, 99 of 101 unfiltered survivors were rule-set name
 labels). They appear as *Ignored* in the HTML reports and are counted in no
 score.
 
-Caveats that keep the table honest:
+Caveats on the table:
 
 - **`core`** — its behavioural suite lives in the separate `tests/` module
   (which depends on `laws` and `generics`, so core can't `dependsOn` it back —
@@ -306,7 +140,7 @@ one with **no report**: the first renders `n/a`, the second an em-dash.
 failure where there is no bar to fail.
 
 
-### Known equivalent mutants
+## Known equivalent mutants
 
 A mutation score is not a coverage target: some mutants are **equivalent** —
 the mutated program computes the same observable value as the original, so *no*
@@ -321,7 +155,7 @@ line has moved rather than trusting it. Lines below are the current tree's;
 all 40 are still present (survived or timed out) in the 2026-12-04 report,
 which ran a few commits earlier, so its own line numbers can differ by a few.
 
-#### `core` — 18 (16 of its 44 survivors, 2 of its 5 timeouts)
+### `core` — 18 (16 of its 44 survivors, 2 of its 5 timeouts)
 
 Every one is a perf fast path whose general path computes the same value. Not
 certified here: the remaining survivors, in code added since the last triage —
@@ -354,7 +188,7 @@ A deep-`transform` test is still worth having as a **stack-safety** test — but
 it will not kill the four `Plated:250` mutants, so it must be justified on its
 own terms.
 
-#### `circe` — 4 (all of circe's survivors)
+### `circe` — 4 (all of circe's survivors)
 
 Measured on 2026-12-08, after the fallible-write rework (`project
 circeIntegrationJVM; stryker`): 54 killed, 4 survived, none uncovered. The
@@ -375,7 +209,7 @@ The *other* copy of the array-bounds check in this file (`JsonWalk.scala:53`,
 `JsonIndexBoundsSpec` drove only the write twin, and a differential oracle
 killed all six of its variants in 2026-09.
 
-#### `schemes` — 8 of 29
+### `schemes` — 8 of 29
 
 All eight are in
 [`UntypedSchemes.scala`](https://github.com/Constructive-Programming/eo/blob/main/schemes/src/main/scala/dev/constructive/eo/schemes/UntypedSchemes.scala),
@@ -394,7 +228,7 @@ added in 2026-12.
 | `UntypedSchemes.scala` | 180:10 | `k == 0` → `false` | As 110:10, with `alg` in place of `combine`. |
 | `UntypedSchemes.scala` | 207:10 | `arr.length == 0` → `false` (`foldInPlaceHeap.enter`) | As 138:10. |
 
-#### `jsoniter` — 8 of 62
+### `jsoniter` — 8 of 62
 
 | file | line:col | mutation | why it cannot be killed |
 |---|---|---|---|
@@ -419,7 +253,7 @@ and is in fact killable, because with `>` the left disjunct is dead-false at
 `pos == length` checked individually** before it may be called equivalent —
 which is why those rows are absent from the table above.
 
-#### Timeout oscillation
+### Timeout oscillation
 
 A handful of the builder mutants (`IntArrBuilder:17:8` / `17:12`,
 `ObjArrBuilder:17:8` / `17:12`, `IntArrBuilder:28:10 → true`,
@@ -429,33 +263,3 @@ which sometimes trips the per-mutant timeout and sometimes does not. Both
 statuses are equivalent-mutant outcomes, but only `Timeout` counts as
 *detected*, so a module's survivor count can move by one or two with no change
 to the suite. Do not read such a delta as a regression.
-
-
-## Regenerating these numbers
-
-```sh
-# Statement / branch coverage (cross-module aggregate):
-SBT_OPTS="-Xmx6g" sbt coverageAll
-#   → target/scala-3.9.0/scoverage-report/  (HTML + scoverage.xml)
-
-# Mutation testing across the runtime-logic modules:
-SBT_OPTS="-Xmx6g" sbt mutationAll
-#   → <module>/target/stryker4s-report/<ts>/  (index.html + report.json)
-
-# Rewrite the tables above from those reports + CompositionMatrixSpec:
-python3 site/tools/gen-qa-report.py            # in place
-python3 site/tools/gen-qa-report.py --check     # CI: non-zero if stale
-```
-
-Both aliases relax the always-on `-Werror` (`tlFatalWarnings`) first, since
-instrumented sources can surface `-Wunused` warnings; the larger heap is
-because the `set` reapply re-evaluates the Laika docs settings. Mutation runs
-use `project <m>; stryker`; the module-scoped `<m>/stryker` form works too
-(upstream fixed it in 0.20.4 — before that it resolved `loadedTestFrameworks`
-from the aggregating root project and marked every mutant `NoCoverage`) — see
-[`project/plugins.sbt`](https://github.com/Constructive-Programming/eo/blob/main/project/plugins.sbt).
-
-The [`quality.yml`](https://github.com/Constructive-Programming/eo/blob/main/.github/workflows/quality.yml)
-workflow runs all three on every release tag (and on demand via
-`workflow_dispatch`), uploading the HTML reports and the regenerated tables as
-build artifacts.

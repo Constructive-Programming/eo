@@ -8,7 +8,7 @@ macros — `lens`, `prism`, and `plate` — inspect your case classes and enums 
 typeclass to summon, no per-field wiring to keep in sync as the type evolves.
 What they generate is the same `new S(...)` construction and pattern match you'd
 have typed yourself, so a derived optic runs as fast as a hand-written one (it
-matches Monocle's specialised classes — see the [benchmarks](../benchmarks.md))
+matches Monocle's specialised classes — see the [benchmarks](../benchmarks/optics.md))
 while collapsing to a single readable line.
 
 And because each macro returns an ordinary `Optic` value, the payoff goes beyond
@@ -174,7 +174,7 @@ ageNameIso.reverseGet(rev)
 
 ## Composing derived optics into pipelines
 
-A derived optic is just a value of type `Optic[…]`, and that's what makes the
+A derived optic is a value of type `Optic[…]`, and that's what makes the
 generics module more than a typing shortcut. Three things compose with it for
 free:
 
@@ -294,7 +294,7 @@ intP.to("hi": Int | String)
 
 ### Composition with Lens chains
 
-`prism ∘ lens` works naturally through `Composer` bridges — but note what the
+`prism ∘ lens` composes through `Composer` bridges — but note what the
 composite *is*: a lens drilled through a prism can miss (the shape might be a
 `Square`), so the result auto-upgrades to the `Affine` carrier. That's why the
 `import dev.constructive.eo.data.Affine` below is load-bearing — the composed
@@ -311,7 +311,7 @@ val circleCoordsX =
 ```
 
 An `Affine` optic has no total `.get` — read through `.getOption`, and writes
-(`.modify` / `.replace`) simply no-op on the miss branch:
+(`.modify` / `.replace`) return the source unchanged on the miss branch:
 
 ```scala mdoc
 circleCoordsX.getOption(Shape2.Circle(Coords(3, 4), 1.0))
@@ -395,7 +395,7 @@ root sort (`Stm` in, `Stm` out) while walking the whole `Lang` tree; writing one
 member sort is a `prism[Lang, Member]` composed after it, whose miss branch is
 exactly the paper's `purePlate` pass-through.
 
-One honesty note: writes rebuild each slot at the member type it was declared
+One caveat: writes rebuild each slot at the member type it was declared
 with, so a `Lang => Lang` rule that swaps sorts (a `Var` into an `Expr` slot)
 *keeps the original* rather than crashing. That holds for every slot kind —
 direct fields and each element of an `Option` / `List` / `Vector` / `ArraySeq`

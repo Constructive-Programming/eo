@@ -47,7 +47,7 @@ on the hot path:
 
 Numbers from the
 [`JsoniterBench`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/src/main/scala/dev/constructive/eo/bench/JsoniterBench.scala)
-suite — see [benchmarks → JsoniterBench](../benchmarks.md) for the full
+suite — see [benchmarks → JsoniterBench](../benchmarks/integrations.md) for the full
 table with confidence intervals and caveats. eo-circe's column includes
 parsing the bytes, which is O(document), so the scalar speedups widen
 with size: the jsoniter read is flat, and its write is an O(bytes)
@@ -305,7 +305,7 @@ User(7, "a@x.org", "free").replace[String]("pro")
 The corners that trip a mechanical migration:
 
 - **Optional fields**: `JsonCodecMaker` omits `None` on the wire, so an
-  absent field is simply a Miss — `.headOption` returns `None`, writes
+  absent field is a Miss — `.headOption` returns `None`, writes
   pass through. There is no way to *add* a missing field through a
   prism (splice needs a span); keep a template with the field present,
   or fall through to eo-circe for structural edits.
@@ -318,7 +318,7 @@ The corners that trip a mechanical migration:
   prisms, two `.headOption` calls) rather than looking for a
   full-record decoder — if you find yourself wanting the whole record,
   that's mode 1, and `JsoniterPrism[A]` (or plain `readFromArray`) is
-  the honest spelling.
+  the direct spelling.
 
 ## JsoniterTraversal
 

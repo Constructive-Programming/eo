@@ -34,7 +34,7 @@ proof of capability contracts across modules
 
 The whole ladder runs at hand-written speed — fused hot paths match
 or beat what's currently done on large systems, and capability calls
-dispatch into the same fused methods ([Benchmarks](benchmarks.md)).
+dispatch into the same fused methods ([Benchmarks](benchmarks/README.md)).
 
 Current version: @VERSION@.
 
@@ -102,7 +102,8 @@ library's core habit: [Capabilities](decisions/capabilities.md).
 - [Optics reference](optics/README.md) — one page per family, with
   runnable examples and the compiler-pinned 11-family
   [composition matrix](optics/README.md#composition-matrix). Also there:
-  [fallible writes and builds](optics/fallible.md),
+  [fallible writes and builds](optics/fallible.md) and their result
+  type [Conditional](optics/conditional.md),
   [MultiFocus](optics/multifocus.md) (container traversal and
   aggregation), [Indexed: Grates and Glasses](optics/indexed.md)
   (fixed-index tabulations) and
@@ -136,3 +137,6 @@ library's core habit: [Capabilities](decisions/capabilities.md).
   tree, AST, or JSON document.
 - [Migrating from Monocle](migration-from-monocle.md) — a
   translation table + where EO diverges.
+- [References](references/README.md) — the consultancy behind eo, the
+  sister projects (cardinality, Fixed), the assumptions and limits, and
+  the bibliography.

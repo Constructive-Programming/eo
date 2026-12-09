@@ -14,3 +14,7 @@
 /indexed.html /optics/indexed.html 301
 /schemes.html /optics/schemes.html 301
 /generics.html /integrations/generics.html 301
+
+# The benchmarks and quality-assurance pages became sections.
+/benchmarks.html /benchmarks/index.html 301
+/quality-assurance.html /quality-assurance/index.html 301

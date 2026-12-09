@@ -12,17 +12,22 @@ profunctor argument through the universal quantifier.
 
 The **existential** presentation flips the quantifier: a carrier
 `F[_, _]` and an existential witness `X` are *exposed* rather
-than quantified over. The optic is then a plain pair of
-functions:
+than quantified over. The optic is then the following pair
+of functions:
 
 ```scala
 (S => F[X, A], F[X, B] => T)
 ```
 
+Marco Perone's [Existential optics](https://www.tweag.io/blog/2022-05-05-existential-optics/)
+(Tweag, 2022) sets out this encoding; Mitchell Riley's
+[Categories of Optics](https://arxiv.org/abs/1809.00738) gives its theory.
+See the [bibliography](../references/bibliography.md) for the other sources.
+
 Written as a value — not a method. That one shift has three
 consequences:
 
-1. **Every optic is a plain `trait` instance.** No polymorphic
+1. **Every optic is a `trait` instance.** No polymorphic
    method invocation at the call site, no inlining-visible
    typeclass dispatch through a forall.
 2. **The carrier exposes capability.** Whether you can `get`
@@ -76,7 +81,7 @@ defeats. You get back an opaque `S => T` that the compiler can't
 see through.
 
 The existential encoding moves the binding *earlier*. By exposing
-the carrier `F` and witness `X` as a plain value
+the carrier `F` and witness `X` as a value
 `(S => F[X, A], F[X, B] => T)` instead of quantifying over them,
 each optic is a concrete `trait` instance with a known carrier,
 and each family ships a concrete specialisation
@@ -88,7 +93,7 @@ fuses its hot-path `modify`. The result is monomorphic call sites
 the JIT inlines, intermediate carrier values escape analysis can
 stack-allocate or remove, and no per-call re-instantiation through
 a quantifier — the shape an eager runtime can actually optimise.
-The [benchmarks](../benchmarks.md) bear this out: EO matches or beats
+The [benchmarks](../benchmarks/README.md) bear this out: EO matches or beats
 Monocle's hand-specialised classes on the single-optic hot paths,
 without writing a bespoke method per family.
 

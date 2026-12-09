@@ -59,9 +59,11 @@ val mainStreet = wrappedMaybe.andThen(mainOnly)
 `Composer[Tuple2, Affine]` is one of the stdlib instances;
 [`dev.constructive.eo.data.Affine`](https://eo.constructive.dev/api/dev/constructive/eo/data/Affine$.html)
 ships it. Other bridges: `Tuple2 → ModifyF`, `Tuple2 →
-MultiFocus[F]`, `Either → Affine`, `Either → MultiFocus[F]`,
-`Affine → MultiFocus[F]`, `Direct → Tuple2`, `Direct →
-Either`, `Direct → MultiFocus[F]`.
+MultiFocus[F]`, `Either → Affine`, `Either → ModifyF`,
+`Either → MultiFocus[F]`, `Affine → ModifyF`, `Affine →
+MultiFocus[F]`, `MultiFocus[F] → ModifyF`, `Direct → Tuple2`,
+`Direct → Either`, `Direct → MultiFocus[F]`, and the
+`Forget[F]` bridges below.
 
 The transitive `Composer.chainViaTuple2` given lets you hop
 across two bridges using `Tuple2` as the fixed intermediate.
@@ -105,7 +107,9 @@ flowchart LR
   Tuple2 --> ModifyF
   Tuple2 --> MFocus
   Either --> Affine
+  Either --> ModifyF
   Either --> MFocus
+  Affine --> ModifyF
   Affine --> MFocus
   ForgetF --> MFocus
   MFocus --> ModifyF

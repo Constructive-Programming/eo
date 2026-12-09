@@ -475,7 +475,7 @@ Reproduce with `sbt "demoUplcJvmBench/Jmh/run -prof gc"`.
 Scalus has its own experimental JIT (`scalus-uplc-jit-compiler`, built on Scala 3
 staging). This demo is independent of it; its point is the shape — one optic
 from bytes to bytes, a typed middle you can read — and a differential harness
-that keeps it honest.
+that checks it against the reference machine.
 
 ## Running it
 

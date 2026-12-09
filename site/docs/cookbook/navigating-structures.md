@@ -163,7 +163,7 @@ Performance: the `PowerSeriesPrismBench` suite measures this
 shape at ~4.5× over a hand-rolled naive loop — and that's the
 published worst case for `each`, not the typical one. The
 per-benchmark curve lives in
-[benchmarks → PowerSeries with Prism inner](../benchmarks.md#powerseries-traversal-with-downstream-composition).
+[benchmarks → PowerSeries with Prism inner](../benchmarks/powerseries.md).
 
 **Source:** Penner — *Optics By Example* ch. 8 (Traversal
 Actions) + ch. 10 (Missing Values),
@@ -205,7 +205,7 @@ lineValue.foldMap(nt => nt.quantity * nt.price)(inventory)
 The focus arrives in selector order, so `nt.quantity` and
 `nt.price` are named — the lambda reads like the business rule it
 encodes. The same `lineValue` optic also writes (`.modify` to
-re-price every line); the fold is just the read-side escape. See
+re-price every line); the fold is the read-side escape. See
 [Generics → Multi-field Lens](../integrations/generics.md) for the full treatment
 of the NamedTuple focus.
 

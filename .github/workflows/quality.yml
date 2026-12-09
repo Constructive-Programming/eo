@@ -1,5 +1,5 @@
 # Quality report: cross-module coverage (scoverage) + mutation testing
-# (stryker4s), with the site/docs/quality-assurance.md tables regenerated from
+# (stryker4s), with the site/docs/quality-assurance/ tables regenerated from
 # the live reports.
 #
 # Deliberately hand-written and OUTSIDE the sbt-github-actions-generated
@@ -138,14 +138,14 @@ jobs:
             'set LocalProject("coreJVM")/Test/definedTests ++= (LocalProject("testsJVM")/Test/definedTests).value' \
             'set LocalProject("coreJVM")/Test/fullClasspath ++= (LocalProject("testsJVM")/Test/fullClasspath).value' \
             "project coreJVM" stryker \
-            || echo "::warning title=stryker::mutation run failed for core (see log / quality-assurance.md notes)"
+            || echo "::warning title=stryker::mutation run failed for core (see log / quality-assurance/mutation-testing.md notes)"
           echo "::endgroup::"
           echo "::group::stryker laws (with borrowed tests/ suite)"
           sbt -batch "set ThisBuild/tlFatalWarnings := false" \
             'set LocalProject("lawsJVM")/Test/definedTests ++= (LocalProject("testsJVM")/Test/definedTests).value' \
             'set LocalProject("lawsJVM")/Test/fullClasspath ++= (LocalProject("testsJVM")/Test/fullClasspath).value' \
             "project lawsJVM" stryker \
-            || echo "::warning title=stryker::mutation run failed for laws (see log / quality-assurance.md notes)"
+            || echo "::warning title=stryker::mutation run failed for laws (see log / quality-assurance/mutation-testing.md notes)"
           echo "::endgroup::"
           # Keep this list in step with the `mutationAll` alias in build.sbt and
           # with MUTATION_MODULES in site/tools/gen-qa-report.py: a module missing
@@ -157,11 +157,11 @@ jobs:
                    jsoniterIntegrationJVM ironIntegrationJVM zioIntegrationJVM kyoIntegrationJVM chimneyIntegrationJVM; do
             echo "::group::stryker $p"
             sbt -batch "set ThisBuild/tlFatalWarnings := false" "project $p" stryker \
-              || echo "::warning title=stryker::mutation run failed for $p (see log / quality-assurance.md notes)"
+              || echo "::warning title=stryker::mutation run failed for $p (see log / quality-assurance/mutation-testing.md notes)"
             echo "::endgroup::"
           done
 
-      - name: Regenerate quality-assurance.md tables
+      - name: Regenerate quality-assurance tables
         run: python3 site/tools/gen-qa-report.py
 
       - name: Render summary
@@ -169,15 +169,14 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, pathlib, re
-          page = pathlib.Path("site/docs/quality-assurance.md")
+          qa = pathlib.Path("site/docs/quality-assurance")
           out = os.environ["GITHUB_STEP_SUMMARY"]
           with open(out, "a") as f:
               f.write("# Quality report\n\n")
-              if not page.exists():
-                  f.write("quality-assurance.md not found.\n")
-                  raise SystemExit(0)
-              txt = page.read_text(encoding="utf-8")
-              for marker, title in [("coverage", "Coverage"), ("mutation", "Mutation testing")]:
+              for marker, title, name in [("coverage", "Coverage", "coverage.md"),
+                                          ("mutation", "Mutation testing", "mutation-testing.md")]:
+                  page = qa / name
+                  txt = page.read_text(encoding="utf-8") if page.exists() else ""
                   m = re.search(
                       rf"<!-- BEGIN GENERATED: {marker} -->(.*?)<!-- END GENERATED: {marker} -->",
                       txt, re.DOTALL,
@@ -208,6 +207,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: quality-assurance-md
-          path: site/docs/quality-assurance.md
+          path: site/docs/quality-assurance/
           retention-days: 30
           if-no-files-found: warn

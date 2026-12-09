@@ -6,7 +6,7 @@ the [taxonomy](#family-taxonomy), the
 [composition matrix](#composition-matrix), the
 [read-only and write-only collapse](#read-only-and-write-only-collapse)
 and the [composition limits](#composition-limits). For the per-method
-reference see the Scaladoc.
+reference see the [Scaladoc](https://eo.constructive.dev/api/).
 
 Everything here is the **construction side** of the library's core
 doctrine — *consume via capability, construct via optic*. The
@@ -47,8 +47,10 @@ side, but not the round trip:
 Beyond the classical families:
 
 - [Fallible writes and builds](fallible.md) —
-  optics whose write or build can refuse: `Conditional[E, T]`,
-  `ConditionalOptional`, `ConditionalPrism`.
+  optics whose write or build can refuse: `ConditionalOptional`,
+  `ConditionalPrism`, and `.conditional[E]` on the total families.
+- [Conditional](conditional.md) — their result type,
+  `Conditional[E, T]`: the written value itself or a `Rejection`.
 - [MultiFocus](multifocus.md) — the container carrier behind
   traversal, aggregation and algebraic lenses.
 - [Indexed: Grates and Glasses](indexed.md) — a focus with a fixed
@@ -78,7 +80,7 @@ How to read it:
 
 - The **top layer** is read-only: Getter (total), AffineFold
   (fallible), Fold (multiple), each drawn as a bar **spanning the
-  whole source axis**. That span is honest, not decorative: read-only
+  whole source axis**. That span is meaningful, not decorative: read-only
   optics pin their write side to `Unit` — the *terminal* type, not
   the bottom type `Nothing` — and a function into `Unit` exists
   uniformly for every input, so the vestigial `from` is vacuously
@@ -131,7 +133,8 @@ How to read it:
   decode and encode may both fail; its `reverseGet` is the *fallible
   build* of the bottom layer. `Optional.conditional` gives a
   `ConditionalOptional`, whose refusing write needs the source. See
-  [Writes that can fail](fallible.md).
+  [Fallible writes and builds](fallible.md) and
+  [Conditional](conditional.md).
 
 `Affine` is the carrier shared by `Optional` (read and write) and
 `AffineFold` (read-only). `MultiFocus[F]` is the container multi-focus
@@ -170,7 +173,7 @@ The structure of the voids is the taxonomy speaking:
 - The **Review / Unfold columns** are void for every outer that cannot
   build totally (Lens, Optional, Traversal — their write-back needs a
   leftover the build-only inner never produces; Getter / AffineFold /
-  Fold — their back-focus is honestly `Unit`, so there is nothing to
+  Fold — their back-focus is `Unit`, so there is nothing to
   build *with*). Only the reversible outers (Iso, Prism, Review,
   Unfold) reach them.
 - The **Review / Unfold rows** mirror the columns: a build-only outer
@@ -188,7 +191,7 @@ the carrier-level bridge graph.
 The grid is **carrier-level**: `Traversal` is `MultiFocus[PSVec]`
 (`each`, `Plated`). `Indexed` uses `GlassF[I]` and dedicated
 product-index composition; its classical-family bridges are not
-installed. See [QA → The Indexed footprint](../quality-assurance.md#the-indexed-footprint).
+installed. See [QA → The Indexed footprint](../quality-assurance/composition-matrix.md#the-indexed-footprint).
 A ✓ asserts that a chain type-checks without import or ascription,
 not a universal proof of its runtime laws. Behaviour tests provide
 separate evidence.

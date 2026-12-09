@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the data tables on site/docs/quality-assurance.md.
+"""Regenerate the data tables on the site/docs/quality-assurance/ pages.
 
 Three tables, each written between a `<!-- BEGIN GENERATED: <id> -->` / `<!-- END GENERATED: <id> -->` marker pair so the hand-authored prose around
 
@@ -38,7 +38,14 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PAGE = os.path.join(ROOT, "site", "docs", "quality-assurance.md")
+QA_DIR = os.path.join(ROOT, "site", "docs", "quality-assurance")
+# Generated table id -> the page that carries its marker pair.
+PAGES = {
+    "matrix": "composition-matrix.md",
+    "grate": "composition-matrix.md",
+    "coverage": "coverage.md",
+    "mutation": "mutation-testing.md",
+}
 SPEC = os.path.join(
     ROOT, "tests", "src", "test", "scala", "dev", "constructive", "eo",
     "CompositionMatrixSpec.scala",
@@ -91,7 +98,7 @@ def splice(page: str, marker: str, body: str) -> str:
     end = f"<!-- END GENERATED: {marker} -->"
     pat = re.compile(re.escape(begin) + r".*?" + re.escape(end), re.DOTALL)
     if not pat.search(page):
-        raise SystemExit(f"marker pair for '{marker}' not found in {PAGE}")
+        raise SystemExit(f"marker pair for '{marker}' not found in {PAGES[marker]}")
     # The blank lines are load-bearing: Laika only recognises the pipe table
     # as a table if it starts its own block — glued to the marker line it
     # parses as paragraph continuation text.
@@ -151,7 +158,7 @@ def gen_matrix() -> str:
         rows.append("| " + " | ".join(line) + " |")
     legend = (
         f"\n*✓ composes import-free at the strength shown in the "
-        f"[optic taxonomy](optics/README.md); ✗ does not compile (void by design — "
+        f"[optic taxonomy](../optics/README.md); ✗ does not compile (void by design — "
         f"building through a read-only optic, reading through a write-only one, "
         f"etc.). {n_pass} composing / {n_fail} void cells, pinned by "
         f"`CompositionMatrixSpec`.*\n"
@@ -318,20 +325,32 @@ def gen_mutation() -> str:
 
 def main() -> int:
     check = "--check" in sys.argv[1:]
-    page = open(PAGE, encoding="utf-8").read()
-    out = page
-    out = splice(out, "matrix", gen_matrix())
-    out = splice(out, "grate", gen_grate())
-    out = splice(out, "coverage", gen_coverage())
-    out = splice(out, "mutation", gen_mutation())
-    if out == page:
-        print("quality-assurance.md already up to date.")
+    generators = {
+        "matrix": gen_matrix,
+        "grate": gen_grate,
+        "coverage": gen_coverage,
+        "mutation": gen_mutation,
+    }
+    stale = []
+    for name in dict.fromkeys(PAGES.values()):
+        path = os.path.join(QA_DIR, name)
+        page = open(path, encoding="utf-8").read()
+        out = page
+        for marker, gen in generators.items():
+            if PAGES[marker] == name:
+                out = splice(out, marker, gen())
+        if out == page:
+            continue
+        stale.append(name)
+        if not check:
+            open(path, "w", encoding="utf-8").write(out)
+            print(f"Wrote {path}")
+    if not stale:
+        print("quality-assurance pages already up to date.")
         return 0
     if check:
-        print("quality-assurance.md is OUT OF DATE (run gen-qa-report.py).")
+        print(f"OUT OF DATE (run gen-qa-report.py): {', '.join(stale)}")
         return 1
-    open(PAGE, "w", encoding="utf-8").write(out)
-    print(f"Wrote {PAGE}")
     return 0
 
 

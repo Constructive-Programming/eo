@@ -61,7 +61,7 @@ standup.replace[Instant](Instant.EPOCH.plusSeconds(60))
 1. **No throwaway `using` names.** Without subject-first extensions, every consuming method has
    to invent a local identifier (`using cm: CanModify[T, Instant]`) solely to flip the receiver
    and write `cm.modify(f)(t)`. With the extension syntax, the `using` clause stays anonymous
-   evidence — `(using CanModify[T, Instant])` — and the body reads naturally off the value:
+   evidence — `(using CanModify[T, Instant])` — and the body calls the operation on the value:
    `t.modify[Instant](f)` or `t.replace[Instant](x)`.
 2. **Direct value operations when evidence is in scope.** At call sites where capability givens
    are already in scope, you act on the value directly (`s.modify[A](_ + x)`, `s.replace[A](x)`,
@@ -109,7 +109,7 @@ reschedule("retro", Duration.ofMinutes(30))(standup)
 
 Every concrete optic class **implements** its capabilities directly, so a capability call on
 a Lens, Prism, Getter, … dispatches straight into the same fused method a direct call uses —
-no wrapper, no allocation (see [Benchmarks](../benchmarks.md#capability-dispatch)). Optics that
+no wrapper, no allocation (see [Benchmarks](../benchmarks/capability-dispatch.md)). Optics that
 implement no capability directly — results of generic composition, and the concrete
 `Traversal` class, which declares no capability mixins yet — are served by a **derived
 given** in each capability's companion instead — a thin wrapper delegating to the same
@@ -289,4 +289,4 @@ In a hot inner loop where the optic is statically known, call the concrete optic
 the fused members and `inline` composition are the fastest path, and a capability bound
 through the *derived given* pays a per-summon wrapper. On concrete optics the capability
 methods **are** the fused members, so ordinary API seams lose nothing. Numbers:
-[capability dispatch benchmarks](../benchmarks.md#capability-dispatch).
+[capability dispatch benchmarks](../benchmarks/capability-dispatch.md).

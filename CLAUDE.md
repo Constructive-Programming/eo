@@ -194,7 +194,7 @@ the `set` reapply re-evaluates the Laika docs settings.
 The report directory sits under `target/` and is `.gitignore`d.
 
 Coverage is the project's primary quality signal — see the
-[Quality Assurance docs page](./site/docs/quality-assurance.md) for the
+[Quality Assurance docs pages](./site/docs/quality-assurance/README.md) for the
 live per-package numbers (statement %, branch %, BC/SC ratio). The rest
 is either pure type-level machinery (no runtime footprint) or code
 reachable only when someone adds the matching carrier / composer

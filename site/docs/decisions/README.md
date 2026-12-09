@@ -15,16 +15,16 @@ trait Optic[S, T, A, B, F[_, _]]:
 Every family — Lens, Prism, Iso, Optional, Modify, Getter, Fold,
 Traversal — is a specialisation of this shape differing only in
 the **carrier** `F[_, _]`. Composition crosses families by
-morphing from one carrier to another rather than hand-rolling
-`.andThen` overloads for every pair.
+morphing from one carrier to another, sometimes hand-rolling
+`.andThen` overloads as a performance enhancement.
 
 ## The decisions
 
 - [Existential vs. profunctor encoding](encoding.md)
-  — why an optic is a plain value with an exposed carrier, and why
+  — why an optic is a value with an exposed carrier, and why
   that suits an eager language.
 - [Carriers](carriers.md) — the shape in the middle of each optic, and
-  the typeclasses that decide what it can do.
+  the typeclasses that decide what each can do.
 - [Composition](composition.md) — one `.andThen` within a carrier and
   across carriers, and the bridge graph behind it.
 - [Capabilities](capabilities.md) — consume via capability, construct

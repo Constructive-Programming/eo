@@ -7,7 +7,7 @@ addSbtPlugin("pl.project13.scala" % "sbt-jmh" % "0.4.8")
 // expression). The `schemes` module's runtime machinery and core's
 // opaque-carrier dispatch changed that, so it's back — run on demand /
 // at release rather than as a per-PR gate (see `mutationAll` in
-// build.sbt and site/docs/quality-assurance.md).
+// build.sbt and site/docs/quality-assurance/mutation-testing.md).
 // Stryker runs each module's OWN `Test / test` against that module's
 // mutants. This build invokes it as `project <module>; stryker` (see
 // `mutationAll` in build.sbt and the quality.yml release sweep).
