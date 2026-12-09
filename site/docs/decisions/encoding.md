@@ -12,8 +12,8 @@ profunctor argument through the universal quantifier.
 
 The **existential** presentation flips the quantifier: a carrier
 `F[_, _]` and an existential witness `X` are *exposed* rather
-than quantified over. The optic is then a plain pair of
-functions:
+than quantified over. The optic is then the following pair
+of functions:
 
 ```scala
 (S => F[X, A], F[X, B] => T)
