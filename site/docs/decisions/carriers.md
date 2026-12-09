@@ -65,8 +65,8 @@ the existing families.
 
 One **standalone** type remains: eo-avro's `AvroRecordTraversal`,
 the `IndexedRecord` face of an `AvroTraversal` reached through
-`.record`. It is not an `Optic`: it exposes the `Ior` surface of
-`AvroOpticOps`, and [extending as little as you
+`.record`. It is not an `Optic`: it exposes the `Conditional`
+write surface of `AvroOpticOps`, and [extending as little as you
 need](extending.md) is cheaper than fabricating trait members it
 would not use. Drill on `AvroTraversal`, which is an `Optic`, and
 flip with `.record` at the end. eo-circe's `JsonTraversal` sat

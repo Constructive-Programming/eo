@@ -102,21 +102,19 @@ streetP.record.modify(_.toUpperCase)(record)
 ```
 
 On the record face `modify` returns
-`Ior[Chain[AvroFailure], IndexedRecord]` — failures are surfaced
-rather than silently swallowed, mirroring `JsonPrism`'s default
-surface. For an already-parsed `IndexedRecord`, `AvroRecordPrism`
-also extends `Optic[IndexedRecord, IndexedRecord, A, A, Affine]`,
-so `.getOption` and `.replace` (and capability-driven composition)
-work directly on the record without `Ior` wrapping.
+`Conditional[AvroFailure, IndexedRecord]`: on success that is the
+rewritten record itself (no wrapper, no allocation), and when the
+write is refused it is a `Rejection` carrying every reason — see
+[When a write is refused](#when-a-write-is-refused). `.map`,
+`.fold`, `.toEither`, `.toOption` and `.getOrElse` read it, the
+same surface as `JsonPrism`'s writes. `AvroRecordPrism` is itself an
+`Optic[IndexedRecord, Conditional[AvroFailure, IndexedRecord], A,
+Conditional[AvroFailure, A], Affine]`, so `.getOption` and
+`.replace` (and capability-driven composition) work on it directly.
 
-That split also covers a write whose NEW value cannot be encoded.
-`Optic.from` is total by type, so there is nowhere to put the failure:
-the `Optic` seam (`replace`) leaves the record unchanged and reports
-success, while the Ior surface (`modify` / `place`) carries it as
-`AvroFailure.DecodeFailed` — the encode runs through the same
-decoder/encoder seam, so the case name is the seam's, not the codec's.
-If a write must not silently no-op, use the Ior surface and inspect
-the chain.
+A write whose NEW value the codec refuses to encode is refused too,
+with `AvroFailure.EncodeRefused(step, cause)` at the focus — never a
+silent no-op, on every face.
 
 Other operations:
 
@@ -124,14 +122,17 @@ Other operations:
 streetP.record.getOption(record)
 streetP.record.place("Broadway")(record)
   .map(_.asInstanceOf[GenericRecord].get("address"))
-streetP.record.transform(any => any)(record).map(_.getSchema.getName)
+// transform hands over the raw record at a record focus
+codecPrism[Person].address.record.transform(any => any)(record).map(_.getSchema.getName)
 ```
 
-Missing paths surface as `Ior.Both(chain, inputRecord)` — the
-original record is preserved alongside the failure chain:
+By default a missing path refuses the write (`ConditionalMode.Strict`);
+a lenient prism passes the record through unchanged instead — see
+[Strict and lenient misses](#strict-and-lenient-misses):
 
 ```scala mdoc
 import org.apache.avro.generic.GenericData
+import dev.constructive.eo.data.ConditionalMode
 
 // A stump record carrying only `name` and `age` — the `address`
 // slot is null at the schema-allocated position.
@@ -141,7 +142,9 @@ stump.put(stumpSchema.getField("name").pos, "Alice")
 stump.put(stumpSchema.getField("age").pos, 30)
 // `address` left null — the walker hits `NotARecord` at that step.
 
-streetP.record.modify(_.toUpperCase)(stump).left.map(_.toList)
+streetP.record.modify(_.toUpperCase)(stump)
+streetP.withConditionalMode(ConditionalMode.Lenient).record.modify(_.toUpperCase)(stump)
+  .toOption.exists(_ eq stump)
 ```
 
 ## Field navigation reads the CODEC — `.fieldNamed` is the escape hatch
@@ -243,10 +246,10 @@ secondName.record.modify(_.toUpperCase)(basketRec)
   .map(_.asInstanceOf[GenericRecord].get("items").toString)
 ```
 
-Out-of-range / negative / non-array positions surface as
-`Ior.Both(chain, inputRecord)` on the default surface — the
-walker accumulates `IndexOutOfRange` / `NotAnArray` /
-`PathMissing` and threads the original record back through.
+Out-of-range / negative / non-array positions are misses
+(`IndexOutOfRange` / `NotAnArray` / `PathMissing`): a strict prism
+refuses the write with the walk's reason, a lenient one passes the
+record through unchanged.
 
 ## AvroTraversal (`.each`)
 
@@ -260,7 +263,7 @@ branch, folding the ones that are `Cash` and leaving the rest).
 Like the prism, the traversal is byte-carried
 by default — `.foldMap` / `.modify` operate on `Array[Byte]`
 directly, splicing every element's focus in one pass — and `.record`
-flips to the record-carried Ior surface:
+flips to the record-carried face:
 
 ```scala mdoc
 val everyName = codecPrism[Basket].items.each.name
@@ -270,10 +273,16 @@ everyName.record.modify(_.toUpperCase)(basketRec)
 everyName.record.getAll(basketRec)
 ```
 
-On the record face's Ior surface, empty arrays return `Ior.Right`,
-prefix-walk failures land in `Ior.Left` (nothing to iterate), and
-per-element skips accumulate one `AvroFailure` per refused element
-into `Ior.Both(chain, partialRecord)`. Payloads whose arrays use
+A traversal write is all-or-nothing. An empty array writes the
+record unchanged; a prefix that does not reach the array is a miss
+(refused under `Strict`, passed through under `Lenient`); and when
+any element refuses, the whole write is one `Rejection` listing
+every element's failures, in element order — no partially written
+record comes back. Under `Lenient`, an element that has no focus
+(a union element on another branch, say) keeps its value and the
+others are rewritten; an element whose focus is there but does not
+decode, or whose new value does not encode, still refuses the
+write. Payloads whose arrays use
 the byte-sized (negative-count) block framing are readable as-is
 and RE-FRAMED on write: the array region is rebuilt as one
 canonical positive-count block with the splices applied.
@@ -400,86 +409,178 @@ the runtime value sits on a different branch than the requested one,
 the walker surfaces `AvroFailure.UnionResolutionFailed` carrying the
 schema-declared alternatives so the caller can route on the mismatch.
 
-## Reading diagnostics from the default Ior surface
+## When a write is refused
 
-The default `modify` / `transform` / `place` / `transfer` / `get`
-methods on the record-carried faces — `.record` on a drilled
-`AvroPrism` or `AvroTraversal` (`AvroRecordPrism` /
-`AvroRecordTraversal`) — all return
-`Ior[Chain[AvroFailure], IndexedRecord]` (or `, A]` /
-`, Vector[A]]` for the reads). Three observable shapes:
+Every write — `modify` / `transform` / `place` / `transfer` /
+`create` on `AvroPrism`, `AvroTraversal` and their `.record` faces,
+and the generic `.modify` / `.replace` through the `Optic`
+supertype — returns `Conditional[AvroFailure, T]` (`T` is the input
+type: `Array[Byte]` for the byte optics, `IndexedRecord` behind
+`.record`). A refusal is a `Rejection` whose `failures` is a
+`NonEmptyChain[AvroFailure]`; it is returned for:
 
-- `Ior.Right(record)` — clean success.
-- `Ior.Both(chain, record)` — partial success. The `record`
-  reflects every update that did succeed; the `chain` lists
-  every skip.
-- `Ior.Left(chain)` — no result producible. Typical for `get`
-  misses, parse failures, and traversal-prefix misses where
-  there's nothing to iterate.
+- a **miss** under `ConditionalMode.Strict`: the walk's reason
+  (`PathMissing`, `NotARecord`, `NotAnArray`, `IndexOutOfRange`,
+  `UnionResolutionFailed`). A `.fields` focus reports every missing
+  field.
+- a **focus that does not decode** (`DecodeFailed`), in either
+  mode: the focus is there, so it is a read failure, not a miss —
+  see [Place and create](#place-and-create).
+- a **new value the codec refuses to encode** (`EncodeRefused`), in
+  either mode.
+- a **refusal from your function**: `modify` takes
+  `A => Conditional[AvroFailure, A]`, so a plain `A => A` works and
+  `Conditional.reject(failure)` refuses that focus.
+- an input that does not parse (`BinaryParseFailed` for bytes,
+  `JsonParseFailed` for an Avro JSON `String`), and a byte path the
+  splice walk cannot address (`UnsupportedSpanStep`), in either
+  mode: there is no input to pass through.
+
+```scala mdoc
+import dev.constructive.eo.avro.{AvroFailure, PathStep}
+import dev.constructive.eo.data.Conditional
+
+streetP.record.modify(_.toUpperCase)(stump)
+
+// The caller's function can refuse a focus, too.
+val noEmptyStreet: String => Conditional[AvroFailure, String] = s =>
+  if s.isEmpty then Conditional.reject(AvroFailure.PathMissing(PathStep.Field("street"))) else s
+streetP.record.modify(noEmptyStreet)(streetP.record.place("")(record).getOrElse(record))
+```
+
+A rejection is never a legitimate focus: an optic never hands one
+to your function, and a value that is a `Rejection` is never
+written.
+
+### The encode SPI
+
+`AvroCodec[A].encode` returns `Conditional[Throwable, Any]`: the
+Avro datum, or why the codec refuses the value. Nothing throws
+across it. A codec whose encode can fail (a vulcan codec, a
+refinement, a hand-written one) rejects; an optic writing through
+it turns the rejection into `EncodeRefused` at the focus, and the
+standalone `AvroCodec.encodeValue` into `EncodeFailed`.
+
+```scala mdoc
+import org.apache.avro.Schema
+
+// A codec that refuses empty strings.
+val nonEmpty: AvroCodec[String] = new AvroCodec[String]:
+  val schema: Schema = Schema.create(Schema.Type.STRING)
+  def encode(a: String): Conditional[Throwable, Any] =
+    if a.isEmpty then Conditional.reject(new IllegalArgumentException("empty")) else a
+  def decodeEither(any: Any): Either[Throwable, String] = Right(String.valueOf(any))
+
+AvroCodec.encodeValue("")(using nonEmpty).left.map(_.message)
+```
+
+### Strict and lenient misses
+
+`ConditionalMode` picks what a write that finds no focus returns:
+
+| Mode | A miss returns | Pick it when |
+|------|----------------|--------------|
+| `ConditionalMode.Strict` (default) | a `Rejection` with the walk's reason | a missing field is a bug you want to hear about |
+| `ConditionalMode.Lenient` | the input, unchanged | the field is optional and "no focus, no edit" is the intent |
+
+The mode governs absence only. A focus that is there but does not
+decode, a new value that does not encode, and an input that does
+not parse refuse in both modes.
+
+The mode is fixed when the root prism is built — `codecPrism[S]` is
+strict, `codecPrism[S](ConditionalMode.Lenient)` picks it explicitly
+— and every optic derived from it (`.field`, `.at`, `.each`,
+`.fields`, `.union`, `.record`, the `.json` face) keeps it.
+`.withConditionalMode(mode)` re-targets an existing optic. A hit
+costs the same in both modes, and a lenient miss allocates no
+rejection.
+
+```scala mdoc
+codecPrism[Person](ConditionalMode.Lenient).address.street.record
+  .modify(_.toUpperCase)(stump).toOption.exists(_ eq stump)
+```
+
+### Place and create
+
+An `AvroPrism[A]` is two things fused: a path into the record and
+the codec for `A`. The whole-focus writes differ in which of the
+two they use:
+
+| Write | Old focus | A focus that does not decode |
+|-------|-----------|------------------------------|
+| `place(a)` / `replace(a)` | decoded (`modify(_ => a)`) | refused with `DecodeFailed`, in either mode |
+| `create(a)` | not read | overwritten |
+
+`place` is a partial put: it writes where the focus reads.
+`create` encodes `a` and writes it at the focus's address, whatever
+is there, and pays for no decode. A missing path follows the mode
+for both, and a refused encode is `EncodeRefused` for both.
+
+```scala mdoc
+streetP.record.create("Broadway")(record)
+  .map(_.asInstanceOf[GenericRecord].get("address"))
+```
+
+### Reads keep their `Ior`
+
+Reads are unchanged: `.record.get` returns
+`Ior[Chain[AvroFailure], A]` (`Ior.Left(chain)` when nothing can be
+read) and `.record.getAll` returns
+`Ior[Chain[AvroFailure], Vector[A]]`, where `Ior.Both` lists the
+elements that did not decode next to the ones that did. The
+generic `getOption` / `foldMap` work through the `Optic` supertype.
+
+```scala mdoc
+streetP.record.get(stump)
+```
 
 ### Failure flow
-
-The diagram below traces the path an
-`IndexedRecord | Array[Byte] | String` input takes through a
-default-surface read/modify, showing which `AvroFailure` case
-lands in the chain at each refusal point and which `Ior` shape
-the caller observes.
 
 ```mermaid
 flowchart TD
   input["IndexedRecord | Array[Byte] | String"] --> parsed{parses?}
   parsed -- "no (Array[Byte])" --> binFail["BinaryParseFailed"]
   parsed -- "no (String)" --> jsonFail["JsonParseFailed"]
-  binFail --> iorLeft(["Ior.Left(chain)"])
-  jsonFail --> iorLeft
-  parsed -- yes --> walk{prefix walk}
+  binFail --> rejected(["Rejection"])
+  jsonFail --> rejected
+  parsed -- yes --> walk{walk}
   walk -- "field on non-record" --> notRec["NotARecord"]
   walk -- "field absent" --> pathMissing["PathMissing"]
   walk -- "at on non-array" --> notArr["NotAnArray"]
   walk -- "index out of range" --> idxOOR["IndexOutOfRange"]
   walk -- "branch mismatch" --> unionFail["UnionResolutionFailed"]
-  walk -- "bad enum symbol" --> enumFail["BadEnumSymbol"]
-  walk -- "decoder refused" --> decodeFail["DecodeFailed"]
-  walk -- "clean path" --> travStep{traversal?}
-  notRec --> opShape1{operation}
-  pathMissing --> opShape1
-  notArr --> opShape1
-  idxOOR --> opShape1
-  unionFail --> opShape1
-  enumFail --> opShape1
-  decodeFail --> opShape1
-  opShape1 -- "get / prefix-miss traversal" --> iorLeft
-  opShape1 -- "modify / place / transform" --> iorBoth(["Ior.Both(chain, inputRecord)"])
-  travStep -- "no (single focus)" --> iorRight(["Ior.Right(record)"])
-  travStep -- "yes" --> perElt{per-element walk}
-  perElt -- "every element OK" --> iorRight
-  perElt -- "some elements skip" --> iorBothPartial(["Ior.Both(chain, partialRecord)"])
-  perElt -- "empty array" --> iorRight
+  notRec --> mode{ConditionalMode}
+  pathMissing --> mode
+  notArr --> mode
+  idxOOR --> mode
+  unionFail --> mode
+  mode -- Strict --> rejected
+  mode -- Lenient --> unchanged(["the input, unchanged"])
+  walk -- "focus found" --> decode{decodes?}
+  decode -- no --> decodeFail["DecodeFailed"]
+  decodeFail --> rejected
+  decode -- yes --> f{"your function"}
+  f -- "Conditional.reject(e)" --> rejected
+  f -- "new focus" --> enc{encodes?}
+  enc -- no --> encFail["EncodeRefused"]
+  encFail --> rejected
+  enc -- yes --> written(["rewritten input"])
 ```
 
-- Parse-step failures (`BinaryParseFailed`, `JsonParseFailed`)
-  surface as `Ior.Left` regardless of operation — there's no
-  record to thread back.
-- Prefix-walk failures (the `NotARecord` / `PathMissing` /
-  `NotAnArray` / `IndexOutOfRange` / `UnionResolutionFailed` /
-  `BadEnumSymbol` / `DecodeFailed` branches) surface as
-  `Ior.Left` on read operations and `Ior.Both(chain, inputRecord)`
-  on modify operations — the unchanged input record rides along
-  so the caller can keep walking.
-- Per-element traversal skips (the `.each` path) accumulate one
-  `AvroFailure` per refused element and land in `Ior.Both`
-  together with the partially-updated record.
+For a traversal the walk runs per element; any element that ends
+in a rejection makes the whole write one `Rejection` with every
+element's failures.
 
 ## Failure model
 
-Eleven `AvroFailure` cases cover every refusal point on a walk.
-Each carries the `PathStep` at which the walker refused, plus
-case-specific context. The first five mirror `JsonFailure`
+The `AvroFailure` cases cover every refusal point on a walk and on
+the wire. The walk cases carry the `PathStep` at which the walker
+refused, plus case-specific context. The first five mirror `JsonFailure`
 case-for-case; the schema-driven and wire-format cases are
 Avro-only.
 
 ```scala mdoc:silent
-import dev.constructive.eo.avro.{AvroFailure, PathStep}
+import dev.constructive.eo.avro.PathStep
 ```
 
 **`PathMissing`** — named field absent from its parent record.
@@ -580,6 +681,20 @@ val bes: AvroFailure = AvroFailure.BadEnumSymbol(
 bes.message
 ```
 
+**`EncodeRefused`** — the codec refused to encode the new value at
+the focus (its `encode` returned a rejection). The write is refused
+in either mode; `EncodeFailed` is the same refusal for a standalone
+value with no path (`AvroCodec.encodeValue`):
+
+```scala mdoc
+val er: AvroFailure =
+  AvroFailure.EncodeRefused(PathStep.Field("name"), new IllegalArgumentException("empty"))
+er.message
+```
+
+Two failures are equal when they are the same case with equal
+fields; a `Throwable` cause compares by class and message.
+
 Pattern-match on the case to route to per-cause log / metric
 streams; the structured `PathStep` is the same shape across
 every case so a single `step` accessor in user code is enough
@@ -602,6 +717,7 @@ def route(chain: cats.data.Chain[AvroFailure]): List[String] =
     case AvroFailure.SchemaResolutionFailed(id, c) => s"resolve: id $id: ${c.getMessage}"
     case AvroFailure.SchemaMismatch(id, w, r)      => s"drift:   id $id (writer=$w reader=$r)"
     case AvroFailure.EncodeFailed(c)               => s"encode:  ${c.getMessage}"
+    case AvroFailure.EncodeRefused(s, c)           => s"encode:  $s: ${c.getMessage}"
     case AvroFailure.ResolveFailed(c)              => s"resolve: ${c.getMessage}"
   }
 ```
@@ -609,19 +725,19 @@ def route(chain: cats.data.Chain[AvroFailure]): List[String] =
 ## Bytes / String / record input — parse on the fly
 
 For plain binary payloads the prism itself is the whole story:
-`.modify` / `.replace` / `.getOption` take `Array[Byte]` and give
-`Array[Byte]` back, splice-style, with silent pass-through on any
-failure. When you want DIAGNOSTICS — or your input is a `String`
+`.modify` / `.replace` / `.getOption` take `Array[Byte]`, and a
+write gives `Conditional[AvroFailure, Array[Byte]]` back,
+splice-style. When your input is a `String`
 (Avro JSON wire format) or an already-parsed `IndexedRecord` — the
 record face steps in: every edit and read method behind `.record`
 (on prisms and traversals alike) accepts
 `IndexedRecord | Array[Byte] | String` as the source. Bytes parse
 through apache-avro's `BinaryDecoder` under the reader schema
 cached on the prism; strings go through apache-avro's
-`JsonDecoder`. Parse failures surface through the same
-`AvroFailure` accumulator as every other failure mode.
+`JsonDecoder`. A parse failure refuses the write like every other
+failure.
 
-The triple-input shape is the streaming-pipeline diagnostic tier:
+The triple-input shape serves streaming pipelines:
 Kafka consumers receive `Array[Byte]`, REST handlers receive
 `String`, and intermediate stages pass parsed `IndexedRecord`
 forward — one optic surface, three call sites.
@@ -644,13 +760,13 @@ val upperName = codecPrism[Person].field(_.name).record.modify(_.toUpperCase)
 ```
 
 ```scala mdoc
-// Happy path: parsed, modified, Ior.Right.
+// Happy path: parsed, modified.
 upperName(incomingBytes).map(
   _.asInstanceOf[GenericRecord].get("name").toString
 )
 
-// Bad bytes: Ior.Left(Chain(AvroFailure.BinaryParseFailed(_))).
-upperName(Array(0.toByte))
+// Bad bytes: a Rejection with AvroFailure.BinaryParseFailed(_).
+upperName(Array(0.toByte)).isRejected
 ```
 
 ```scala mdoc
@@ -666,10 +782,10 @@ the widened `(IndexedRecord | Array[Byte] | String) => _`
 signature is a supertype of the parsed-input shape, and the
 parse cost is zero when the input is already a record.
 
-Unparseable bytes / JSON strings surface as
-`Ior.Left(Chain(AvroFailure.BinaryParseFailed(_)))` /
-`Ior.Left(Chain(AvroFailure.JsonParseFailed(_)))` — no empty
-record is ever fabricated.
+Unparseable bytes / JSON strings are refused with
+`BinaryParseFailed` / `JsonParseFailed` under both
+`ConditionalMode`s — there is no input to pass through, and no
+empty record is ever fabricated.
 
 ## Schema discipline — the byte walk trusts the reader schema absolutely
 
@@ -713,8 +829,12 @@ any byte optic with `.andThen`:
 ```scala
 import dev.constructive.eo.avro.ConfluentWire
 
-// Your registry client / cache, resolved to a synchronous lookup.
-val schemaById: ConfluentWire.SchemaById = id => registryCache(id)
+// Your registry client / cache, resolved to a synchronous lookup that
+// returns Left when the id is unknown or the lookup fails.
+val schemaById: ConfluentWire.SchemaById = id => registryCache.get(id).toRight(UnknownId(id))
+
+// A client that throws instead: SchemaById.catching turns its exceptions into Left.
+val fromClient: ConfluentWire.SchemaById = ConfluentWire.SchemaById.catching(client.getById)
 
 val cf = ConfluentWire.confluent(schemaById, readerSchema, frameId = readerSchemaId)
 
@@ -739,6 +859,12 @@ ConfluentWire.resolve(framedBytes, schemaById, readerSchema)
 // Either[AvroFailure, Array[Byte]] — Right(body), or
 // NotConfluentFramed / SchemaResolutionFailed / SchemaMismatch(writerFp, readerFp)
 ```
+
+`SchemaById` is `Int => Either[Throwable, Schema]`: a lookup that
+fails returns `Left`, which every `ConfluentWire` entry point reports
+as `SchemaResolutionFailed(id, cause)`. Nothing throws through it, and
+only successful lookups are cached. `SchemaById.catching(lookup)`
+adapts a registry client that throws.
 
 `confluent` / `resolve` **gate** — they refuse (`SchemaMismatch`)
 when the writer and reader schemas differ. When you'd rather
@@ -875,9 +1001,10 @@ codec and can fail, so it returns
 `Either[Exception, AvroCodec[A]]`; the opt-in given is the one
 site with no failure channel (a summon must produce a codec), so
 a schema that will not resolve fails eagerly at the given site.
-Encode errors throw (eo's `encode` is total — an encode failure
-under a matching schema is a codec-definition bug); decode
-errors surface as `Left` like every other `AvroCodec`.
+Encode errors are rejections: the vulcan `AvroError` comes back as
+a `Rejection` carrying its `throwable`, and an optic writing through
+the codec refuses the write with `EncodeRefused`. Decode errors
+surface as `Left` like every other `AvroCodec`. Nothing throws.
 
 ### The whole-record builder — `AvroVulcan.recordBuilder`
 
@@ -901,7 +1028,10 @@ given AvroCodec[ClickInfo] =
   clickBuilder.fold(e => throw e, _.asAvroCodec)
 ```
 
-`toRecord` is pure positional puts. Every case field's schema
+`toRecord(a)` returns `Conditional[Throwable, GenericData.Record]`:
+the record, or the first refusal of a codec-leaf arm (a field whose
+own vulcan codec rejects its value). It is pure positional puts.
+Every case field's schema
 slot is resolved by NAME at construction — all-or-nothing, the
 same doctrine the drill-down optics resolve with — so the hot
 path never touches a hash lookup. Per field, classified from
@@ -937,8 +1067,8 @@ schema-only column (a computed/derived field your case class
 does not hold) keeps its in-record default instead of being
 computed — identical to what a hand-built `.put` builder does,
 and round-trip-safe through the codec's own decode; a REQUIRED
-schema-only column then fails at write time, which is the same
-contract the hand-built builder has. And the builder requires
+schema-only column then fails when the record is serialised, which
+is the same contract the hand-built builder has. And the builder requires
 every case field to name a schema column (exact, or uniquely up
 to `_`/`-`/`.`/case): a codec that renames or drops a case
 field has no silent positional fallback here by design — keep
@@ -1068,35 +1198,42 @@ path can change format at its end.
 bytes and writes the whole document as JSON: reads still give the
 typed focus, and every write renders the edited record. With
 `dev.constructive.eo.avro.circe.*` the output is a circe `Json`;
-with `dev.constructive.eo.avro.jsoniter.*` it is JSON bytes. A miss
+with `dev.constructive.eo.avro.jsoniter.*` it is JSON bytes. Writes
+return `Conditional[AvroFailure, Json]` (or `…, Array[Byte]]`) and
+follow the prism's mode: a strict miss is refused, a lenient one
 renders the document unchanged.
 
 ```scala
 import dev.constructive.eo.avro.codecPrism
 import dev.constructive.eo.avro.circe.*
 
-// Optic[Array[Byte], Json, String, String, Affine]
+// Optic[Array[Byte], Conditional[AvroFailure, Json], String, Conditional[AvroFailure, String], Affine]
 val nameJson = codecPrism[Person].name.json
 
 nameJson.getOption(avroBytes)               // Option[String]
-nameJson.modify(_.toUpperCase)(avroBytes)   // Json of the whole record
+nameJson.modify(_.toUpperCase)(avroBytes)   // the whole record as Json, or the refusal
 ```
 
 `.avro` goes the other way, on a drilled `JsonPrism` (circe) or
 `JsoniterPrism`: the focused JSON subtree becomes Avro binary under
-the focus's `AvroCodec` schema. A subtree the schema does not accept
-is a miss; a write splices the converted subtree back and keeps its
-siblings.
+the focus's `AvroCodec` schema. A write splices the converted
+subtree back and keeps its siblings. It follows the JSON prism's
+mode for a missing path, and refuses in either mode when the focused
+subtree is not a value of the focus's schema (`JsonParseFailed`) or
+the Avro bytes written back do not parse (`BinaryParseFailed`); a
+read of such a subtree misses. Failures are typed
+`JsonFailure | AvroFailure` (circe) or `JsoniterFailure | AvroFailure`
+(jsoniter).
 
 ```scala
 import dev.constructive.eo.jsoniter.JsoniterPrism
 import dev.constructive.eo.avro.jsoniter.*
 
-// Optic[Array[Byte], Array[Byte], Array[Byte], Array[Byte], Affine]
+// Optic[Array[Byte], Conditional[JsoniterFailure | AvroFailure, Array[Byte]], Array[Byte], …, Affine]
 val addressAvro = JsoniterPrism[Person].address.avro
 
 addressAvro.getOption(jsonBytes)            // Some(Avro binary of the address)
-addressAvro.replace(avroAddress)(jsonBytes) // JSON bytes, address replaced
+addressAvro.replace(avroAddress)(jsonBytes) // JSON bytes with the address replaced, or the refusal
 ```
 
 Both faces need the optional dependencies listed at the top of this
@@ -1105,23 +1242,45 @@ page.
 ## Surface summary
 
 `AvroPrism[A]` and `AvroTraversal[A]` themselves are the byte
-optics — `modify(f)` / `replace(a)` / `getOption` / `foldMap` take
-and return `Array[Byte]`, silent pass-through on failure (plus
-`sliceBytes` / `graftBytes` on the prism for raw fragments). The
-Ior-bearing record surface lives behind `.record`:
+optics — `getOption` / `foldMap` read `Array[Byte]`, and `modify(f)`
+/ `replace(a)` / `place(a)` / `create(a)` write it back as
+`Conditional[AvroFailure, Array[Byte]]` (plus `sliceBytes` /
+`graftBytes` on the prism for raw fragments). The record face lives
+behind `.record`:
 
-| Class                               | Record face (Ior-bearing over `In`)                                       | Inherited `Optic` (over `IndexedRecord`) |
-|-------------------------------------|---------------------------------------------------------------------------|------------------------------------------|
-| `AvroPrism[A].record`               | `modify(f): In => Ior[Chain[AvroFailure], IndexedRecord]`                 | `getOption`, `replace`, capabilities     |
-| `AvroPrism[A].record`               | `transform(f): In => Ior[...]`                                            | —                                        |
-| `AvroPrism[A].record`               | `place(a): In => Ior[...]`                                                | —                                        |
-| `AvroPrism[A].record`               | `transfer(f): In => C => Ior[...]`                                        | —                                        |
-| `AvroPrism[A].record`               | `get(in): Ior[..., A]`                                                    | `getOption(rec): Option[A]`              |
-| `AvroPrism[A].fields(…).record`     | same five                                                                 | same                                     |
-| `AvroTraversal[A].record`           | `modify(f) / transform(f) / place(a) / transfer(f) / getAll(in): Ior[...]` | —                                       |
-| `AvroTraversal[A].fields(…).record` | same five                                                                 | —                                        |
+| Class                               | Record face (over `In`)                                                        | Inherited `Optic` (over `IndexedRecord`) |
+|-------------------------------------|--------------------------------------------------------------------------------|------------------------------------------|
+| `AvroPrism[A].record`               | `modify(f): In => Conditional[AvroFailure, IndexedRecord]`                     | `getOption`, `replace`, capabilities     |
+| `AvroPrism[A].record`               | `transform(f)` / `place(a)` / `create(a)`: `In => Conditional[...]`            | —                                        |
+| `AvroPrism[A].record`               | `transfer(f): In => C => Conditional[...]`                                     | —                                        |
+| `AvroPrism[A].record`               | `get(in): Ior[Chain[AvroFailure], A]`                                          | `getOption(rec): Option[A]`              |
+| `AvroPrism[A].fields(…).record`     | same                                                                           | same                                     |
+| `AvroTraversal[A].record`           | `modify(f) / transform(f) / place(a) / transfer(f) / create(a)`, `getAll(in): Ior[...]` | —                               |
+| `AvroTraversal[A].fields(…).record` | same                                                                           | —                                        |
 
-`In` = `IndexedRecord | Array[Byte] | String` on every Ior member.
+`In` = `IndexedRecord | Array[Byte] | String`. `modify` takes
+`A => Conditional[AvroFailure, A]`; a plain `A => A` conforms.
+
+## Migrating from the `Ior` writes (2.0)
+
+2.0 removes the `Ior`-bearing write tier and the silent byte
+writes. Reads are unchanged.
+
+| Before (1.x) | After (2.0) |
+|--------------|-------------|
+| `.record.modify(f): In => Ior[Chain[AvroFailure], IndexedRecord]` | `.record.modify(f): In => Conditional[AvroFailure, IndexedRecord]` (also `transform`, `place`, `transfer`) |
+| `AvroPrism.modify(f): Array[Byte] => Array[Byte]`, silent on failure | `Array[Byte] => Conditional[AvroFailure, Array[Byte]]` |
+| `Ior.Right(record)` | `record` itself |
+| `Ior.Both(chain, inputRecord)` on a miss | strict: `Rejection(chain)`; lenient: the input. A focus that does not decode is `Rejection(DecodeFailed)` in both |
+| `place(a)` on a focus that may not decode | `create(a)` (no decode; `place` is now `modify(_ => a)`) |
+| `Ior.Both(chain, partialRecord)` on a traversal | strict: `Rejection(every element's failures)`, no partial record; lenient: the rewritten record, unfocusable elements kept |
+| silent pass-through | `codecPrism[S](ConditionalMode.Lenient)…modify(f)` (or `.withConditionalMode(ConditionalMode.Lenient)`), then `.getOrElse(input)` |
+| `AvroCodec.encode(a): Any` (total, may throw) | `encode(a): Conditional[Throwable, Any]` — reject instead of throwing |
+| an encode that threw inside a write | `Rejection(EncodeRefused(step, cause))` |
+| `WholeRecordBuilder.toRecord(a): GenericData.Record` | `toRecord(a): Conditional[Throwable, GenericData.Record]` |
+| `SchemaById = Int => Schema` (may throw) | `Int => Either[Throwable, Schema]`; wrap a throwing lookup in `SchemaById.catching` |
+| `.json` / `.avro` faces writing `Json` / bytes | writing `Conditional[…Failure, Json]` / `Conditional[…Failure, Array[Byte]]` |
+| `CanModify[Array[Byte], A]` evidence from an `AvroPrism` | `CanWrite[Array[Byte], AvroFailure, A]` (`t.write[A, AvroFailure](f)`) |
 
 ## Migrating a codec-first model (optics-as-evidence)
 
@@ -1148,9 +1307,10 @@ import dev.constructive.eo.*
 import dev.constructive.eo.avro.AvroPrism
 
 // Knows NOTHING about Avro, codecs, or Array[Byte] — only that a
-// String street can be rewritten inside a T.
-def upgradeStreet[T](t: T)(using CanModify[T, String]): T =
-  t.modify[String](_.toUpperCase)
+// String street can be rewritten inside a T, by a write that may be
+// refused for a reason E.
+def upgradeStreet[T, E](t: T)(using CanWrite[T, E, String]): Conditional[E, T] =
+  t.write[String, E](_.toUpperCase)
 
 // The drilled prism IS the capability evidence for T = Array[Byte]
 // (one optic given per (S, A) pair — the coherence rule applies):
@@ -1158,14 +1318,14 @@ given AvroPrism[String] = streetP
 ```
 
 ```scala mdoc
-upgradeStreet(incomingBytes).length   // T = Array[Byte]; no Person materialised
-streetP.record.get(incomingBytes.modify[String](_.toUpperCase))
+upgradeStreet(incomingBytes).map(_.length)   // T = Array[Byte]; no Person materialised
+incomingBytes.write[String, AvroFailure](_.toUpperCase).map(streetP.getOption)
 ```
 
 And the same consumer serves the mode-1 materialised model
 unchanged — an [eo-generics lens](generics.md) on the case
-class is equally valid evidence, which is also the natural way to
-unit-test it without Avro fixtures.
+class, lifted with `.conditional[E]`, is equally valid evidence,
+which is also the natural way to unit-test it without Avro fixtures.
 
 ## Recursive edits — `Plated[IndexedRecord]`
 
@@ -1197,7 +1357,9 @@ shape.
 | Read every element's focus                                 | `codecPrism[…].items.each.…` + `getAll`            |
 | Edit multiple fields atomically                            | `codecPrism[…].fields(_.a, _.b).modify(...)`       |
 | Resolve an `Option[A]` / sealed-trait branch               | `codecPrism[…].field(_.amount).union[A]`           |
-| Observe why a modify missed or failed                      | `.record.modify(...)` — inspect the `Ior` chain    |
+| Observe why a write was refused                            | `.modify(...)` — inspect the `Rejection`'s failures |
+| Let a missing focus pass through instead                   | `codecPrism[S](ConditionalMode.Lenient)`           |
+| Write a focus whatever is there (no decode)                | `.create(a)`                                       |
 | Edit Kafka payloads in place (binary in, binary out)       | `AvroPrism.modify(...)` on `Array[Byte]`           |
 | Parse + edit Avro JSON wire payloads                       | `.record.modify(...)` on `String`                  |
 | Read a Confluent-framed topic into a typed `A`             | `ConfluentWire.reader[F, A](schemaById)`           |
