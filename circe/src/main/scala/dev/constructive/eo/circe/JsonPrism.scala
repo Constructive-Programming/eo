@@ -165,7 +165,10 @@ final class JsonPrism[A] private[circe] (
     widenPathStep[B](PathStep.Index(i))
 
   private def widenPathStep[B: Encoder: Decoder](step: PathStep): JsonPrism[B] =
-    new JsonPrism[B](new JsonFocus.Leaf[B](path :+ step, Encoder[B], Decoder[B]), conditionalMode)
+    new JsonPrism[B](
+      new JsonFocus.Leaf[B](PathSteps.appended(path, step), Encoder[B], Decoder[B]),
+      conditionalMode
+    )
 
   /** Hand off as a `JsonTraversal[B]` over the iterated element type. Used by `.each`. */
   private[circe] def toTraversal[B](using

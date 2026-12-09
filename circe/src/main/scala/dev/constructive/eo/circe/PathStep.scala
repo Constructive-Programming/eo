@@ -15,3 +15,14 @@ enum PathStep:
 
   /** Descend into the array element at zero-based index `i`. */
   case Index(i: Int)
+
+private[circe] object PathSteps:
+
+  /** `path` with `step` appended, in a fresh array. Not `path :+ step`: on an array that summons a
+    * `ClassTag` and copies reflectively, which nearly doubled the cost of building an optic.
+    */
+  def appended(path: Array[PathStep], step: PathStep): Array[PathStep] =
+    val out = new Array[PathStep](path.length + 1)
+    System.arraycopy(path, 0, out, 0, path.length)
+    out(path.length) = step
+    out

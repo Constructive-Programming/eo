@@ -86,7 +86,7 @@ final class JsonTraversal[A] private[circe] (
   private def widenSuffixStep[B: Encoder: Decoder](step: PathStep): JsonTraversal[B] =
     new JsonTraversal[B](
       prefix,
-      new JsonFocus.Leaf[B](suffix :+ step, Encoder[B], Decoder[B]),
+      new JsonFocus.Leaf[B](PathSteps.appended(suffix, step), Encoder[B], Decoder[B]),
       conditionalMode
     )
 
