@@ -1,4 +1,4 @@
-# PowerSeries traversal with downstream composition
+# Traversal
 
 Three composed-traversal chains. `naive` is the hand-written `copy` + `map`
 equivalent — the baseline that matters. `monocle` is the *same* composition built

@@ -1,4 +1,4 @@
-# Plated recursion — read (`universe`) + write (`transform`) vs a hand visitor (and Monocle)
+# Plated recursion
 
 `PlatedBench` measures eo's `Plated` against the hand-written recursion
 ("visitor") you'd write without optics — the baseline that matters — with
