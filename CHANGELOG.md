@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 `CanModifyA` → `modifyF` / `CanModifyF[S, A, C]`), makes `Schemes.cata` / `ana` / `hylo` the
 typed schemes over a pattern functor (the 1.x `Plated` ones are `Schemes.untyped.*`), moves
 `PSVec`'s representation and `Plated`'s array entry points behind `private[eo]`, makes the
-circe, jsoniter and avro writes fallible (`Conditional`), and removes the
-avro `*Unsafe` surface (all under Changed and Removed, each with its migration). eo's `inline`
+circe, jsoniter and avro writes fallible (`Conditional`, with `ConditionalMode.Strict` misses by
+default), and removes the `Ior` write tier and the `*Unsafe` writes (all under Changed and
+Removed, each with its migration). eo's `inline`
 methods splice their bodies into YOUR bytecode, so a jar built against 1.x keeps calling the old
 members and fails at runtime (`NoSuchMethodError` and friends) against 2.0.0, even where the
 source still compiles unchanged. Rebuild everything that depends on eo. MiMa checks every 2.x
