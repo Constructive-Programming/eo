@@ -278,8 +278,18 @@ final private class HearthPlateMacro(q: Quotes) extends HearthMacro(q):
     if fields.forall((_, f) => isDirect(f.kind)) then
       fields.map((name, _) => Select.unique(src.asTerm, name).asExpr) match
         case Nil   => empty
-        case reads => direct('{ scala.Array[Any](${ Varargs(reads) }*) })
+        case reads => direct(freshArray(reads))
     else walk(partsChildren[S](fields, src.asTerm))
+
+  /** `reads` stored into one fresh array. Not `Array[Any](reads*)`: built from macro varargs, that
+    * compiles to an `ArraySeq` around one array, copied into a second through `ClassTag.Any`.
+    */
+  private def freshArray(reads: List[Expr[Any]])(using Quotes): Expr[Array[Any]] =
+    import scala.quoted.Expr as Q // hearth's `Expr` shadows it here
+    '{
+      val arr = new Array[Any](${ Q(reads.length) })
+      ${ Q.block(reads.zipWithIndex.map((r, i) => '{ arr(${ Q(i) }) = $r }), '{ arr }) }
+    }
 
   private def partsChildren[S: Type](
       fields: List[(String, Focus)],
