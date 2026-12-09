@@ -31,8 +31,10 @@ avro/circe/kyo-schema pattern):
   error-accumulation optics.
 
 ```scala
-libraryDependencies += "dev.constructive" %% "eo-zio" % "@VERSION@"
+libraryDependencies += "dev.constructive" %%% "eo-zio" % "@VERSION@"
 ```
+
+Platforms: JVM, Scala.js, Scala Native.
 
 ## Which direction are you integrating?
 
@@ -245,7 +247,7 @@ Chunks.at[Int](1).replace(9)(Chunk(1, 2, 3))
 
 ## The zio-schema bridge
 
-`eo.zio.schema` (add `dev.zio %% "zio-schema"` yourself). zio-schema
+`eo.zio.schema` (add `"dev.zio" %%% "zio-schema" % "1.9.2"` yourself). zio-schema
 ships [`AccessorBuilder`](https://zio.dev/zio-schema/) — a first-class
 extension point where an optics library plugs itself in.
 `EoAccessorBuilder` fills it with eo optics: one call returns a fused
@@ -306,7 +308,7 @@ new String(
 
 ## zio-json optics
 
-`eo.zio.json` (add `dev.zio %% "zio-json"` yourself) is the circe
+`eo.zio.json` (add `"dev.zio" %%% "zio-json" % "1.1.3"` yourself) is the circe
 playbook on `zio.json.ast.Json`: constructor prisms, `field` / `at` /
 `each` navigation, `Plated`, and `JsonValues.text` as the
 `String ↔ Json` on-ramp. Plus the seam circe has no analog for:
@@ -352,7 +354,7 @@ JsonValues.atField("name").replace(None)(doc)
 
 ## ZValidation optics
 
-`eo.zio.prelude` (add `dev.zio %% "zio-prelude"` yourself — zio-schema
+`eo.zio.prelude` (add `"dev.zio" %%% "zio-prelude" % "1.0.0-RC49"` yourself — zio-schema
 already carries it transitively). `Validations.success` is an
 Optional, not a Prism: a prism-shaped write would have to invent a
 log and would drop the one already there. `Validations.eachFailure`

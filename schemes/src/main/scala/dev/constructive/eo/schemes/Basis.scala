@@ -36,6 +36,9 @@ trait Basis[F[_], S]:
     */
   def embedMap[A](fa: F[A], f: A => S)(using F: Functor[F]): S = embed.embed(F.map(fa)(f))
 
+/** Constructors for [[Basis]]: [[Basis.apply]] builds one from `project` / `embed` functions, and
+  * [[Basis.plated]] derives the `Plated[S]` a basis implies.
+  */
 object Basis:
 
   /** A [[Basis]] from the two plain functions. */

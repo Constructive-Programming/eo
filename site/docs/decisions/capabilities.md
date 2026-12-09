@@ -245,7 +245,7 @@ mean and declare the given in your own scope — exactly the
 
 `Indexed` has dedicated indexed operations; its inclusion above
 does not imply generic `Can*` derivations or classical-family composition
-bridges. Unit-context composition normalization remains open.
+bridges; see [Indexed limitations](../optics/indexed.md#limitations).
 
 For the capability-backed constructors, two ways to turn one into evidence — bind it as an optic given (the
 capability derivations do the rest), or skip optics entirely with a direct capability

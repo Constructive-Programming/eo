@@ -14,10 +14,11 @@ Map, fold, or traverse every element of a collection, and keep
 composing past the traversal with `.andThen`. A traversal supports `.modify`
 / `.replace` (`Functor`), `.foldMap` / `.all` (`Foldable`), `.modifyF`
 (`Traverse`), and downstream `.andThen` via `mfAssocPSVec`. Overhead
-over a naive `copy`/`map` runs ~2-3× for dense chains and ~5× for the
+over a naive `copy`/`map` runs ~2–3.5× for dense chains and ~4.5× for the
 Prism miss-branch shape, amortising down as the collection grows (the
 [benchmarks](../benchmarks.md#powerseries-traversal-with-downstream-composition)
-sweep sizes 4 / 32 / 256 / 1024).
+sweep sizes 4 / 16 / 64 / 256 / 1024 / 4096 for the dense chains and
+8 / 32 / 128 / 512 / 2048 for the Prism miss-branch shape).
 
 `Plated` — the recursive self-traversal behind `transform` / `universe`
 / `everywhere` — rides this same `MultiFocus[PSVec]` carrier via

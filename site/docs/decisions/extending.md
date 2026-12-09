@@ -9,10 +9,10 @@ don't re-invent typeclass plumbing.
 eo's central trait is:
 
 ```scala
-trait Optic[S, T, A, B, F[_, _]]:
+trait Optic[S, T, A, B, F[_, _]] extends Serializable:
   type X
-  def to:   S      => F[X, A]
-  def from: F[X, B] => T
+  def to(s: S): F[X, A]
+  def from(b: F[X, B]): T
 ```
 
 Every built-in family — Lens, Prism, Iso, Optional, Modify,
@@ -156,19 +156,22 @@ val streetP: Optic[Json, Conditional[JsonFailure, Json], String, Conditional[Jso
 
 streetP.modify(_.toUpperCase)(json)
 //       ^— dispatches to the generic Optic.modify extension,
-//          which runs to / from through the Affine carrier.
+//          which runs to / ForgetfulFunctor[Affine].map / from
+//          and returns Json => Json.
 ```
 
-Both type-check and return the same `Conditional[JsonFailure, Json]`.
-You pick concrete binding when you care about the hot-path cost or
-want `String` input; otherwise the generic extension is there
-unchanged.
+Both type-check, and both keep the address's other fields.
+Concrete binding picks up the Ior-bearing default or the
+`*Unsafe` escape hatch; trait binding keeps the generic
+extension's `Json => Json` shape. You pick concrete binding when
+you care about the hot-path cost or the diagnostic surface;
+otherwise the generic extension is there unchanged.
 
-The concrete class's members don't *replace* the trait surface —
+The concrete class's methods don't *replace* the trait surface —
 they sit *alongside* it. That's why JsonPrism still composes with
 every non-JSON optic through the generic `.andThen`: the trait's
-abstract `to` / `from` keep satisfying the `Affine`-carrier contract
-that cross-carrier composition relies on.
+abstract `to` / `from` keep satisfying the `Affine`-carrier
+contract that cross-carrier composition relies on.
 
 ## Worked example: JsonTraversal
 
@@ -207,7 +210,7 @@ The win over the decode / re-encode baseline is a *scaling* one, not a fixed
 factor. The
 [`OrderCirceBench`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/src/main/scala/dev/constructive/eo/bench/OrderCirceBench.scala)
 suite measures a deep scalar edit as flat in document size, so the gap over the
-naive baseline grows from ~3× on a small record to ~160× on a large one;
+naive baseline grows from ~3× on a small record to ~190× on a large one;
 [`OrderAvroBench`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/src/main/scala/dev/constructive/eo/bench/OrderAvroBench.scala)
 pushes the same read to ~6 800× because Avro's per-field decode is so much
 costlier. For array-wide *writes* the cursor walk has no structural edge over

@@ -67,9 +67,9 @@ trait Plated[S]:
 
   /** `parent` with `g` applied to each immediate child, in order — Uniplate's `descend`, the
     * one-level rewrite [[Plated.transform]] recurses through. A leaf comes back as itself. The
-    * default goes through [[childrenArray]] / [[rebuildArray]]; `generics.plate[S]` instances
-    * generate it as a single pattern match that rebuilds the node from `g`'s results directly — the
-    * shape of a hand-written visitor, with no children array.
+    * default goes through `childrenArray` / `rebuildArray`; `generics.plate[S]` instances generate
+    * it as a single pattern match that rebuilds the node from `g`'s results directly — the shape of
+    * a hand-written visitor, with no children array.
     */
   def mapChildren(parent: S, g: S => S): S =
     val kids = childrenArray(parent)
@@ -93,10 +93,10 @@ object Plated:
   /** Summon the instance. */
   def apply[S](using p: Plated[S]): Plated[S] = p
 
-  /** Build a [[Plated]] from the children view and a rebuild function — the public hand-writing
-    * entry point, and what `generics.plate[S]` emits (the four-argument overload adds the generated
-    * `mapChildren` / `rebuildArray` fast paths). `children(s)` must report the immediate children
-    * in the order `rebuild` expects; `rebuild(s, kids)` consumes `kids` once and reassembles `s`.
+  /** Build a [[Plated]] from the children view and a rebuild function — the entry point for
+    * hand-written instances. `children(s)` must report the immediate children in the order
+    * `rebuild` expects; `rebuild(s, kids)` consumes `kids` once and reassembles `s`.
+    * (`generics.plate[S]` emits the five-argument overload instead.)
     */
   def fromChildren[S](
       children: S => Children[S],
@@ -113,8 +113,12 @@ object Plated:
       (parent, kids) => rebuildFn(parent, Children.fromArray(kids)),
     )
 
-  /** As the two-argument [[fromChildren]], with the generated direct `mapChildren` and
-    * `rebuildArray` implementations — what `generics.plate[S]` emits.
+  /** As the two-argument [[fromChildren]], with direct `mapChildren` and `rebuildArray`
+    * implementations.
+    *
+    * An entry point for generated code (`generics.plate`), not for hand-written instances: the
+    * array passed to `rebuildArrayFn` is owned by the traversal engine, which may reuse and mutate
+    * it.
     */
   def fromChildren[S](
       children: S => Children[S],
@@ -130,9 +134,13 @@ object Plated:
       s => children(s).toAnyArray,
     )
 
-  /** As the four-argument [[fromChildren]], with a direct `childrenArray` fast path — what
-    * `generics.plate[S]` emits for an all-direct product (one fresh array, no `Children` wrapper on
-    * the engine path).
+  /** As the four-argument [[fromChildren]], with a direct `childrenArray` fast path (one fresh
+    * array, no `Children` wrapper on the engine path) — the overload `generics.plate[S]` emits.
+    *
+    * An entry point for generated code (`generics.plate`), not for hand-written instances: the
+    * arrays are owned and mutated by the traversal engine. `childrenArrayFn` must return a newly
+    * allocated array on every call (the engine overwrites its slots in place), and the array passed
+    * to `rebuildArrayFn` may be reused by the engine.
     */
   def fromChildren[S](
       children: S => Children[S],
@@ -227,7 +235,7 @@ object Plated:
     *
     * Hybrid for speed without giving up stack-safety: it recurses on the JVM call stack through
     * [[Plated.mapChildren]] (≈ a hand-written recursive visitor — one match per node, no children
-    * array for a derived plate) while the depth stays under [[transformRecursionLimit]], and hands
+    * array for a derived plate) while the depth stays under `transformRecursionLimit`, and hands
     * any deeper subtree to an explicit heap-stack post-order walk, so a degenerate spine of any
     * depth (100k+) still can't overflow.
     */
@@ -358,7 +366,7 @@ object Plated:
     rec(root, 0)
 
   /** Call-stack budget for [[transformM]]'s recursive fast path — lower than
-    * [[transformRecursionLimit]] because each unit costs several JVM frames (`fill` → `flatMap` →
+    * `transformRecursionLimit` because each unit costs several JVM frames (`fill` → `flatMap` →
     * continuation) under a strict monad.
     */
   final private val transformMRecursionLimit = 256
@@ -387,7 +395,7 @@ object Plated:
     P.childrenView(s).toList
 
   /** Every sub-term of `s`, `s` itself first, in pre-order. Stack-safe via an explicit worklist;
-    * children are pushed straight off [[Plated.childrenArray]] (no per-node `List` or wrapper).
+    * children are pushed straight off `Plated.childrenArray` (no per-node `List` or wrapper).
     */
   def universe[S](s: S)(using P: Plated[S]): List[S] =
     // Result built forwards (one cons per node, no reverse); worklist on a growable array stack

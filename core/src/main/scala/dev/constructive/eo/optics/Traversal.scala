@@ -62,9 +62,10 @@ abstract class Traversal[S, T, A, B] extends Optic[S, T, A, B, MultiFocus[PSVec]
     * that never call `to(s)` at all — a fold has no use for the reassembly context `to` must pack,
     * so materializing the focus vector is pure overhead on the read path. [[Traversal.pEach]] folds
     * the container directly through `Traverse[T]`, [[Traversal.selfChildren]] folds the children
-    * vector without the carrier wrapper, and [[Traversal.composed]] nests the two sides' folds so a
-    * depth-k chain streams with no arrays at any depth. The O(n) allocation win dwarfs the fixed
-    * per-call cost the old inline splice protected against.
+    * vector without the carrier wrapper. A composed traversal (`traversal.andThen(…)`) keeps this
+    * default, which walks one flat focus array; measured, that beats streaming through both sides.
+    * The O(n) allocation win of the streaming leaves dwarfs the fixed per-call cost the old inline
+    * splice protected against.
     */
   def foldMap[M](f: A => M)(s: S)(using M: Monoid[M]): M =
     PSVec.pSVecFoldable.foldMap(to(s).foci)(f)
@@ -97,22 +98,24 @@ abstract class Traversal[S, T, A, B] extends Optic[S, T, A, B, MultiFocus[PSVec]
 
   /** Fused same-carrier `Traversal.andThen(Traversal)` — same composition as the generic
     * `Optic.andThen` (the `mfAssocPSVec` kernel), re-homed under the concrete [[Traversal]] class
-    * via [[Traversal.composed]]. The generic member returns an anonymous `Optic`, so a composed
-    * chain's `.modify` / `.foldMap` resolve to the generic extensions — which re-instantiate the
-    * parameterized `mfFunctor[PSVec]` / `mfFold[PSVec]` givens per call (the measured 40 B/op of
-    * the class scaladoc) and share one megamorphic body. Returning [[Traversal]] keeps the fused
-    * inline members (and per-site monomorphic `to` / `from` dispatch) on every chain.
+    * through a shared internal composition helper. The generic member returns an anonymous `Optic`,
+    * so a composed chain's `.modify` / `.foldMap` resolve to the generic extensions — which
+    * re-instantiate the parameterized `mfFunctor[PSVec]` / `mfFold[PSVec]` givens per call (the
+    * measured 40 B/op of the class scaladoc) and share one megamorphic body. Returning
+    * [[Traversal]] keeps the fused inline members (and per-site monomorphic `to` / `from` dispatch)
+    * on every chain.
     */
   def andThen[C, D](inner: Traversal[A, B, C, D]): Traversal[S, T, C, D] =
     Traversal.composed(this, inner)
 
   /** Fused `Traversal.andThen(…)` for any inner optic whose carrier bridges into the traversal's
-    * `MultiFocus[PSVec]` ([[IntoTraversal]]) — a lens, iso, prism or optional: the inner is lifted
-    * once (through the same bridge the `Morph`-routed generic extension uses) and composed on the
-    * shared carrier. A prism or optional inner is the FILTERING composition: each visited focus
-    * that misses contributes none and its element is rebuilt untouched from the inner's leftover
-    * (`traversal.andThen(circlePrism)` is "every element that is a Circle"). See the
-    * `andThen(inner: Traversal)` overload for why the concrete return type matters.
+    * `MultiFocus[PSVec]` (a given `Composer[G, MultiFocus[PSVec]]`) — a lens, iso, prism or
+    * optional: the inner is lifted once (through the same bridge the `Morph`-routed generic
+    * extension uses) and composed on the shared carrier. A prism or optional inner is the FILTERING
+    * composition: each visited focus that misses contributes none and its element is rebuilt
+    * untouched from the inner's leftover (`traversal.andThen(circlePrism)` is "every element that
+    * is a Circle"). See the `andThen(inner: Traversal)` overload for why the concrete return type
+    * matters.
     */
   def andThen[C, D, G[_, _]](inner: Optic[A, B, C, D, G] & CanFold[A, C])(using
       br: Composer[G, MultiFocus[PSVec]]
@@ -302,8 +305,8 @@ object Traversal:
   ): Traversal[S, T, A, B] =
     ${ TraversalArityMacro.fourImpl('a, 'b, 'c, 'd, 'reverse) }
 
-/** The concrete class behind [[composed]] — see its scaladoc for why the composition re-homes under
-  * [[Traversal]].
+/** The concrete class behind `Traversal.andThen` (the internal `Traversal.composed` helper): the
+  * composition re-homes under [[Traversal]] so the fused inline members survive chaining.
   *
   * NO foldMap override — composed folds keep the base class's materialize-then-fold walk, BY
   * MEASUREMENT (2026-07-22, -prof gc, List[LineItem] fixtures). Streaming was tried in three shapes
@@ -316,7 +319,7 @@ object Traversal:
   * `@tailrec` walk over one flat array is what the JIT rewards; only the LEAF constructors (pEach /
   * selfChildren) stream. Do not re-stream composed folds without re-measuring.
   */
-final class ComposedTraversal[S, T, A, B, C, D, Xo, Xi](
+final private[optics] class ComposedTraversal[S, T, A, B, C, D, Xo, Xi](
     outer: Optic[S, T, A, B, MultiFocus[PSVec]] { type X = Xo },
     inner: Optic[A, B, C, D, MultiFocus[PSVec]] { type X = Xi },
 ) extends Traversal[S, T, C, D]:
@@ -325,10 +328,11 @@ final class ComposedTraversal[S, T, A, B, C, D, Xo, Xi](
   def to(s: S): MultiFocus[PSVec][X, C] = af.composeTo(s, outer, inner)
   def from(xd: MultiFocus[PSVec][X, D]): T = af.composeFrom(xd, inner, outer)
 
-/** The concrete class behind [[each]] / [[pEach]] — a Traversal over any `Traverse[T]`, with the
-  * original container as the reassembly context.
+/** The concrete class behind [[Traversal.each]] / [[Traversal.pEach]] — a Traversal over any
+  * `Traverse[T]`, with the original container as the reassembly context.
   */
-final class TraverseTraversal[T[_]: Traverse, A, B] extends Traversal[T[A], T[B], A, B]:
+final private[optics] class TraverseTraversal[T[_]: Traverse, A, B]
+    extends Traversal[T[A], T[B], A, B]:
   type X = T[A]
 
   def to(ta: T[A]): MultiFocus[PSVec][X, A] =

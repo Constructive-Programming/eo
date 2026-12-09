@@ -57,7 +57,7 @@ val mainStreet = wrappedMaybe.andThen(mainOnly)
 ```
 
 `Composer[Tuple2, Affine]` is one of the stdlib instances;
-[`dev.constructive.eo.data.Affine`](https://javadoc.io/doc/dev.constructive/eo_3/latest/api/eo/data/Affine$.html)
+[`dev.constructive.eo.data.Affine`](https://eo.constructive.dev/api/dev/constructive/eo/data/Affine$.html)
 ships it. Other bridges: `Tuple2 → ModifyF`, `Tuple2 →
 MultiFocus[F]`, `Either → Affine`, `Either → MultiFocus[F]`,
 `Affine → MultiFocus[F]`, `Direct → Tuple2`, `Direct →
@@ -124,10 +124,10 @@ singleton pick closes the build side, which `Unfold` chains
 exercise) and the restricted `MultiFocus[F] → Forget[F]`
 (the `T = Unit` read-only escape). Chains otherwise reach it via
 `Fold` / `Unfold` at construction time.
-`MultiFocus[F]` retains the container traversal and aggregation
-branches of the historical consolidation. `Indexed` also extends
+`MultiFocus[F]` carries the container traversal and aggregation
+shapes. `Indexed` also extends
 `Optic`, but changes the index under composition to `(I, J)` and
 the existential context to `(outer.X, I => inner.X)`. It therefore
 uses its own `andThen`, not a same-carrier `AssociativeFunctor`.
-No generic classical-family Glass bridges are installed, and
-Unit-context composition normalization remains open.
+No generic classical-family Glass bridges are installed (see
+[Indexed limitations](../optics/indexed.md#limitations)).

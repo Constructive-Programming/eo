@@ -29,6 +29,11 @@ trait CanFold[S, A]:
   def foci(s: S): List[A] =
     foldMap(a => List(a))(s)
 
+/** Holds the given that derives a [[CanFold]] from any `Optic` in scope whose carrier has a
+  * `ForgetfulFold`, and the `FoldMapOps` helper behind `s.foldMap[A](f)`. The subject-first
+  * extensions (`s.foldMap[A]`, `s.headOption[A]`, `s.length[A]`, `s.exists[A]`, `s.foci[A]`) are
+  * top-level in `dev.constructive.eo`.
+  */
 object CanFold:
 
   final class FoldMapOps[S, A](private val s: S) extends AnyVal:

@@ -270,14 +270,11 @@ so the standard `Optic.andThen` resolves transparently.
 these factories tabulate their (construction-time-known) arity straight
 into `MultiFocus[PSVec]`, so they compose exactly like `each`: past a
 Lens, a Prism, another traversal, in both directions
-(`FixedArityTraversalSpec` pins the sweep). These container traversals
-are unaffected by removal of the legacy Function1-based Grate.
+(`FixedArityTraversalSpec` pins the sweep).
 
 The authoritative cell-by-cell record is
 [`CompositionMatrixSpec`](https://github.com/Constructive-Programming/eo/blob/main/tests/src/test/scala/dev/constructive/eo/CompositionMatrixSpec.scala)
 — every inhabited and void cell of the
 [composition matrix](#composition-matrix) above is asserted there via
 `compiletime.testing.typeChecks`, so a regression in any cell turns the
-build red. (The historical derivation lives in
-[`docs/research/2026-04-23-composition-gap-analysis.md`](https://github.com/Constructive-Programming/eo/blob/main/docs/research/2026-04-23-composition-gap-analysis.md),
-which predates the `ReadCompose` collapse and the `Unfold` family.)
+build red.

@@ -154,7 +154,7 @@ alice.replace[String]("Broadway")             // address.street := "Broadway"
   kyo-schema bridge: `Focus` → optics, codec byte-face prisms, and
   optics over the untyped `Structure.Value` tree (`eo-kyo`,
   JDK 25). **Experimental**: built on kyo 1.0.0-RC7, so it is outside
-  the 1.x binary-compatibility promise until kyo 1.0.0 final ships.
+  the 2.x binary-compatibility promise until kyo 1.0.0 final ships.
 - [chimney integration](https://eo.constructive.dev/integrations/chimney.html) —
   chimney's derived conversions as optics: `Transformer` → `Getter`,
   `Iso` → `Iso`, `Codec` → prism, `PartialTransformer` → a fold into
@@ -179,8 +179,9 @@ for cats typeclasses.
 - ZIO integration: <https://eo.constructive.dev/integrations/zio.html>
 - Kyo integration (Records, kyo-schema bridge): <https://eo.constructive.dev/integrations/kyo.html>
 - Cookbook (recipes): <https://eo.constructive.dev/cookbook/index.html>
-- Demo — a UPLC (Cardano Plutus Core) → JVM bytecode compiler built as one
-  eo `Iso`, checked against the Scalus CEK machine:
+- Demo — a UPLC (Cardano Plutus Core) → JVM bytecode compiler built as a
+  chain of lawful eo optics (two prisms around an iso), checked against the
+  Scalus CEK machine:
   [`demos/uplc-jvm`](./demos/uplc-jvm/README.md)
 - Benchmarks vs Monocle: [`BENCHMARKS.md`](./BENCHMARKS.md) (generated
   each sweep; B/op is the comparable metric, ns/op is directional)
@@ -189,12 +190,14 @@ for cats typeclasses.
 
 ## Project status
 
-`1.0.0` is the first stable release. From here on, binary compatibility
-is checked by MiMa across the whole `1.x` series: every `1.x` release is
-binary-compatible with `1.0.0`. The exception is `eo-kyo`, which is
-**experimental** and outside that check while it builds on a kyo release
-candidate; the exclusion lifts once kyo 1.0.0 final ships. The `0.x`
-releases made no compatibility promise. Every release lists its changes
+`2.0.0` breaks binary compatibility with `1.x` on purpose (the artifacts
+are renamed from `cats-eo*` to `eo*`; the CHANGELOG lists every change
+with its migration). From here on, MiMa checks the whole `2.x` series on
+JVM, Scala.js and Scala Native: every `2.x` release is binary-compatible
+with `2.0.0`. The exception is `eo-kyo`, which is **experimental** and
+outside that check while it builds on a kyo release candidate; the
+exclusion lifts once kyo 1.0.0 final ships. The `0.x` releases made no
+compatibility promise. Every release lists its changes
 in [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## License

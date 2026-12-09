@@ -189,9 +189,9 @@ setter**: arbitrary index types need not supply coordinate equality.
 
 Generic composition retains residual context
 `(outer.X, I => inner.X)`. Even though both components here are Grates,
-the composite's `X` is `(Unit, Environment => Unit)`, not literally `Unit`.
-Unit-context normalization is still open; do not annotate this result
-as `Indexed.Grate`. A third level similarly forms nested product indexes,
+the composite's `X` is `(Unit, Environment => Unit)`, not literally `Unit`,
+so do not annotate this result as `Indexed.Grate` (see
+[Limitations](#limitations)). A third level similarly forms nested product indexes,
 with reassociation needed to compare the two composition groupings.
 
 ## Device readings: a context-bearing Glass
@@ -399,8 +399,9 @@ own residual label before reconstructing the outer structure. Indexed
   a cats witness; `representableP(r)` builds a type-changing `PGrate`.
   `apply` accepts
   a user-written algebra; `iso` has a single `Unit` coordinate; `unit`
-  is the type-changing identity at that single coordinate. There is no
-  new top-level `Grate` companion.
+  is the type-changing identity at that single coordinate. `Grate` and
+  `PGrate` are type aliases inside `Indexed`; there is no top-level
+  `Grate` companion.
 - **Nested grids:** use the dedicated product-index `andThen` shown above.
   No generic classical-family `Composer` bridges or
   `AssociativeFunctor[GlassF[I]]` are installed. The classical composition
@@ -411,6 +412,16 @@ own residual label before reconstructing the outer structure. Indexed
   direction.
 - **Combining sources:** `zip` and `collect` are not installed. Choosing
   residual context when combining Glass sources needs a separate design.
+
+## Limitations
+
+- **Composing two Grates does not give a Grate.** Composition keeps the
+  residual context `(outer.X, I => inner.X)` even when both contexts are
+  `Unit`, so two composed Grates have `X = (Unit, I => Unit)`, not `Unit`.
+  The result is a general `Indexed` (a Glass), not an `Indexed.Grate`,
+  and its type cannot be annotated as one. Nested compositions likewise
+  keep nested product indexes, so comparing the two groupings of a
+  three-level composition needs an explicit reassociation.
 
 For variable-shape containers and aggregations, see [MultiFocus](multifocus.md).
 For the surrounding optic families, see the [Optics reference](README.md);

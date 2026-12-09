@@ -26,14 +26,17 @@ the module is usable from pure kyo-prelude programs and full kyo-core
 applications alike.
 
 ```scala
-libraryDependencies += "dev.constructive" %% "eo-kyo" % "@VERSION@"
+libraryDependencies += "dev.constructive" %%% "eo-kyo" % "@VERSION@"
 ```
 
+Platforms: JVM, Scala.js, Scala Native (every platform needs a JDK 25
+build JVM).
+
 **Experimental.** `eo-kyo` is published with every release but sits
-outside eo's 1.x binary-compatibility promise: it builds on kyo
+outside eo's 2.x binary-compatibility promise: it builds on kyo
 `1.0.0-RC7`, a release candidate, so its API and bytecode can change in
-any 1.x release, and MiMa does not check it. Every other eo module is
-MiMa-checked across 1.x. The exclusion lifts once kyo 1.0.0 final ships
+any 2.x release, and MiMa does not check it. Every other eo module is
+MiMa-checked across 2.x. The exclusion lifts once kyo 1.0.0 final ships
 and the module is rebuilt on it. It also needs JDK 25 (see
 [JDK requirement](#jdk-requirement)).
 
@@ -261,8 +264,8 @@ pull kyo-schema transitively; add it (and a codec artifact, here json)
 yourself:
 
 ```scala
-libraryDependencies += "io.getkyo" %% "kyo-schema" % "1.0.0-RC7"
-libraryDependencies += "io.getkyo" %% "kyo-schema-json" % "1.0.0-RC7"
+libraryDependencies += "io.getkyo" %%% "kyo-schema" % "1.0.0-RC7"
+libraryDependencies += "io.getkyo" %%% "kyo-schema-json" % "1.0.0-RC7"
 ```
 
 ### Focus bridge
@@ -402,7 +405,7 @@ valueJsonP.andThen(field("id")).andThen(str).modify(_.toUpperCase)(
 )
 ```
 
-One wire-format wart: RC6's `Structure.encode` spells a sum as a
+One wire-format wart: kyo-schema's `Structure.encode` spells a sum as a
 single-field wrapper record (`Record(Chunk(("Circle", payload)))`) and
 never emits the `Value.VariantCase` case declared for sums — kyo's own
 `Path.Variant` navigation matches only `VariantCase`, so it can't see

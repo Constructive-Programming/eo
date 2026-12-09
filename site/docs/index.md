@@ -119,8 +119,8 @@ library's core habit: [Capabilities](decisions/capabilities.md).
 - [Jsoniter integration](integrations/jsoniter.md) — `JsoniterPrism` /
   `JsoniterTraversal`, byte-cursor navigation directly into
   `Array[Byte]` JSON via jsoniter-scala codecs. Read at
-  ~50 ns/op (16× eo-circe), write via splice at ~100 ns/op (14×
-  eo-circe).
+  ~31 ns/op (~105× eo-circe, which parses first), write via splice at
+  ~80 ns/op (~90×), on the smallest benched document.
 - [Iron integration](integrations/iron.md) — `IronPrism`: every
   runtime-checked Iron refinement `A :| C` as a lawful Prism, for
   plain constraints, `RefinedType` newtypes, and whole containers.

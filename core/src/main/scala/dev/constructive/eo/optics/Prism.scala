@@ -354,7 +354,7 @@ final class PickMendPrism[S, A, B](
       rebuild = (mi, d) => mend(inner.rebuild(mi, d)),
     )
 
-  /** Fused `PickMend.andThen(Lens)` — the [[MendTearPrism.andThen(inner:PLens)]] twin: the write
+  /** Fused `PickMend.andThen(Lens)` — the `MendTearPrism.andThen(inner: PLens)` twin: the write
     * rebuilds from the picked `A` rather than picking again.
     */
   def andThen[C, D](inner: PLens[A, B, C, D]): Optional[S, S, C, D] =

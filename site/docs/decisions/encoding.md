@@ -80,9 +80,9 @@ the carrier `F` and witness `X` as a plain value
 `(S => F[X, A], F[X, B] => T)` instead of quantifying over them,
 each optic is a concrete `trait` instance with a known carrier,
 and each family ships a concrete specialisation
-([`GetReplaceLens`](https://javadoc.io/doc/dev.constructive/eo_3/latest/api/eo/optics/GetReplaceLens.html),
-[`MendTearPrism`](https://javadoc.io/doc/dev.constructive/eo_3/latest/api/eo/optics/MendTearPrism.html),
-[`BijectionIso`](https://javadoc.io/doc/dev.constructive/eo_3/latest/api/eo/optics/BijectionIso.html))
+([`GetReplaceLens`](https://eo.constructive.dev/api/dev/constructive/eo/optics/GetReplaceLens.html),
+[`MendTearPrism`](https://eo.constructive.dev/api/dev/constructive/eo/optics/MendTearPrism.html),
+[`BijectionIso`](https://eo.constructive.dev/api/dev/constructive/eo/optics/BijectionIso.html))
 that stores `get` / `replace` / `reverseGet` as plain fields and
 fuses its hot-path `modify`. The result is monomorphic call sites
 the JIT inlines, intermediate carrier values escape analysis can

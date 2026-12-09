@@ -120,7 +120,7 @@ jobs:
         if: steps.ctx.outputs.skip == 'false'
         uses: sbt/setup-sbt@v1
 
-      - name: Setup Java (temurin@21)
+      - name: Setup Java (temurin@25)
         if: steps.ctx.outputs.skip == 'false'
         uses: actions/setup-java@v6
         with:
@@ -156,7 +156,7 @@ jobs:
         run: |
           PROV=(--source-sha "${{ steps.ctx.outputs.source_sha }}" \
                 --date "${{ steps.ctx.outputs.date }}" \
-                --jdk temurin-21 --runner ubuntu-22.04 \
+                --jdk temurin-25 --runner ubuntu-22.04 \
                 --jmh-params "$JMH_FLAGS" --profile "$JMH_PROFILE")
           SERIES="site/laika-static/bench/series.jsonl"
           # Tag sweeps run detached; a local main may not exist yet.

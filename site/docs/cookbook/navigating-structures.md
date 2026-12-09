@@ -160,7 +160,7 @@ bumpOks.modify(_ + 1)(
 ```
 
 Performance: the `PowerSeriesPrismBench` suite measures this
-shape at ~5× over a hand-rolled naive loop — and that's the
+shape at ~4.5× over a hand-rolled naive loop — and that's the
 published worst case for `each`, not the typical one. The
 per-benchmark curve lives in
 [benchmarks → PowerSeries with Prism inner](../benchmarks.md#powerseries-traversal-with-downstream-composition).
@@ -390,9 +390,9 @@ userStreet.modify(_.toUpperCase)(userJson).map(_.noSpacesSortKeys)
 
 The
 [`OrderCirceBench`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/src/main/scala/dev/constructive/eo/bench/OrderCirceBench.scala)
-suite shows this edit is **flat in document size** — ~1.3 µs whether the record
+suite shows this edit is **flat in document size** — ~0.8 µs whether the record
 is small or large — while the decode / `.copy` / re-encode path scales with the
-whole payload, so the gap grows from ~3× on a tiny record to ~160× on a large
+whole payload, so the gap grows from ~3× on a tiny record to ~190× on a large
 one. circe-optics' analogous `root.user.address.street` surface forces a full
 decode per level; eo's cursor walk does not.
 

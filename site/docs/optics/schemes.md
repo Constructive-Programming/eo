@@ -20,6 +20,11 @@ from a node to its children:
   these were `Schemes.cata` / `ana` / `hylo` / `Coalg`; 2.0 gives
   those names to the typed schemes.)
 
+The API is stable from 2.0: the 2.x binary-compatibility check covers it.
+Every scheme runs on one stack-safe engine. Variants that skip the stack-safety
+machinery for inputs known to be shallow may come in a later 2.x release, as new
+names next to these, not changes to them.
+
 Use the typed layer when you own the recursive type and want the
 compiler to check each algebra. Use the untyped layer when a
 `Plated[S]` already exists (`Plated[Json]`, a `plate[S]` derivation)

@@ -29,9 +29,9 @@ import optics.PickFold
   * extension to stay within the existential-optic surface.
   */
 trait AffineFoldLaws[S, A]:
-  /** The optic under test. Pinned to the concrete [[PickFold]] — every constructed affine fold is
-    * one, and a composed read-collapse result can be wrapped via `AffineFold(_.getOption(…))` when
-    * it needs law coverage.
+  /** The optic under test. Pinned to the concrete [[dev.constructive.eo.optics.PickFold]] — every
+    * constructed affine fold is one, and a composed read-collapse result can be wrapped via
+    * `AffineFold(_.getOption(…))` when it needs law coverage.
     */
   def af: PickFold[S, A]
 

@@ -24,7 +24,7 @@ choices buys something at *your* call site:
   a chain of allocated closures — on the [benchmarks](benchmarks.md),
   composed getters and modifies run ~2× faster than the equivalent
   Monocle composition at depth 6, and `each`-style traversals reach
-  ~3× on realistic collection sizes (Monocle wins some single-hop
+  ~3–6× from a few hundred elements up (Monocle wins some single-hop
   cells; the gap is a composition-depth story). When an optic sits on
   a hot path, this is the difference that pays for the migration.
 - **Stack safety.** Deep or degenerate structures are a fact of

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-04
+
+**Binary-breaking: recompile against this release.** 2.0.0 renames the artifacts (`cats-eo*` →
+`eo*`; packages stay `dev.constructive.eo`), unifies the effectful modify (`modifyA` /
+`CanModifyA` → `modifyF` / `CanModifyF[S, A, C]`), makes `Schemes.cata` / `ana` / `hylo` the
+typed schemes over a pattern functor (the 1.x `Plated` ones are `Schemes.untyped.*`), moves
+`PSVec`'s representation and `Plated`'s array entry points behind `private[eo]`, and removes the
+avro `*Unsafe` surface (all under Changed and Removed, each with its migration). eo's `inline`
+methods splice their bodies into YOUR bytecode, so a jar built against 1.x keeps calling the old
+members and fails at runtime (`NoSuchMethodError` and friends) against 2.0.0, even where the
+source still compiles unchanged. Rebuild everything that depends on eo. MiMa checks every 2.x
+release against 2.0.0 on JVM, Scala.js and Scala Native.
+
 ### Added
 
 - **core: fallible writes (#117).** `data.Conditional[E, T]` (the written `T` itself, or a
@@ -45,14 +58,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   layer per node, the floor for an `F[A] => A` algebra), `ana` 327,656 (droste: 327,632), `hylo`
   328,665 (droste: 328,640). eo-schemes-laws adds `BasisLaws` and `SchemesLaws` (the hylo law,
   the degeneration laws, every `…M` in `Id` equal to its pure twin), with `discipline.BasisTests`
-  / `SchemesTests`.
+  / `SchemesTests`. (#182)
 - **`Fold.coalgebra`** — a recursion-scheme coalgebra `S => F[A]` as a `Fold`, the read-side dual
-  of `Unfold.algebra`.
+  of `Unfold.algebra`. (#182)
+- **Subject-first capability extensions.** Every capability trait ships `inline` extensions keyed
+  by the target type — `s.get[A]`, `s.getOption[A]`, `b.reverseGet[T]`, `s.modify[A](f)`,
+  `s.replace[A](a)`, `s.foldMap[A](f)`, `s.modifyF[A](f)`, `t.place[B](b)`, … plus `*P`
+  polymorphic variants — so a method that takes unnamed `using` evidence (`CanGet[S, A]`, …) acts
+  on its subject directly. (#152)
 - **`laws.TargetingLaws` / `laws.ReadTargetingLaws`** (with `discipline.TargetingTests` /
   `ReadTargetingTests`) — the first EXTRINSIC law family: the optic is checked against a reference
   accessor supplied per carrier, so a resolution mechanism that lands on the wrong slot fails.
   Every other family is intrinsic and passes a mis-targeted optic, which is lawful onto the slot it
-  did hit.
+  did hit. (#174, #99)
 - **eo-jsoniter `JsoniterCodec`.** `type JsoniterCodec[A] = JsonValueCodec[A]` plus an inline
   `JsoniterCodec.derived` (jsoniter-scala's `JsonCodecMaker.make`, default configuration): declaring
   the codecs a `JsoniterPrism` reads through takes one import next to the prism's own, instead of
@@ -72,10 +90,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   children of the enclosing case and `mapChildren` rebuilds the record. `Plated.children` shares a
   product's single `List[S]` field instead of copying it: the public read is `Plated.childrenView`,
   an opaque `Children` view (identity for `List` / `Seq` / `Array` / `PSVec` / `Option`, wrappers
-  only for `Single` / `Concat` / `Flatten` / `Traverse`). `childrenVec` / `childrenArray` and
-  `fromChildrenVec` / `fromChildrenArray` are now internal (`private[eo]`); `childrenList` and
-  `fromChildrenMap` are gone (use `childrenView.toList` and `fromChildren`);
-  `Plated.fromChildren` takes `S => Children[S]`. (#169, #170, #172)
+  only for `Single` / `Concat` / `Flatten` / `Traverse`). The
+  `Plated` API changes this brought are under Changed and Removed. (#169, #170, #172)
+- **build: MiMa checks the Scala.js and Scala Native artifacts** too (first shipped in 1.3.0), so
+  every platform's binary surface is gated. (#164)
 
 ### Changed
 
@@ -111,20 +129,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   degrading to `pure(())` (`Unfold.apply`) or throwing (`Unfold.algebra`). `Unfold.apply` no longer
   needs `Applicative[F]`. eo-laws drops `UnfoldLaws.vestigialSingleton` and
   `UnfoldTests.unfoldApplicative`; migration: register `.unfold`.
-
-- **core: `.modify` through `Traversal.each[PSVec]` no longer runs `traverse` at `Id`.**
-  `PSVec.pSVecTraverse` overrides `map` with `pSVecFunctor`'s array map — the write path
-  `TraverseTraversal.from` rebuilds through (the fix eo-zio's `Chunk` adapter already carries).
-
-- **`PSVec`'s representation is internal.** `PSVec.Empty` / `Single` / `Slice` and
-  `unsafeShareableArray` are now `private[eo]`; the stable surface is the aggregate `PSVec` type
-  plus `empty` / `singleton` / `of` / `unsafeWrap` / `from` and `length` / `apply` / `head` /
-  `slice` / `iterator` / `toList` / `toAnyArray`. Mirrors `Children`: shapes are internal, the
-  read surface is not.
 - **BREAKING — Maven coordinates renamed `cats-eo*` → `eo*`.** The project is now simply
   `eo`: `dev.constructive:eo`, `:eo-laws`, `:eo-generics`, `:eo-schemes`, `:eo-schemes-laws`,
   `:eo-circe`, `:eo-avro`, `:eo-jsoniter`, `:eo-iron`, `:eo-zio`, `:eo-chimney`, `:eo-spark`
-  and `:eo-kyo` (packages stay `dev.constructive.eo`).
+  and `:eo-kyo` (packages stay `dev.constructive.eo`). (badf34b5)
 - **BREAKING — one effectful modify.** `CanModifyF[S, A, C]` (polymorphic `CanModifyFP`) replaces
   `CanModifyF` / `CanModifyA`, and raw `Optic.modifyF` replaces `Optic.modifyA`. `C` is the effect
   constraint the carrier needs (`Functor` lens, `Invariant` iso, `Applicative` prism / optional /
@@ -132,32 +140,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CanModifyF[S, A, Applicative]` accepts all of them. Migration: `CanModifyA[S, A]` →
   `CanModifyF[S, A, Applicative]`, `CanModifyF[S, A]` → `CanModifyF[S, A, Functor]`, `modifyA` →
   `modifyF`. `ForgetfulTraverse[F, -C]` is contravariant too (its duplicate `Tuple2` instance is
-  gone), so Iso / Getter now get `modifyF`.
+  gone), so Iso / Getter now get `modifyF`. (#167)
 - **BREAKING — eo-schemes: the `Plated` schemes move to `Schemes.untyped`.** `Schemes.cata` /
   `ana` / `hylo` are now the typed schemes over a pattern functor; the 1.x `Plated` / `PSVec`
   ones are `Schemes.untyped.cata` / `ana` / `hylo` / `Coalg`, with no forwarders left at the old
   names. Migration: `Schemes.cata(alg)` with a `(S, PSVec[A]) => A` or `Unfold[A, A, PSVec]`
   algebra → `Schemes.untyped.cata(alg)`, likewise `ana`, `hylo` and `Schemes.Coalg` →
-  `Schemes.untyped.Coalg`.
+  `Schemes.untyped.Coalg`. (#182)
 - **BREAKING — `CanGet` and `CanGetOption` extend `CanFold`** with a default `foldMap`; an
-  implementation that defines its own must mark it `override`.
+  implementation that defines its own must mark it `override`. (#167)
 - **BREAKING (types only):** eo-generics' `prism[S, A]` returns `MendTearPrism[S, S, A, A]` and
-  `Plated.everywhere` / `everywhereIn` return `Modify`, so they keep their fused compositions.
+  `Plated.everywhere` / `everywhereIn` return `Modify`, so they keep their fused compositions. (#167)
+- **BREAKING — `Plated.fromChildren` takes `S => Children[S]`**, the opaque non-copying children
+  view (`Plated.childrenView`). (#169, #170, #172)
+- **BREAKING — internals made private before the 2.0 freeze.** `PSVec`'s representation, and
+  `Plated`'s `childrenVec` / `childrenArray` / `fromChildrenVec` / `fromChildrenArray`, are
+  `private[eo]`; `ComposedTraversal` and `TraverseTraversal` (the classes behind
+  `Traversal.andThen` and `Traversal.each`) are `private[optics]`; eo-generics' `LensMacro` and
+  `PrismMacro` are `private[generics]`. None was reachable through a
+  documented API; the optics they build keep their public types (`Traversal`, `SimpleLens`,
+  `MendTearPrism`, `Plated`).
+- **`PSVec`'s representation is internal.** `PSVec.Empty` / `Single` / `Slice` and
+  `unsafeShareableArray` are now `private[eo]`; the stable surface is the aggregate `PSVec` type
+  plus `empty` / `singleton` / `of` / `unsafeWrap` / `from` and `length` / `apply` / `head` /
+  `slice` / `iterator` / `toList` / `toAnyArray`. Mirrors `Children`: shapes are internal, the
+  read surface is not.
+- **core: the single-method capability traits are `@FunctionalInterface`** (`CanGet`,
+  `CanGetOption`, `CanModify`, `CanPut`, `CanReverseGet`, `CanTransform`), and their generic
+  `Optic` givens are eta-reduced. (#183)
+- **core: `.modify` through `Traversal.each[PSVec]` no longer runs `traverse` at `Id`.**
+  `PSVec.pSVecTraverse` overrides `map` with `pSVecFunctor`'s array map — the write path
+  `TraverseTraversal.from` rebuilds through (the fix eo-zio's `Chunk` adapter already carries). (#183)
 - **`PLens` and `type Lens[S, A] = PLens[S, S, A, A]`.** Both lens classes share the sealed
   `PLens`, which carries the fused `andThen` overloads: a lens ascribed as `Lens[S, A]` composes
   fused, and split-combine lenses (`SimpleLens`, eo-generics) gain every fused composition and
   `enplace`. The concrete single-focus optics share a `SingleFocus` trait, and every concrete writer
-  (those plus `Modify`) names its write row through `Writes[S, T, A, B, C]`.
+  (those plus `Modify`) names its write row through `Writes[S, T, A, B, C]`. (#167)
 - **More fused compositions:** `Optional.andThen(PickMendPrism)` (the kits'
   `field("x").andThen(str)`), `PickMendPrism.andThen(Optional)`, `Iso.andThen(PickMendPrism)`;
   iso / optional ∘ traversal; `Modify.andThen` with any modifiable inner, and single-focus ∘
   `Modify`. `Modify` implements `CanModifyF[…, Distributive]` directly (3.4 vs 13 ns, 40 vs
   224 B/op through the generic carrier). A lens chain stays in concrete classes instead of allocating per level (depth 6:
-  120 vs 528 B/op).
-- **laws:** the optic-level law traits extend `OpticUnderTest[S, A, F]`; the D-series classes keep
-  their `ModifyA*` names.
+  120 vs 528 B/op). (#167)
+- **laws:** the optic-level law traits extend `OpticUnderTest[S, A, F]`. `ModifyALaws` /
+  `ModifyATests` keep their names although they now check `modifyF`. (#167)
 - **avro: `.field(_.x)` now reads the CODEC — a differential probe ahead of the name/position
-  rungs** (#100). At construction the parent codec encodes two sentinels of the case class that
+  rungs** (#100, #176). At construction the parent codec encodes two sentinels of the case class that
   differ in exactly the target field, and the slot that moved *and holds that field's value* is the
   column. So a field list that renames beyond recognition AND reorders, two same-physical-type
   columns renamed and reversed, and a column that bears a case field's name while holding a derived
@@ -169,7 +197,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   synthesiser, extensible for opaque types; the verdict is cached per codec and case field, so the
   probe is construction-time only.
 - **Dependency and toolchain refresh.** sbt 1.13.1, scalafmt 3.11.5,
-  sbt-scalafix 0.14.10, sbt-scalajs 1.23.0 and sbt-mdoc 2.9.2 (declared
+  sbt-scalafix 0.14.10, sbt-scalajs 1.23.0, sbt-scala-native 0.5.13 (#179) and sbt-mdoc 2.10.0 (#180; declared
   explicitly so the latest mdoc is used regardless of sbt-typelevel's pin).
   Libraries: circe 0.14.17, jsoniter-scala 2.43.0, zio 2.1.27, zio-schema 1.9.2,
   zio-json 1.1.3, zio-prelude 1.0.0-RC49, chimney 2.1.1, hearth 0.4.5,
@@ -177,7 +205,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Scala stays on 3.9.0, the latest long-term-release line. Already-current pins
   (cats 2.13.0, kyo 1.0.0-RC7, iron 3.4.1, vulcan 1.14.1, avro 1.12.2, the test
   stack) are unchanged.
-
 - **build: `cpdCheck` bans `// CPD-OFF` / `// CPD-ON`.** Suppression comments were fencing
   whole fused-overload families out of copy-paste detection. Every existing fence is removed, and
   `cpdCheck` now fails on any marker in a Scala source. Duplication touching changed lines must
@@ -189,10 +216,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   First extractions: the JMH annotations every bench class repeated now live on `JmhDefaults`
   (an abstract class, since JMH reads annotations off superclasses but not interfaces) in a new
   unpublished `benchKit` module shared by all bench modules, and the avro specs import what they
-  share through package preludes of `export`s.
+  share through package preludes of `export`s. (55da3ac2)
 
 ### Removed
 
+- **BREAKING — avro: the `*Unsafe` escape-hatch surface** escape-hatch surface (`modifyUnsafe`,
+  `transformUnsafe`, `placeUnsafe`, `transferUnsafe`, `getOptionUnsafe`, `getAllUnsafe`,
+  `sliceBytesUnsafe`, `graftBytesUnsafe`, plus `AvroCodec.parseInputUnsafe` and the stale
+  `AvroOpticOps.replace` shadow) (#173, #101). `parseInputUnsafe` fabricated an empty
+  `GenericData.Record(schema)` on parse failure so `*Unsafe` writes silently erased data; use the
+  `Ior`-bearing `.record` methods (`modify` / `place` / `transform` / `transfer` / `get` /
+  `getAll`), `sliceBytes` / `graftBytes` (`Either`), or `AvroRecordPrism`'s inherited `Optic`
+  (`.getOption` / `.replace` on `IndexedRecord`) and byte-carried `AvroPrism` / `AvroTraversal`.
+- **BREAKING — `Plated.childrenList` and `Plated.fromChildrenMap`.** Use `childrenView.toList` and
+  `fromChildren`. (#169, #170, #172)
 - **BREAKING — eo-circe: the `Ior` write tier and the `*Unsafe` writes (#117).** `modifyUnsafe`,
   `transformUnsafe`, `placeUnsafe` and `transferUnsafe` are gone, as are the `Ior`-returning
   `modify` / `transform` / `place` / `transfer`. Migration: for the old silent pass-through, build
@@ -204,14 +241,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **eo-generics `lens[P](_.a)` works as an inferred-type `val` in `P`'s companion.** The macro no
   longer forces the companion through Hearth's `CaseClass.caseFields` while the `val`'s type is
   still being inferred, which raised `CyclicReference: Recursive value … needs type`. (#171)
-- **BREAKING (avro):** removed the `*Unsafe` escape-hatch surface (`modifyUnsafe`,
-  `transformUnsafe`, `placeUnsafe`, `transferUnsafe`, `getOptionUnsafe`, `getAllUnsafe`,
-  `sliceBytesUnsafe`, `graftBytesUnsafe`, plus `AvroCodec.parseInputUnsafe` and the stale
-  `AvroOpticOps.replace` shadow) — issue #101. `parseInputUnsafe` fabricated an empty
-  `GenericData.Record(schema)` on parse failure so `*Unsafe` writes silently erased data; use the
-  `Ior`-bearing `.record` methods (`modify` / `place` / `transform` / `transfer` / `get` /
-  `getAll`), `sliceBytes` / `graftBytes` (`Either`), or `AvroRecordPrism`'s inherited `Optic`
-  (`.getOption` / `.replace` on `IndexedRecord`) and byte-carried `AvroPrism` / `AvroTraversal`.
 - The UPLC demo's Plutus conformance suite aggregates its ~1000 cases into one specs2 example.
   specs2 folds its execution `Action` chain recursively per fragment, and that many sibling
   fragments overflow the worker's stack; all cases (and any failure, with its path and detail)
@@ -1536,7 +1565,9 @@ JsonTraversal&times;Review corner). See:
   [`docs/research/2026-04-23-composition-gap-analysis.md`](docs/research/2026-04-23-composition-gap-analysis.md)
   &sect;7 (and the per-cell ledger in &sect;1.1 / &sect;3 / &sect;4).
 
-[Unreleased]: https://github.com/Constructive-Programming/eo/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/Constructive-Programming/eo/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/Constructive-Programming/eo/compare/v1.3.0...v2.0.0
+[1.3.0]: https://github.com/Constructive-Programming/eo/compare/v1.2.1...v1.3.0
 [1.2.0]: https://github.com/Constructive-Programming/eo/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/Constructive-Programming/eo/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Constructive-Programming/eo/compare/v1.0.0...v1.1.0

@@ -13,6 +13,10 @@ import optics.Optic
 trait CanReverseGet[T, B]:
   def reverseGet(b: B): T
 
+/** Holds the given that derives a [[CanReverseGet]] from any `Optic` in scope whose carrier has a
+  * `ReverseAccessor`. The subject-first extension `b.reverseGet[T]` is top-level in
+  * `dev.constructive.eo`.
+  */
 object CanReverseGet:
 
   /** Derive from any optic in scope whose carrier can build. Optic before gate in the same using
