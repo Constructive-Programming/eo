@@ -31,7 +31,7 @@ inform. Each entry says what eo takes from it.
   Milewski, Emily Pillmore & Mario Román,
   [Profunctor Optics: a Categorical Update](https://arxiv.org/abs/2001.07488)
   (Compositionality 6, 2024) — mixed optics, and the families eo's
-  [Indexed](../optics/indexed.md) (grates and glasses) and
+  [Indexed](../optics/multifocus.md#fixed-index-spaces-indexed) (grates and glasses) and
   [MultiFocus](../optics/multifocus.md) (kaleidoscopes and algebraic lenses)
   draw on.
 - Mario Román, [Profunctor optics and traversals](https://arxiv.org/abs/2001.08045)
@@ -81,7 +81,7 @@ inform. Each entry says what eo takes from it.
   [Elgot Algebras](https://doi.org/10.2168/LMCS-2(5:4)2006) (Logical Methods
   in Computer Science 2(5:4), 2006) — `Schemes.elgot`, and the split between
   a read that can stop early and a rebuild that can fail behind
-  [fallible writes](../optics/fallible.md).
+  [fallible writes](../optics/conditional.md#fallible-optics).
 - [droste](https://github.com/higherkindness/droste) — the Scala
   recursion-schemes library the [schemes benchmarks](../benchmarks/schemes.md)
   compare against.

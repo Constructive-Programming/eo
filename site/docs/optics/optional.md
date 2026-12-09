@@ -39,7 +39,7 @@ fallible tier (the fallible-source row of the
 [taxonomy](README.md#family-taxonomy)): an optic whose writes return
 `Conditional[E, S]`, where a strict miss, a focus that does not read
 and a refused rebuild are each a `Rejection` — see
-[Writes that can fail](fallible.md). The
+[Writes that can fail](conditional.md#fallible-optics). The
 [circe optics](../integrations/circe.md) and the
 [jsoniter optics](../integrations/jsoniter.md) are built on it (their
 writes return `Conditional[JsonFailure, Json]` and

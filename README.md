@@ -103,7 +103,7 @@ alice.replace[String]("Broadway")             // address.street := "Broadway"
   classifier-shaped update where the whole `F[A]` is visible (adaptive
   KNN, one-vs-rest), plus Kaleidoscope-style aggregation universals
   (`.collectMap` / `.collectList`).
-- [`Indexed`](https://eo.constructive.dev/optics/indexed.html) —
+- [`Indexed`](https://eo.constructive.dev/optics/multifocus.html#fixed-index-spaces-indexed) —
   fixed-index tabulations with residual context and full-grid product-index
   composition; `Indexed.Grate` / `PGrate` specialize `X = Unit` for
   monomorphic / polymorphic optics.
@@ -112,9 +112,9 @@ alice.replace[String]("Broadway")             // address.street := "Broadway"
 - [`Unfold`](https://eo.constructive.dev/optics/unfold.html) — the
   build-only many optic (`embed: F[B] => T`); assemble one whole from
   an `F`-layer of parts — the algebra of a recursion scheme.
-- [Writes that can fail](https://eo.constructive.dev/optics/fallible.html) —
+- [Writes that can fail](https://eo.constructive.dev/optics/conditional.html) —
   `ConditionalOptional` / `ConditionalPrism`: a write returns the new
-  source or a [`Conditional`](https://eo.constructive.dev/optics/conditional.html)
+  source or a `Conditional`
   rejection carrying every failure, on the ordinary `Affine` carrier;
   `lens.andThen(fallible)` joins a total optic to a fallible chain, and a
   traversal's write is all-or-nothing.

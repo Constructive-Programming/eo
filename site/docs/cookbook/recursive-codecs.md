@@ -236,7 +236,7 @@ eo-circe and the Spark schema kit's `Plated[Schemas.Node]` all have it. It is st
 
 In the [family taxonomy](../optics/README.md#family-taxonomy), `codec` is a prism: a fallible
 read with a total build. A codec whose render can also refuse is a `ConditionalPrism` (see
-[Fallible writes and builds](../optics/fallible.md)). `basis.iso` fills the multiple-focus,
+[Fallible optics](../optics/conditional.md#fallible-optics)). `basis.iso` fills the multiple-focus,
 total-source cell: its read half is the `project` fold and its build half the `embed` unfold.
 `transformC` is the recursive form of the *fallible each* cell, `Traversal#conditional`'s
 all-or-nothing write applied at every depth.

@@ -10,7 +10,7 @@ this optic have?"
 | `Either`        | `Either[X, A]` — branch present or absent      | `Prism`, `ConditionalPrism` |
 | `Affine`        | `Either[Fst[X], (Snd[X], A)]`                  | `Optional`, `ConditionalOptional`, `AffineFold` |
 | `MultiFocus[F]` | `(X, F[A])` — leftover and container focus vector | container traversal and aggregation; `PSVec` backs `Traversal.each` and `two` / `three` / `four` — see [MultiFocus](../optics/multifocus.md) |
-| `GlassF[I]` | `(context: X, values: I => A)` — leftover and fixed-index tabulation | [Indexed](../optics/indexed.md); `Indexed.Grate` and `Indexed.PGrate` specialize `X = Unit` for monomorphic and polymorphic optics respectively |
+| `GlassF[I]` | `(context: X, values: I => A)` — leftover and fixed-index tabulation | [Indexed](../optics/multifocus.md#fixed-index-spaces-indexed); `Indexed.Grate` and `Indexed.PGrate` specialize `X = Unit` for monomorphic and polymorphic optics respectively |
 | `Forget[F]`     | `F[A]` — an `F`-layer with no leftover         | `Fold` (read-only, `F: Foldable`), `Unfold` (build-only, `embed: F[B] => T`) |
 | `ModifyF`       | `(Fst[X], Snd[X] => A)`                        | `Modify`               |
 
@@ -18,7 +18,7 @@ There is no carrier for failure. A carrier wraps the focus, never
 the rebuilt source, so a write that can refuse returns
 `Conditional[E, S]` as its `T` on the `Either`, `Affine` and
 `MultiFocus` carriers above — see
-[Fallible writes and builds](../optics/fallible.md).
+[Fallible optics](../optics/conditional.md#fallible-optics).
 
 What a carrier supports is *exactly* what its typeclass
 instances provide. Each carrier's companion ships these, so none

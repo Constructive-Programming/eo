@@ -102,11 +102,11 @@ library's core habit: [Capabilities](decisions/capabilities.md).
 - [Optics reference](optics/README.md) — one page per family, with
   runnable examples and the compiler-pinned 11-family
   [composition matrix](optics/README.md#composition-matrix). Also there:
-  [fallible writes and builds](optics/fallible.md) and their result
-  type [Conditional](optics/conditional.md),
+  fallible writes and builds with their result type
+  [Conditional](optics/conditional.md),
   [MultiFocus](optics/multifocus.md) (container traversal and
-  aggregation), [Indexed: Grates and Glasses](optics/indexed.md)
-  (fixed-index tabulations) and
+  aggregation, plus `Indexed` Grates and Glasses for fixed-index
+  tabulations) and
   [recursion schemes](optics/schemes.md).
 - [Generics](integrations/generics.md) — the `lens[S](_.field)`, `prism[S, A]`, and `plate[S]`
   macros, backed by Hearth — `plate` covers container-wrapped children and,

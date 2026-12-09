@@ -274,7 +274,7 @@ open. For effectful per-element rewrites, use container traversal.
 
 For nested environment/channel settings, type-changing writes, and
 labelled sensor grids that retain per-row metadata, continue with
-[Indexed: Grates and Glasses](../optics/indexed.md).
+[Indexed: Grates and Glasses](../optics/multifocus.md#fixed-index-spaces-indexed).
 
 **Source:** Penner — *Grate: yet another optic*,
 <https://chrispenner.ca/posts/grate>.

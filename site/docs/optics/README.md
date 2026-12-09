@@ -96,7 +96,6 @@ How to read it:
   decode and encode may both fail; its `reverseGet` is the *fallible
   build* of the bottom layer. `Optional.conditional` gives a
   `ConditionalOptional`, whose refusing write needs the source. See
-  [Fallible writes and builds](fallible.md) and
   [Conditional](conditional.md).
 
 `Affine` is the carrier shared by `Optional` (read and write) and
@@ -131,15 +130,13 @@ side, but not the round trip:
 
 Beyond the classical families:
 
-- [Fallible writes and builds](fallible.md) —
-  optics whose write or build can refuse: `ConditionalOptional`,
-  `ConditionalPrism`, and `.conditional[E]` on the total families.
-- [Conditional](conditional.md) — their result type,
+- [Conditional](conditional.md) — optics whose write or build can
+  refuse (`ConditionalOptional`, `ConditionalPrism`, and
+  `.conditional[E]` on the total families), and their result type
   `Conditional[E, T]`: the written value itself or a `Rejection`.
-- [MultiFocus](multifocus.md) — the container carrier behind
-  traversal, aggregation and algebraic lenses.
-- [Indexed: Grates and Glasses](indexed.md) — a focus with a fixed
-  index space.
+- [MultiFocus](multifocus.md) — many foci at once: the container
+  carrier behind traversal, aggregation and algebraic lenses, and
+  `Indexed` (Grates and Glasses) for a fixed index space.
 - [Recursion schemes](schemes.md) — folds and unfolds of recursive
   types as optics.
 

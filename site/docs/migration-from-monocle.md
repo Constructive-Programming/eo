@@ -200,7 +200,7 @@ beyond**:
   (write-only), `Review` and `Unfold` (build-only, one focus and
   many) are standalone, composable citizens, and a *fallible* tier
   (writes and builds that can reject, with accumulating failures —
-  see [Writes that can fail](optics/fallible.md)) sits
+  see [Writes that can fail](optics/conditional.md)) sits
   on the same carriers. The [composition matrix](optics/README.md#composition-matrix)
   pins how every pair behaves, including the cells that are void by
   design (`getter.andThen(modify)` — nothing to write through).
@@ -236,7 +236,7 @@ express through other means or leave to dedicated libraries:
   [Recursion schemes](optics/schemes.md).
 - **MultiFocus shapes** — container traversal, aggregation, and
   algebraic lenses; see [MultiFocus](optics/multifocus.md). Fixed-index
-  full-grid rewrites instead use [Indexed](optics/indexed.md).
+  full-grid rewrites instead use [Indexed](optics/multifocus.md#fixed-index-spaces-indexed).
 - **Full-cover macro upgrade** — `lens[S](_.a, _.b, ...)` in one
   varargs call; when the selectors cover every field the result
   upgrades to a `BijectionIso` automatically (a shape Monocle

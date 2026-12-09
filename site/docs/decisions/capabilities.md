@@ -171,7 +171,7 @@ with a `ForgetfulFold` instance.
 ### Writes that can fail: `CanWrite`
 
 `CanWrite[S, E, A]` is the capability of a fallible optic (see
-[Writes that can fail](../optics/fallible.md)): an alias of
+[Writes that can fail](../optics/conditional.md#fallible-optics)): an alias of
 `CanModifyP[S, Conditional[E, S], A, Conditional[E, A]]`, so any fallible optic in scope provides it.
 `s.write[A, E](f)` returns the new `S`, or the `Rejection` saying why the write was refused;
 `f` may itself refuse by returning `Conditional.reject(e)`.
@@ -245,7 +245,7 @@ mean and declare the given in your own scope — exactly the
 
 `Indexed` has dedicated indexed operations; its inclusion above
 does not imply generic `Can*` derivations or classical-family composition
-bridges; see [Indexed limitations](../optics/indexed.md#limitations).
+bridges; see [Composing Indexed optics](../optics/multifocus.md#composing-indexed-optics).
 
 For the capability-backed constructors, two ways to turn one into evidence — bind it as an optic given (the
 capability derivations do the rest), or skip optics entirely with a direct capability

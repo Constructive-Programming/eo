@@ -62,7 +62,7 @@ If you arrive with a task rather than an optic in mind, start here:
 | update only the matching elements of a collection           | [Visit through arbitrary structure](navigating-structures.md#visit-through-arbitrary-structure) |
 | fold several fields into one number                         | [Isolate what you need](navigating-structures.md#isolate-what-you-need) |
 | rewrite every slot of a fixed shape, or summarise a batch   | [Compute aggregations](navigating-structures.md#compute-aggregations) |
-| update a grid coordinate or preserve device labels           | [Indexed: Grates and Glasses](../optics/indexed.md) |
+| update a grid coordinate or preserve device labels           | [Indexed: Grates and Glasses](../optics/multifocus.md#fixed-index-spaces-indexed) |
 | change a field deep in JSON without decoding the payload    | [Edit JSON without decoding](navigating-structures.md#edit-json-without-decoding) |
 | depend on a relationship instead of a data type             | [Require the optic, not the type](decoupling.md#require-the-optic-not-the-type) |
 | ask for the weakest capability a function needs             | [Depend only on what's needed](decoupling.md#depend-only-on-what-s-needed) |

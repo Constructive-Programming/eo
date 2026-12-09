@@ -134,4 +134,4 @@ shapes. `Indexed` also extends
 the existential context to `(outer.X, I => inner.X)`. It therefore
 uses its own `andThen`, not a same-carrier `AssociativeFunctor`.
 No generic classical-family Glass bridges are installed (see
-[Indexed limitations](../optics/indexed.md#limitations)).
+[Composing Indexed optics](../optics/multifocus.md#composing-indexed-optics)).
