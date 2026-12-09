@@ -12,13 +12,10 @@ All of this comes from three parts that eo already ships:
 - **constructor prisms for free** from the `Basis` behind the schemes (`basis.iso`);
 - a **fallible bottom-up rewrite** that collects every refusal (`Plated.transformC`).
 
-## The type and its pattern functor
+The examples use one recursive type, `Term`, with its pattern functor `TermF` and the `Basis`
+between them. Their definitions are in the [last section](#the-type-and-its-pattern-functor).
 
-The recursion schemes need the tree's **pattern functor**: the same type with each recursive
-position replaced by a type parameter. A `Basis` says how one node splits into one layer and
-back; [Recursion schemes](../optics/schemes.md#pattern-functors-and-basis) covers it in full.
-
-```scala mdoc:silent:reset-object
+```scala mdoc:invisible:reset-object
 import scala.annotation.tailrec
 import cats.{Applicative, Eval, Traverse}
 import dev.constructive.eo.data.Conditional
@@ -73,7 +70,9 @@ import TermF.{AddF, MulF, NumF}
 
 ## A codec prism: parse with `hyloM`, render with `cata`
 
-**Render** is a fold, so it is `Schemes.cata`: each layer becomes text once its children have.
+### Render with `cata`
+
+Rendering is a fold, so it is `Schemes.cata`: each layer becomes text once its children have.
 It returns a `Getter[Term, String]`.
 
 ```scala mdoc:silent
@@ -84,14 +83,16 @@ val render = Schemes.cata[TermF, Term, String](Unfold.algebra {
 })
 ```
 
-**Parse** is an unfold from the text, and it can fail, so it is `Schemes.hyloM` in
+### Parse with `hyloM`
+
+Parsing is an unfold from the text, and it can fail, so it is `Schemes.hyloM` in
 `Either[String, *]`. The coalgebra reads one layer: a number, or an operator with the text of
 its two arguments, which become the next seeds. The algebra builds the node from the parsed
 children. Here it is the basis's own `embed`, lifted into `Either` by composing a `Review` in
 front of it.
 
 The parser accepts only the text `render` writes: single spaces, no leading zeros. That keeps the
-pair lawful (below).
+pair lawful (see [The prism](#the-prism)).
 
 ```scala mdoc:silent
 /** The first space outside any parentheses splits two arguments. */
@@ -121,14 +122,24 @@ val parse = Schemes.hyloM[[x] =>> Either[String, x], TermF, String, Term](
   layer,
   Review[Either[String, Term], Term](Right(_)).andThen(TermF.basis.embed),
 )
-
-val codec = Prism.optional[String, Term](parse.get(_).toOption, render.get)
 ```
 
 ```scala mdoc
 parse.get("(+ 1 (* 2 3))")
 parse.get("(+ 1 (* 2 3)")
 parse.get("(- 1 2)")
+```
+
+### The prism
+
+The two halves make one prism from text to terms: a parse that may miss, and a render that
+always succeeds.
+
+```scala mdoc:silent
+val codec = Prism.optional[String, Term](parse.get(_).toOption, render.get)
+```
+
+```scala mdoc
 codec.getOption("(* 6 7)")
 codec.reverseGet(Term.Add(Term.Num(1), Term.Num(2)))
 ```
@@ -229,3 +240,62 @@ read with a total build. A codec whose render can also refuse is a `ConditionalP
 total-source cell: its read half is the `project` fold and its build half the `embed` unfold.
 `transformC` is the recursive form of the *fallible each* cell, `Traversal#conditional`'s
 all-or-nothing write applied at every depth.
+
+## The type and its pattern functor
+
+The recursion schemes need the tree's **pattern functor**: the same type with each recursive
+position replaced by a type parameter. A `Basis` says how one node splits into one layer and
+back; [Recursion schemes](../optics/schemes.md#pattern-functors-and-basis) covers it in full.
+
+```scala mdoc:compile-only
+import scala.annotation.tailrec
+import cats.{Applicative, Eval, Traverse}
+import dev.constructive.eo.data.Conditional
+import dev.constructive.eo.generics.{lens, prism}
+import dev.constructive.eo.optics.{Plated, Prism, Review, Unfold}
+import dev.constructive.eo.optics.Optic.*
+import dev.constructive.eo.schemes.{Basis, Schemes}
+
+enum Term:
+  case Num(n: Int)
+  case Add(l: Term, r: Term)
+  case Mul(l: Term, r: Term)
+
+enum TermF[+A]:
+  case NumF(n: Int) extends TermF[Nothing]
+  case AddF(l: A, r: A)
+  case MulF(l: A, r: A)
+
+object TermF:
+  given Traverse[TermF] with
+    def traverse[G[_], A, B](fa: TermF[A])(f: A => G[B])(using G: Applicative[G]): G[TermF[B]] =
+      fa match
+        case n @ NumF(_) => G.pure(n)
+        case AddF(l, r)  => G.map2(f(l), f(r))(AddF(_, _))
+        case MulF(l, r)  => G.map2(f(l), f(r))(MulF(_, _))
+    def foldLeft[A, B](fa: TermF[A], b: B)(f: (B, A) => B): B =
+      fa match
+        case NumF(_)    => b
+        case AddF(l, r) => f(f(b, l), r)
+        case MulF(l, r) => f(f(b, l), r)
+    def foldRight[A, B](fa: TermF[A], lb: Eval[B])(f: (A, Eval[B]) => Eval[B]): Eval[B] =
+      fa match
+        case NumF(_)    => lb
+        case AddF(l, r) => f(l, f(r, lb))
+        case MulF(l, r) => f(l, f(r, lb))
+
+  given basis: Basis[TermF, Term] = Basis(
+    project = {
+      case Term.Num(n)    => NumF(n)
+      case Term.Add(l, r) => AddF(l, r)
+      case Term.Mul(l, r) => MulF(l, r)
+    },
+    embed = {
+      case NumF(n)    => Term.Num(n)
+      case AddF(l, r) => Term.Add(l, r)
+      case MulF(l, r) => Term.Mul(l, r)
+    },
+  )
+
+import TermF.{AddF, MulF, NumF}
+```

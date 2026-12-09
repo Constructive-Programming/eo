@@ -17,30 +17,31 @@ best:
    into type definitions: the optic pins *where*, the effect type
    decides *what happens* — abort, accumulate, audit, defer.
 
-A fourth page applies them to streams: **[Streaming with fs2](streaming-fs2.md)**
-— filter, rewrite and route the elements of an fs2 stream with optics and
-fs2's own combinators, no extra module.
+A fourth page puts the recursion schemes to work:
+**[Recursive codecs and validation](recursive-codecs.md)** — parse and
+render a small language as one prism, get constructor prisms from a
+`Basis`, and validate a whole tree reporting every failure.
 
-Two demos open the section: whole programs, with their own tests and
+The next pages apply them to streams and tables:
+
+- **[Streaming with fs2](streaming-fs2.md)** — filter, rewrite and route
+  the elements of an fs2 stream with optics and fs2's own combinators,
+  no extra module.
+- **[Spark tables](spark-nested-rewrite.md)** — normalize a field three
+  structs deep, through an optional level, with eo-spark column optics,
+  leaving every other column exactly as it is.
+
+Two demos close the section: whole programs, with their own tests and
 benchmarks, that put these recipes to work.
 
-- **[Allocation-free stream triage](grpc-filter.md)** — an fs2 filter
+- **[Allocation-free data processing](grpc-filter.md)** — an fs2 filter
   that classifies and filters a gRPC stream of 64-field JSON messages
   straight off a socket, reading the few values it needs with
   eo-jsoniter instead of decoding each message.
-- **[Blockchain smart contract compilation](uplc-jvm.md)** — a compiler
+- **[Smart-contract compilation](uplc-jvm.md)** — a compiler
   from Cardano's Plutus Core to JVM class files, built as a chain of
   lawful prisms and an iso, and checked against the reference
   evaluator on every program.
-
-**[Recursive codecs and validation](recursive-codecs.md)** puts the recursion schemes to work:
-parse and render a small language as one prism, get constructor prisms from a `Basis`, and
-validate a whole tree reporting every failure.
-
-One recipe then works on a Spark table:
-**[Rewriting a deeply nested field in a Spark table](spark-nested-rewrite.md)**
-— normalize a field three structs deep, through an optional level, with
-eo-spark column optics, leaving every other column exactly as it is.
 
 The framing follows Hansen — *We Need More Optics*
 (<https://medium.com/swlh/we-need-more-optics-8ddf1d2d9468>) and

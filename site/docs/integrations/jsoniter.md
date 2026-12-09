@@ -735,7 +735,7 @@ per-element reassembly, no Composer hop required.
 | Chain a JSON traversal with a Scala collection traversal | `JsoniterTraversal[A].andThen(Traversal.each[F, A])` |
 
 For eo-jsoniter in a streaming service, see the
-[allocation-free stream triage demo](../cookbook/grpc-filter.md): an fs2 filter that
+[allocation-free data processing demo](../cookbook/grpc-filter.md): an fs2 filter that
 classifies and filters 64-field messages straight off a socket, reading three
 values per message instead of decoding it.
 

@@ -45,7 +45,7 @@ of the two signals on a shared runner).
 > sub-nanosecond truth. See [Reproducing](#reproducing) and
 > [`benchmarks/README.md`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/README.md).
 
-The [blockchain smart contract compilation demo](../cookbook/uplc-jvm.md) has its own JMH suite — the Scalus CEK
+The [smart-contract compilation demo](../cookbook/uplc-jvm.md) has its own JMH suite — the Scalus CEK
 machine against the class files the demo compiles — reported on its page, not
 here.
 

@@ -1,4 +1,4 @@
-# Rewriting a deeply nested field in a Spark table
+# Spark tables
 
 **The task:** a Parquet table of orders, where each order holds a customer, the customer holds an
 optional billing address, and the address holds a country code. Normalize every country code to
