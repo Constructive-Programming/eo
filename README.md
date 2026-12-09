@@ -126,8 +126,8 @@ alice.replace[String]("Broadway")             // address.street := "Broadway"
 - [`JsonTraversal`](https://eo.constructive.dev/integrations/circe.html#jsontraversal-each) —
   `.each` traversal across JSON arrays, with the same `.fields` multi-field flavour.
 - [`AvroPrism`](https://eo.constructive.dev/integrations/avro.html) —
-  schema-aware Avro optic over `IndexedRecord`, with the same `Ior`
-  failure surface as `JsonPrism` plus a `.union[Branch]` macro for
+  schema-aware Avro optic over `IndexedRecord`, with the same failure
+  surface as `JsonPrism` (`Ior` reads, `Conditional` writes) plus a `.union[Branch]` macro for
   Avro union types. Triple input — parsed record, binary wire bytes,
   or Avro JSON.
 - [`AvroFieldsPrism`](https://eo.constructive.dev/integrations/avro.html) — multi-

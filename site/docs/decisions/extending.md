@@ -157,13 +157,13 @@ val streetP: Optic[Json, Conditional[JsonFailure, Json], String, Conditional[Jso
 streetP.modify(_.toUpperCase)(json)
 //       ^— dispatches to the generic Optic.modify extension,
 //          which runs to / ForgetfulFunctor[Affine].map / from
-//          and returns Json => Json.
+//          and returns Json => Conditional[JsonFailure, Json].
 ```
 
 Both type-check, and both keep the address's other fields.
-Concrete binding picks up the Ior-bearing default or the
-`*Unsafe` escape hatch; trait binding keeps the generic
-extension's `Json => Json` shape. You pick concrete binding when
+Both return the same `Conditional[JsonFailure, Json]`: concrete
+binding runs the fused write, trait binding the generic extension
+through the carrier. You pick concrete binding when
 you care about the hot-path cost or the diagnostic surface;
 otherwise the generic extension is there unchanged.
 
