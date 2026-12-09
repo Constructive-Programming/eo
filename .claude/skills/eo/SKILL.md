@@ -6,7 +6,7 @@ description: Use eo (existential optics for Scala 3) to specify pinpointed read/
 # eo skill
 
 Fast-decision reference for an agent using eo to get work done.
-Pair with `site/docs/optics.md` (full tour) and `CLAUDE.md` (toolchain).
+Pair with `site/docs/optics/` (full tour, one page per family) and `CLAUDE.md` (toolchain).
 
 ## What eo is in one paragraph
 
@@ -45,7 +45,7 @@ Source/target shape:
 | Setter       | `SetterF`            | Write-back without observing the focus       |
 | MultiFocus[F]| `MultiFocus[F]`      | Custom multi-focus shapes                    |
 
-Reference pages: `site/docs/optics.md`, `site/docs/multifocus.md`.
+Reference pages: `site/docs/optics/README.md`, `site/docs/optics/multifocus.md`.
 Composition matrix: `docs/research/2026-04-23-composition-gap-analysis.md`.
 
 ## Recipe pack
@@ -207,7 +207,7 @@ pre-push runs `sbt test`. Don't `--no-verify` unless asked.
 3. Update or add a discipline law spec.
 4. New Composer / AssociativeFunctor / typeclass instance? Update
    `docs/research/2026-04-23-composition-gap-analysis.md`.
-5. Update `site/docs/optics.md` (or relevant module page) with a
+5. Update the family's page under `site/docs/optics/` (or relevant module page) with a
    runnable mdoc example.
 6. `sbt scalafmtAll; tests/test; docs/mdoc` before commit.
 

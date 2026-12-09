@@ -1,4 +1,4 @@
-# Extensibility
+# Extending eo
 
 How you build a custom optic tuned for your domain's hot path,
 keep full integration with the rest of the Optic universe, and
@@ -95,7 +95,7 @@ Look at what's picked here and what's not.
   A strict miss is an `Affine.Miss` whose pass-through *is* the
   rejection; a focus that is already a rejection is returned by
   `from` unwritten (`Conditional.rebuildWith`). See
-  [Writes that can fail](concepts.md#writes-that-can-fail).
+  [Writes that can fail](../optics/fallible.md).
 - **Composition.** JsonPrism composes with every other optic
   family through the existing `Affine` composers. A Lens chain over
   native Scala values joins it with `.conditional[JsonFailure]` and
@@ -213,7 +213,7 @@ pushes the same read to ~6 800× because Avro's per-field decode is so much
 costlier. For array-wide *writes* the cursor walk has no structural edge over
 naive on JSON (both are O(elements)), though on Avro the costly per-element
 decode still hands EO a ~9× win. See the
-[Benchmarks](benchmarks.md) page for
+[Benchmarks](../benchmarks.md) page for
 the full tables.
 
 ## When to reach for this pattern
@@ -244,11 +244,11 @@ the full tables.
 
 ## See also
 
-- [Concepts](concepts.md) — what a carrier is and which
+- [Carriers](carriers.md) — what a carrier is and which
   typeclasses unlock which operations.
-- [Circe integration](integrations/circe.md) — how to *use* the
+- [Circe integration](../integrations/circe.md) — how to *use* the
   JsonPrism / JsonTraversal optics described here as a design
   case study.
-- [Benchmarks](benchmarks.md) — measured numbers for both
+- [Benchmarks](../benchmarks.md) — measured numbers for both
   JsonPrism and JsonTraversal against the naive decode /
   re-encode baseline.

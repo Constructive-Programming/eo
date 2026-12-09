@@ -3,3 +3,14 @@
 /cookbook.html /cookbook/index.html 301
 /demos/uplc-jvm.html /cookbook/uplc-jvm.html 301
 /demos/grpc-filter.html /cookbook/grpc-filter.html 301
+
+# 2.0 site layout: Concepts became the "Library Decisions" section, the optics reference became a
+# section with one page per family, and Generics moved under Integrations.
+/concepts.html /decisions/index.html 301
+/capabilities.html /decisions/capabilities.html 301
+/extensibility.html /decisions/extending.html 301
+/optics.html /optics/index.html 301
+/multifocus.html /optics/multifocus.html 301
+/indexed.html /optics/indexed.html 301
+/schemes.html /optics/schemes.html 301
+/generics.html /integrations/generics.html 301

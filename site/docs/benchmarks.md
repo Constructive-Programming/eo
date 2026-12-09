@@ -181,7 +181,7 @@ copy that dwarfs the carrier difference).
 
 ## Capability dispatch
 
-`CapsBench` backs the [capabilities](capabilities.md) doctrine — "consume via capability,
+`CapsBench` backs the [capabilities](decisions/capabilities.md) doctrine — "consume via capability,
 construct via optic" — with four variants per operation on the canonical `Order`:
 
 - `*Direct` — receiver typed as the concrete class (`GetReplaceLens`, `ForgetFold`): the

@@ -79,6 +79,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Docs site layout.** "Concepts" is now the **Library Decisions** section (encoding, carriers,
+  composition, capabilities, "Extending eo" — the former Extensibility page). The **Optics
+  reference** is a section with one page per family; fallible writes and builds, MultiFocus,
+  Indexed and recursion schemes sit under it. Generics is the first page under Integrations. The
+  old URLs redirect. The recursion-schemes page no longer calls the module exploratory, and states
+  the typed / untyped split: navigation through a pattern functor (typed) or through `PSVec`
+  (untyped).
 - **BREAKING — eo-circe: fallible writes (#117).** `JsonPrism[A]` is now
   `Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], Affine]` and `JsonTraversal[A]`
   an `Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], MultiFocus[PSVec]]` (it was

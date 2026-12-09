@@ -6,7 +6,7 @@ aggregation carrier: a structural leftover `X` paired with an
 containers supply mapping, folding, and traversal operations.
 
 Fixed-index tabulations have a separate home:
-[Indexed](optics.md#indexed), the full-grid successor to the
+[Indexed](indexed.md), the full-grid successor to the
 legacy Function1-based Grate. They are not a MultiFocus sub-shape.
 
 ## Sub-shapes
@@ -185,7 +185,7 @@ inner, without introducing a generic Glass Composer bridge.
 
 ## Worked examples
 
-The [Cookbook](cookbook/navigating-structures.md#compute-aggregations) shows container aggregation, batch-relative
+The [Cookbook](../cookbook/navigating-structures.md#compute-aggregations) shows container aggregation, batch-relative
 rewrites, and an `Indexed` environment-to-path example. For chains that
 continue through collections, use `Traversal.each` / `pEach`, including
 `Lens → each → Lens` and recursive `Plated` traversals.

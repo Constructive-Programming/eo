@@ -34,7 +34,7 @@ see [Regenerating these numbers](#regenerating-these-numbers).
 
 Every `(outer family ∘ inner family)` pair either composes — *import-free and
 without a type ascription*, landing at the strength described in the
-[optic taxonomy](optics.md) — or it does **not** compile, because the cell is
+[optic taxonomy](optics/README.md) — or it does **not** compile, because the cell is
 void by design (building through a non-invertible optic, writing through a
 read-only one, reading through a write-only one). The grid is the pass/fail
 projection of
@@ -58,7 +58,7 @@ ascription, that spec goes red.
 | **review** | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
 | **unfold** | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
 
-*✓ composes import-free at the strength shown in the [optic taxonomy](optics.md); ✗ does not compile (void by design — building through a read-only optic, reading through a write-only one, etc.). 87 composing / 34 void cells, pinned by `CompositionMatrixSpec`.*
+*✓ composes import-free at the strength shown in the [optic taxonomy](optics/README.md); ✗ does not compile (void by design — building through a read-only optic, reading through a write-only one, etc.). 87 composing / 34 void cells, pinned by `CompositionMatrixSpec`.*
 
 *✓ is a **typing claim**: the chain resolves with no expected-type ascription and no `given` imports, landing at the family shown. It does not say the composite is *behaved* — runtime semantics are pinned by behaviour specs (`MultiFocusCrossFamilySpec` for the container carrier's composition rules). The grid is also carrier-level: `trav` and `fold` describe `MultiFocus[PSVec]` (the `Traversal` class, `each`, `Plated`); the fixed-index `Indexed` prototype has its own table below.*
 
@@ -80,8 +80,8 @@ writable-outer `Optic` extension, not a Glass Composer bridge;
 `modify.andThen(glass)` is not supported.
 
 <p align="center">
-  <a href="optics.md#indexed">Indexed reference</a> ·
-  <a href="multifocus.md#composition-limits">Composition limits</a>
+  <a href="optics/indexed.md">Indexed reference</a> ·
+  <a href="optics/multifocus.md#composition-limits">Composition limits</a>
 </p>
 
 <!-- BEGIN GENERATED: grate -->
