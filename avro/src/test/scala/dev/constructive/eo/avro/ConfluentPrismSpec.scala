@@ -14,10 +14,11 @@ class ConfluentPrismSpec extends Specification:
 
   // Registry: id 1 → the Person reader schema (byte-exact), id 2 → an unrelated writer schema
   // (Transaction) whose fingerprint differs, id 99 → unknown (hook throws).
-  private val registry: ConfluentWire.SchemaById =
+  private val registry: ConfluentWire.SchemaById = ConfluentWire.SchemaById.catching {
     case 1  => personSchema
     case 2  => transactionSchema
     case id => throw new NoSuchElementException(s"no schema for id $id")
+  }
 
   private def framed(schemaId: Int, p: Person): Array[Byte] =
     ConfluentWire.attach(schemaId, toBinary(personRecord(p), personSchema))
@@ -102,7 +103,7 @@ class ConfluentPrismSpec extends Specification:
     // framed → modify a field → back to a framed payload (exercises the compose write path:
     // strip → walk → re-encode body → reverseGet re-frames under frameId).
     val modified = cf.andThen(codecPrism[Person].field(_.name)).modify(_.toUpperCase)(frame)
-    val modifyRoundTrip = cf.andThen(codecPrism[Person]).getOption(modified) === Some(
+    val modifyRoundTrip = cf.andThen(codecPrism[Person]).getOption(modified.accepted) === Some(
       Person("ADA", 36)
     )
 

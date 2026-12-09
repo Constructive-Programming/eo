@@ -365,7 +365,7 @@ class AvroJsonSpec extends Specification with ScalaCheck:
 
   private val comboCodec = summon[dev.constructive.eo.avro.AvroCodec[Combo]]
   private val combo = Combo("x", 9L, active = true)
-  private val comboRec = comboCodec.encode(combo).asInstanceOf[IndexedRecord]
+  private val comboRec = comboCodec.encode(combo).accepted.asInstanceOf[IndexedRecord]
 
   private def binary(rec: IndexedRecord, schema: Schema): Array[Byte] =
     AvroBinaryCursor.writeDatum(rec, schema)
@@ -392,7 +392,7 @@ class AvroJsonSpec extends Specification with ScalaCheck:
   //   (bytes tear, untyped record focus, no codec)
   "torn/mended diagonals: pPrism, bytesPrism, recordPrism, pRecord" >> {
     val bytes = binary(comboRec, comboCodec.schema)
-    val upper = comboCodec.encode(combo.copy(name = "X")).asInstanceOf[IndexedRecord]
+    val upper = comboCodec.encode(combo.copy(name = "X")).accepted.asInstanceOf[IndexedRecord]
 
     (AvroJson.pPrism[Combo].getOption(bytes) === Some(combo))
       .and(AvroJson.pPrism[Combo].modify(_ => comboRec)(bytes) === AvroJson.avroToJson(comboRec))
@@ -404,7 +404,7 @@ class AvroJsonSpec extends Specification with ScalaCheck:
       .and(
         AvroJson.recordPrism[Combo].modify(c => c.copy(size = 10L))(comboRec) ===
           AvroJson.avroToJson(
-            comboCodec.encode(combo.copy(size = 10L)).asInstanceOf[IndexedRecord]
+            comboCodec.encode(combo.copy(size = 10L)).accepted.asInstanceOf[IndexedRecord]
           )
       )
       .and(

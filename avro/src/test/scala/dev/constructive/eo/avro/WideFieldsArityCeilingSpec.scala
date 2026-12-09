@@ -112,8 +112,7 @@ class WideFieldsArityCeilingSpec extends Specification:
           f22 = "b22",
         )
       )(record)
-      .toOption
-      .get
+      .accepted
 
     val written = Seq(
       "f01" -> "b01",
@@ -233,8 +232,7 @@ class WideFieldsArityCeilingSpec extends Specification:
           f23 = "b23",
         )
       )(record)
-      .toOption
-      .get
+      .accepted
 
     val written = Seq(
       "f01" -> "b01",
@@ -384,8 +382,7 @@ class WideFieldsArityCeilingSpec extends Specification:
           f40 = false,
         )
       )(record)
-      .toOption
-      .get
+      .accepted
 
     val written = Seq(
       "f01" -> "b01",
@@ -651,10 +648,10 @@ object WideFieldsArityCeilingSpec:
   lazy val mixed42Schema: Schema = summon[AvroCodec[Mixed42]].schema
 
   def wide25Record(w: Wide25): GenericRecord =
-    summon[AvroCodec[Wide25]].encode(w).asInstanceOf[GenericRecord]
+    summon[AvroCodec[Wide25]].encode(w).accepted.asInstanceOf[GenericRecord]
 
   def mixed42Record(m: Mixed42): GenericRecord =
-    summon[AvroCodec[Mixed42]].encode(m).asInstanceOf[GenericRecord]
+    summon[AvroCodec[Mixed42]].encode(m).accepted.asInstanceOf[GenericRecord]
 
   // Deliberately NO `given AvroCodec[NamedTuple[…]]` anywhere in this file — see the class
   // scaladoc.

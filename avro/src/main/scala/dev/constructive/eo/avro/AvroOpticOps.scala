@@ -1,118 +1,85 @@
 package dev.constructive.eo.avro
 
-import cats.data.{Chain, Ior}
+import dev.constructive.eo.data.{Conditional, ConditionalMode}
 import org.apache.avro.Schema
 import org.apache.avro.generic.IndexedRecord
 
-/** Public surface forwarder for the record-carried Avro optics [[AvroRecordPrism]] and
-  * [[AvroRecordTraversal]] — the `.record` faces of [[AvroPrism]] / [[AvroTraversal]].
+/** Public write surface shared by the record-carried Avro optics [[AvroRecordPrism]] and
+  * [[AvroRecordTraversal]] — the `.record` faces of [[AvroPrism]] / [[AvroTraversal]]: the
+  * `IndexedRecord | Array[Byte] | String`-accepting `modify` / `transform` / `place` / `transfer` /
+  * `create`, each returning `Conditional[AvroFailure, IndexedRecord]` — the rewritten record, or a
+  * [[dev.constructive.eo.data.Rejection]] carrying every reason the write was refused. Byte and
+  * `String` (Avro JSON) input is parsed first; a parse failure is a `BinaryParseFailed` /
+  * `JsonParseFailed` rejection in either `ConditionalMode`.
   *
-  * A deliberate copy-paste of `dev.constructive.eo.circe.JsonOpticOps`. When a third cursor module
-  * appears (eo-protobuf, eo-cbor, ...) the right thing is to generalise to
-  * `core.OpticOps[Carrier, Failure, A]`. Until then the duplication is intentional — the surface is
-  * small enough that a clean abstraction is cheaper to reach for once we have three concrete shapes
-  * than to design upfront.
-  *
-  * Concrete classes supply three per-record Ior-bearing hooks (`modifyIor` / `transformIor` /
-  * `placeIor`); the trait wires up the public surface in terms of those hooks plus the common
-  * [[AvroCodec.parseInputIor]] triple-input shim.
+  * A deliberate copy of `dev.constructive.eo.circe.JsonOpticOps`'s surface. Concrete classes supply
+  * three per-record hooks; the trait threads the parse step uniformly.
   */
 private[avro] trait AvroOpticOps[A]:
 
-  // ---- Abstract members supplied by each carrier ---------------------
+  /** What a write that finds no focus returns: a rejection (`Strict`) or the input (`Lenient`). */
+  def conditionalMode: ConditionalMode
 
-  /** The reader schema used to decode `Array[Byte]` and `String` (Avro JSON wire format) inputs.
-    * The carrier's constructor cached this off the user's `AvroCodec[Root]`; exposing it here lets
-    * `AvroCodec.parseInputIor` thread it without re-summoning.
-    */
+  // ---- Abstract members supplied by each optic ----------------------
+
+  /** The reader schema used to decode `Array[Byte]` and `String` (Avro JSON wire format) inputs. */
   protected def rootSchema: Schema
 
-  protected def modifyIor(record: IndexedRecord, f: A => A): Ior[Chain[AvroFailure], IndexedRecord]
+  protected def writeRecord(record: IndexedRecord, f: A => Written[A]): Written[IndexedRecord]
 
-  protected def transformIor(
+  protected def transformRecord(
       record: IndexedRecord,
       f: IndexedRecord => IndexedRecord,
-  ): Ior[Chain[AvroFailure], IndexedRecord]
+  ): Written[IndexedRecord]
 
-  protected def placeIor(record: IndexedRecord, a: A): Ior[Chain[AvroFailure], IndexedRecord]
+  protected def createRecord(record: IndexedRecord, a: A): Written[IndexedRecord]
 
-  // ---- Default (Ior-bearing) surface --------------------------------
+  // ---- Write surface --------------------------------------------------
 
-  /** Apply `f` to the focused value; returns the modified record. Failures (path miss, decode
-    * failure, type mismatch) accumulate into `Chain[AvroFailure]`; partial success returns
-    * `Ior.Both(chain, inputRecord)` (the modify-family preserves the input as the silent fallback).
+  /** Decode each focus, apply `f`, re-encode in place. `f` may refuse by returning a rejection; a
+    * plain `A => A` conforms. A refused, undecodable or (under `ConditionalMode.Strict`) missing
+    * focus refuses the whole write; `Lenient` passes a missing one through. A refused encode is
+    * [[AvroFailure.EncodeRefused]].
     */
   def modify(
-      f: A => A
-  ): (IndexedRecord | Array[Byte] | String) => Ior[Chain[AvroFailure], IndexedRecord] =
-    input => AvroCodec.parseInputIor(input, rootSchema).flatMap(j => modifyIor(j, f))
+      f: A => Conditional[AvroFailure, A]
+  ): (IndexedRecord | Array[Byte] | String) => Conditional[AvroFailure, IndexedRecord] =
+    input => Conditional.rebuildWith(AvroCodec.parseInput(input, rootSchema))(writeRecord(_, f))
 
   /** Apply `f` to the raw `IndexedRecord` at the focused position (no decode / encode through the
-    * codec layer). Useful for carrier-aware rewrites that don't want to round-trip through the
-    * focus type.
-    *
-    * Note: the focused cursor's *value* is what gets passed through — for a leaf focus that may be
-    * a primitive (Long, Utf8, …), so the user's `f: IndexedRecord => IndexedRecord` is a slight
-    * type misfit at non-record-typed leaves.
+    * codec layer). Same parse / miss behaviour as [[modify]]; a focus that is not a record is a
+    * miss.
     */
   def transform(
       f: IndexedRecord => IndexedRecord
-  ): (IndexedRecord | Array[Byte] | String) => Ior[Chain[AvroFailure], IndexedRecord] =
-    input => AvroCodec.parseInputIor(input, rootSchema).flatMap(j => transformIor(j, f))
+  ): (IndexedRecord | Array[Byte] | String) => Conditional[AvroFailure, IndexedRecord] =
+    input => Conditional.rebuildWith(AvroCodec.parseInput(input, rootSchema))(transformRecord(_, f))
 
-  /** Replace the focused value with `a`. Same failure surface as [[modify]]. */
+  /** Replace each focus with the encoding of `a`. A partial put: it writes where the focus reads,
+    * so it is `modify(_ => a)` — a focus that does not decode refuses with `DecodeFailed`. To write
+    * over whatever is there, use [[create]].
+    */
   def place(
       a: A
-  ): (IndexedRecord | Array[Byte] | String) => Ior[Chain[AvroFailure], IndexedRecord] =
-    input => AvroCodec.parseInputIor(input, rootSchema).flatMap(j => placeIor(j, a))
+  ): (IndexedRecord | Array[Byte] | String) => Conditional[AvroFailure, IndexedRecord] =
+    input =>
+      Conditional.rebuildWith(AvroCodec.parseInput(input, rootSchema))(writeRecord(_, _ => a))
 
-  /** Lift a `C => A` into a focus-replacer: `transfer(f)(record)(c)` decodes `c` to `A` via `f` and
-    * writes it at the focused position. Same failure surface as [[modify]].
-    */
+  /** [[place]] from a foreign source: replace each focus with the encoding of `f(c)`. */
   def transfer[C](
       f: C => A
-  ): (IndexedRecord | Array[Byte] | String) => C => Ior[Chain[AvroFailure], IndexedRecord] =
-    input => c => AvroCodec.parseInputIor(input, rootSchema).flatMap(j => placeIor(j, f(c)))
+  ): (IndexedRecord | Array[Byte] | String) => C => Conditional[AvroFailure, IndexedRecord] =
+    input =>
+      c =>
+        Conditional.rebuildWith(AvroCodec.parseInput(input, rootSchema))(writeRecord(_, _ => f(c)))
+
+  /** Write the encoding of `a` at each focus's address, whatever is there: the old focus is never
+    * decoded, so this also overwrites one that does not decode (and pays for no decode). The path
+    * must still be there — a missing one follows the [[conditionalMode]].
+    */
+  def create(
+      a: A
+  ): (IndexedRecord | Array[Byte] | String) => Conditional[AvroFailure, IndexedRecord] =
+    input => Conditional.rebuildWith(AvroCodec.parseInput(input, rootSchema))(createRecord(_, a))
 
 end AvroOpticOps
-
-/** Per-element accumulator for [[AvroTraversal]] — folds an `Ior`-bearing element rewrite over a
-  * `Vector[Any]` (the runtime element values of an Avro array) and lifts the (chain, vector) pair
-  * to a single `Ior`. Mirrors the element read of `dev.constructive.eo.circe.JsonTraversal.getAll`.
-  */
-private[avro] object AvroTraversalAccumulator:
-
-  /** Apply `readElement` to every element, accumulating the per-element `Ior`s into
-    * `(Vector[A], Chain[AvroFailure])` and lifting at the end. `Ior.Right(a)` adds `a`,
-    * `Ior.Both(c, a)` adds both, `Ior.Left(c)` drops the element and adds `c`.
-    */
-  def collectIor[A](
-      arr: Vector[Any],
-      readElement: Any => Ior[Chain[AvroFailure], A],
-  ): Ior[Chain[AvroFailure], Vector[A]] =
-    val (chain, result) =
-      arr.foldLeft((Chain.empty[AvroFailure], Vector.empty[A])) {
-        case ((chain, acc), elem) =>
-          readElement(elem) match
-            case Ior.Right(a)   => (chain, acc :+ a)
-            case Ior.Left(c)    => (chain ++ c, acc)
-            case Ior.Both(c, a) => (chain ++ c, acc :+ a)
-      }
-    if chain.isEmpty then Ior.Right(result) else Ior.Both(chain, result)
-
-  /** Per-element rewrite with failure accumulation. Elements whose `elemUpdate` returns `Ior.Left`
-    * are left unchanged in the output Vector; their failure(s) contribute to the accumulated chain.
-    */
-  def mapElementsIor(
-      arr: Vector[Any],
-      elemUpdate: Any => Ior[Chain[AvroFailure], IndexedRecord],
-  ): (Vector[Any], Chain[AvroFailure]) =
-    arr.foldLeft((Vector.empty[Any], Chain.empty[AvroFailure])) {
-      case ((acc, chain), elem) =>
-        elemUpdate(elem) match
-          case Ior.Right(r)   => (acc :+ r, chain)
-          case Ior.Both(c, r) => (acc :+ r, chain ++ c)
-          case Ior.Left(c)    => (acc :+ elem, chain ++ c)
-    }
-
-end AvroTraversalAccumulator

@@ -56,12 +56,23 @@ object ConfluentWire:
 
   // ---- Frame primitives (header only, no schema involvement) ---------
 
-  /** Resolve a Confluent schema id to the writer `Schema` it names. Synchronous by design: the
-    * caller owns the registry client, the cache, and any effect wrapping, and hands this surface an
-    * already-synchronous lookup. May throw (a registry miss, a network error) — callers here catch
-    * that into [[AvroFailure.SchemaResolutionFailed]].
+  /** Resolve a Confluent schema id to the writer `Schema` it names, or say why not. Synchronous by
+    * design: the caller owns the registry client, the cache, and any effect wrapping, and hands
+    * this surface an already-synchronous lookup. A `Left` (a registry miss, a network error)
+    * surfaces as [[AvroFailure.SchemaResolutionFailed]]. A lookup that throws instead — most
+    * registry clients do, and so does a `Map`'s `apply` — goes through [[SchemaById.catching]].
     */
-  type SchemaById = Int => Schema
+  type SchemaById = Int => Either[Throwable, Schema]
+
+  /** Constructors for [[SchemaById]]. */
+  object SchemaById:
+
+    /** Adapt a throwing lookup (a registry client's `getSchemaById`, a `Map#apply`): its non-fatal
+      * throw becomes the `Left` — the one boundary where the lookup's exception is caught.
+      */
+    def catching(lookup: Int => Schema): SchemaById = id =>
+      try Right(lookup(id))
+      catch case NonFatal(t) => Left(t)
 
   /** The Confluent magic byte — always `0x00` in the current wire format. */
   val Magic: Byte = 0x00
@@ -125,9 +136,9 @@ object ConfluentWire:
     *
     * The returned bytes are the caller's to decode (or hash, or forward) with whatever they own.
     * Failures: [[AvroFailure.NotConfluentFramed]] (bad frame),
-    * [[AvroFailure.SchemaResolutionFailed]] (the hook threw), [[AvroFailure.SchemaMismatch]]
-    * (writer ≠ reader fingerprint). To ABSORB compatible drift instead of refusing it, use the
-    * translating surface below.
+    * [[AvroFailure.SchemaResolutionFailed]] (the hook returned a `Left`),
+    * [[AvroFailure.SchemaMismatch]] (writer ≠ reader fingerprint). To ABSORB compatible drift
+    * instead of refusing it, use the translating surface below.
     */
   def resolve(
       framed: Array[Byte],
@@ -147,10 +158,9 @@ object ConfluentWire:
     strip(framed) match
       case l @ Left(_)  => l.widenRight
       case Right(frame) =>
-        val writer =
-          try Right(schemaById(frame.schemaId))
-          catch case NonFatal(t) => Left(AvroFailure.SchemaResolutionFailed(frame.schemaId, t))
-        writer match
+        schemaById(frame.schemaId)
+          .left
+          .map(AvroFailure.SchemaResolutionFailed(frame.schemaId, _)) match
           case l @ Left(_) => l.widenRight
           case Right(w)    =>
             val writerFingerprint = SchemaNormalization.parsingFingerprint64(w)
@@ -233,7 +243,7 @@ object ConfluentWire:
     * re-calling `resolvingBytes` per message discards the cache.
     *
     * Failures as `Left`: [[AvroFailure.NotConfluentFramed]] (bad or `null` frame, checked before
-    * `schemaById`), [[AvroFailure.SchemaResolutionFailed]] (the hook threw),
+    * `schemaById`), [[AvroFailure.SchemaResolutionFailed]] (the hook returned a `Left`),
     * [[AvroFailure.ResolveFailed]] / [[AvroFailure.EncodeFailed]] (resolve-decode / re-encode
     * failed).
     */
@@ -249,20 +259,12 @@ object ConfluentWire:
     def bridgeFor(
         writerId: Int
     ): Either[AvroFailure, Array[Byte] => Either[AvroFailure, Array[Byte]]] =
-      try
-        Right(
-          bridges.computeIfAbsent(
-            writerId,
-            id =>
-              val writerSchema = schemaById(id)
-              body =>
-                AvroCodec
-                  .decodeResolvedRecord(body, writerSchema, readerSchema, threadLocalStorage)
-                  .flatMap(AvroCodec.encodeRecord(_, readerSchema))
-                  .map(attach(frameId, _)),
-          )
-        )
-      catch case NonFatal(t) => Left(AvroFailure.SchemaResolutionFailed(writerId, t))
+      cachedPerWriter(bridges, writerId, schemaById) { writerSchema => body =>
+        AvroCodec
+          .decodeResolvedRecord(body, writerSchema, readerSchema, threadLocalStorage)
+          .flatMap(AvroCodec.encodeRecord(_, readerSchema))
+          .map(attach(frameId, _))
+      }
 
     framed => strip(framed).flatMap(f => bridgeFor(f.schemaId).flatMap(bridge => bridge(f.body)))
 
@@ -276,7 +278,7 @@ object ConfluentWire:
   // synthesis, or [[AvroFailure]] juggling leaks into their code. Both close over a per-writer-id
   // cache keyed like [[resolvingBytes]], so `schemaById` is consulted once per DISTINCT writer id;
   // KEEP the returned function (re-calling per message discards the cache). Lookup FAILURES are
-  // never cached — a throwing `schemaById` leaves no map entry — only the successful per-id verdict.
+  // never cached — a `Left` from `schemaById` leaves no map entry — only the successful per-id verdict.
 
   /** Gate + graft a Confluent-framed fragment into `parent` at `into`'s focus, byte-exact: refuse
     * any writer/focus drift rather than splice bytes that would misdecode. Per call:
@@ -289,7 +291,7 @@ object ConfluentWire:
     *      [[AvroFailure.SchemaMismatch]].
     *
     * Distinct `Left` causes for metering: [[AvroFailure.SchemaMismatch]] (permanent structural
-    * drift) vs [[AvroFailure.SchemaResolutionFailed]] (transient — the hook threw) vs
+    * drift) vs [[AvroFailure.SchemaResolutionFailed]] (transient — the hook returned a `Left`) vs
     * [[AvroFailure.NotConfluentFramed]] (bad fragment frame) vs the graft's own locate failure. The
     * caller owns the fallback on a `Left` (decode-and-re-encode, alert, drop). To ABSORB compatible
     * drift automatically instead of refusing it, use [[graftResolving]].
@@ -302,15 +304,11 @@ object ConfluentWire:
     val verdicts = new ConcurrentHashMap[Int, Either[AvroFailure, Unit]]()
 
     def verdictFor(writerId: Int): Either[AvroFailure, Unit] =
-      try
-        verdicts.computeIfAbsent(
-          writerId,
-          id =>
-            val writerFingerprint = SchemaNormalization.parsingFingerprint64(schemaById(id))
-            if writerFingerprint == branchFingerprint then Right(())
-            else Left(AvroFailure.SchemaMismatch(id, writerFingerprint, branchFingerprint)),
-        )
-      catch case NonFatal(t) => Left(AvroFailure.SchemaResolutionFailed(writerId, t))
+      cachedPerWriter(verdicts, writerId, schemaById) { writerSchema =>
+        val writerFingerprint = SchemaNormalization.parsingFingerprint64(writerSchema)
+        if writerFingerprint == branchFingerprint then Right(())
+        else Left(AvroFailure.SchemaMismatch(writerId, writerFingerprint, branchFingerprint))
+      }.flatten
 
     (parent, framedFragment) =>
       strip(framedFragment).flatMap(f =>
@@ -327,9 +325,10 @@ object ConfluentWire:
     * The auto-translate twin of [[resolvingBytes]]. Per writer id the cache holds a bridge —
     * identity (verbatim) on match, resolve + re-encode on drift — built once. `Left` only on the
     * irreducibly-unrecoverable: [[AvroFailure.NotConfluentFramed]] (bad frame),
-    * [[AvroFailure.SchemaResolutionFailed]] (the hook threw), [[AvroFailure.ResolveFailed]] /
-    * [[AvroFailure.EncodeFailed]] (the translate itself failed), or the graft's own locate failure.
-    * Use [[graftGated]] when drift is a bug to surface and meter, not a condition to absorb.
+    * [[AvroFailure.SchemaResolutionFailed]] (the hook returned a `Left`),
+    * [[AvroFailure.ResolveFailed]] / [[AvroFailure.EncodeFailed]] (the translate itself failed), or
+    * the graft's own locate failure. Use [[graftGated]] when drift is a bug to surface and meter,
+    * not a condition to absorb.
     */
   def graftResolving[B](
       into: AvroPrism[B],
@@ -342,22 +341,15 @@ object ConfluentWire:
     def bridgeFor(
         writerId: Int
     ): Either[AvroFailure, Array[Byte] => Either[AvroFailure, Array[Byte]]] =
-      try
-        Right(
-          bridges.computeIfAbsent(
-            writerId,
-            id =>
-              val writerSchema = schemaById(id)
-              if SchemaNormalization.parsingFingerprint64(writerSchema) == branchFingerprint then
-                body => Right(body)
-              else
-                body =>
-                  AvroCodec
-                    .decodeResolvedValue[B](body, writerSchema)
-                    .flatMap(AvroCodec.encodeValue[B]),
-          )
-        )
-      catch case NonFatal(t) => Left(AvroFailure.SchemaResolutionFailed(writerId, t))
+      cachedPerWriter(bridges, writerId, schemaById) { writerSchema =>
+        if SchemaNormalization.parsingFingerprint64(writerSchema) == branchFingerprint then
+          body => Right(body)
+        else
+          body =>
+            AvroCodec
+              .decodeResolvedValue[B](body, writerSchema)
+              .flatMap(AvroCodec.encodeValue[B])
+      }
 
     (parent, framedFragment) =>
       strip(framedFragment).flatMap(f =>
@@ -419,6 +411,23 @@ object ConfluentWire:
             )
           }
         case Left(fail) => raiseFailure(Left(fail))
+
+  /** The cached per-writer `V` for `writerId`, built from its writer schema on first sight. Only a
+    * successful lookup is cached: a `Left` from `schemaById` leaves no entry, so the next message
+    * asks again.
+    */
+  private def cachedPerWriter[V](
+      cache: ConcurrentHashMap[Int, V],
+      writerId: Int,
+      schemaById: SchemaById,
+  )(build: Schema => V): Either[AvroFailure, V] =
+    val cached = cache.get(writerId)
+    if cached != null then Right(cached)
+    else
+      schemaById(writerId) match
+        case Right(writerSchema) =>
+          Right(cache.computeIfAbsent(writerId, _ => build(writerSchema)).nn)
+        case Left(t) => Left(AvroFailure.SchemaResolutionFailed(writerId, t))
 
   /** Lift an `Either[AvroFailure, A]` into `F`, raising a `Left` as an [[AvroFailureException]]. */
   private def raiseFailure[F[_], A](e: Either[AvroFailure, A])(using F: MonadThrow[F]): F[A] =

@@ -2,6 +2,7 @@ package dev.constructive.eo.avro.vulcan
 
 import _root_.vulcan.Codec as VCodec
 import dev.constructive.eo.avro.AvroCodec
+import dev.constructive.eo.data.Conditional
 import org.apache.avro.Schema
 
 /** vulcan → eo bridge: derive an [[AvroCodec]] from a `vulcan.Codec` (issue #73).
@@ -23,11 +24,12 @@ import org.apache.avro.Schema
   * failure channel — a summon must produce a codec — so a schema that will not resolve fails
   * eagerly, at the given site.
   *
-  * Error mapping — vulcan is `Either`-typed where eo is total or `Throwable`-typed:
+  * Error mapping — vulcan is `Either`-typed; eo's `AvroCodec` is `Conditional` / `Either`-typed:
   *   - schema resolution: `Left` from `codec(using)`; impossible for `codec(schema)`; eager at the
   *     given site for the given (see above).
-  *   - `encode` throws on error (eo's `encode(a: A): Any` is total — an encode failure under a
-  *     matching schema is a codec-definition bug, not a per-record condition).
+  *   - `encode` errors surface as a [[dev.constructive.eo.data.Rejection]] carrying
+  *     `AvroError.throwable` — nothing throws, and an optic writing through the codec refuses the
+  *     write with `AvroFailure.EncodeRefused`.
   *   - `decode` errors surface as `Left` via `AvroError.throwable`, matching [[AvroCodec]]'s
   *     structured-failure convention.
   *
@@ -47,7 +49,8 @@ object AvroVulcan:
     val s = schema
     new AvroCodec[A]:
       val schema: Schema = s
-      def encode(a: A): Any = v.encode(a).fold(e => throw e.throwable, identity)
+      def encode(a: A): Conditional[Throwable, Any] =
+        v.encode(a).fold(e => Conditional.reject(e.throwable), identity)
       def decodeEither(any: Any): Either[Throwable, A] =
         v.decode(any, schema).left.map(_.throwable)
 

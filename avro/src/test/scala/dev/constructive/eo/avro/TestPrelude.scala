@@ -6,6 +6,7 @@ package avro
   * what is particular to it.
   */
 export cats.data.{Chain, Ior}
+export dev.constructive.eo.data.{Conditional, ConditionalMode}
 export dev.constructive.eo.laws.discipline.{OptionalTests, SeamTests}
 export dev.constructive.eo.laws.{OptionalLaws, SeamLaws}
 export dev.constructive.eo.optics.{Lens, Optic}
@@ -31,3 +32,12 @@ type GenericData = org.apache.avro.generic.GenericData
 
 object GenericData:
   export org.apache.avro.generic.GenericData.*
+
+/** What a write through an avro optic returns, read the way the specs check it. */
+extension [E, T](written: Conditional[E, T])
+
+  /** The written value; a rejection fails the example with its failures. */
+  def accepted: T = written.fold(es => throw new AssertionError(s"write refused: $es"), identity)
+
+  /** The rejection's failures, in order; empty when the write went through. */
+  def refusals: List[E] = written.fold(_.toChain.toList, _ => Nil)

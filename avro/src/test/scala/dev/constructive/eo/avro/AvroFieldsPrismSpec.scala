@@ -28,44 +28,47 @@ class AvroFieldsPrismSpec extends Specification with ScalaCheck:
   // 2026-04-29 consolidation: 5 forAll-property blocks → 1 composite forAll. All five
   // semantic invariants live in one property, joined by &&.
 
-  // covers: modify(identity) on valid Person record === Ior.Right(record),
-  //   modify(f) on valid record returns Ior.Right with updated fields,
+  // covers: modify(identity) on valid Person record writes the record back,
+  //   modify(f) on valid record writes the updated fields,
   //   get(valid record) decodes to a NameAge whose name/age match the Person,
   //   place-then-getOption round-trips the focus,
   //   two-step modify on disjoint fields == single .fields modify (composability bonus)
-  "AvroFieldsPrism default-Ior surface forAll: modify-id / modify / get / round-trip / compose" >> forAll {
+  "AvroFieldsPrism record surface forAll: modify-id / modify / get / round-trip / compose" >> forAll {
     (p: Person, suffix: String, newName: String, newAge: Int) =>
       val record = personRecord(p)
       val L = codecPrism[Person].fields(_.name, _.age).record
       val f: NameAge => NameAge = nt => (name = nt.name + suffix, age = nt.age)
 
-      val modIdOk = L.modify(identity[NameAge])(record) match
-        case Ior.Right(out) => recordsEqual(out, record)
-        case _              => false
+      val modIdOk = L.modify(identity[NameAge])(record).toEither match
+        case Right(out) => recordsEqual(out, record)
+        case _          => false
 
       val expectedMod = personRecord(p.copy(name = p.name + suffix))
-      val modOk = L.modify(f)(record) match
-        case Ior.Right(out) => recordsEqual(out, expectedMod)
-        case _              => false
+      val modOk = L.modify(f)(record).toEither match
+        case Right(out) => recordsEqual(out, expectedMod)
+        case _          => false
 
       val getOk = L.get(record) match
         case Ior.Right(nt) => nt.name == p.name && nt.age == p.age
         case _             => false
 
       val nt: NameAge = (name = newName, age = newAge)
-      val roundTripOk = L.place(nt)(record).toOption.flatMap(L.getOption) match
+      val roundTripOk = L.place(nt)(record).toEither.toOption.flatMap(L.getOption) match
         case Some(read) => read.name == newName && read.age == newAge
         case None       => false
 
       val nameL = codecPrism[Person].field(_.name).record
       val ageL = codecPrism[Person].field(_.age).record
       val stepByStep =
-        nameL.modify((s: String) => s.toUpperCase)(record).flatMap(ageL.modify((i: Int) => i + 1))
+        nameL
+          .modify((s: String) => s.toUpperCase)(record)
+          .toEither
+          .flatMap(r => ageL.modify((i: Int) => i + 1)(r).toEither)
       val both =
         L.modify((nt: NameAge) => (name = nt.name.toUpperCase, age = nt.age + 1): NameAge)(record)
-      val composeOk = (stepByStep, both) match
-        case (Ior.Right(a), Ior.Right(b)) => recordsEqual(a, b)
-        case _                            => false
+      val composeOk = (stepByStep, both.toEither) match
+        case (Right(a), Right(b)) => recordsEqual(a, b)
+        case _                    => false
 
       modIdOk && modOk && getOk && roundTripOk && composeOk
   }
@@ -76,8 +79,8 @@ class AvroFieldsPrismSpec extends Specification with ScalaCheck:
 
   // covers: get on a record missing one of the selected fields surfaces Ior.Left(chain) with
   //   one PathMissing per missing field — never assembles a partial NamedTuple,
-  //   modify on a partial-miss record returns Ior.Both(chain, ORIGINAL record) — never
-  //   Ior.Both(chain, partialNT-shaped),
+  //   modify on a partial-miss record refuses with the same PathMissing (Strict) or returns the
+  //   ORIGINAL record (Lenient) — never a partially written record,
   //   getOption on a partial-miss record returns None
   "AvroFieldsPrism partial-miss surfaces (D4): get/modify/getOption" >> {
     val ageOnly = ageOnlyRecord(30)
@@ -90,12 +93,14 @@ class AvroFieldsPrismSpec extends Specification with ScalaCheck:
       case other =>
         org.specs2.execute.Failure(s"expected Ior.Left, got $other"): org.specs2.execute.Result
 
-    val modifyOk = L.modify(identity[NameAge])(ageOnly) match
-      case Ior.Both(chain, out) =>
-        (chain.headOption.get === AvroFailure.PathMissing(PathStep.Field("name")))
-          .and((out eq ageOnly) === true)
-      case other =>
-        org.specs2.execute.Failure(s"expected Ior.Both, got $other"): org.specs2.execute.Result
+    val modifyOk =
+      (L.modify(identity[NameAge])(ageOnly).refusals ===
+        List(AvroFailure.PathMissing(PathStep.Field("name"))))
+        .and(
+          (L.withConditionalMode(ConditionalMode.Lenient)
+            .modify(identity[NameAge])(ageOnly)
+            .accepted eq ageOnly) === true
+        )
 
     val optGetOk = L.getOption(ageOnly) === None
 
@@ -132,16 +137,13 @@ class AvroFieldsPrismSpec extends Specification with ScalaCheck:
       fresh.put(agePos, sub.get(agePos))
       fresh
 
-    L.transform(upperName)(record) match
-      case Ior.Right(out) =>
-        (out.get(personSchema.getField("name").pos).toString === "ALICE")
-          .and(out.get(personSchema.getField("age").pos).asInstanceOf[Int] === 30)
-      case other =>
-        org.specs2.execute.Failure(s"expected Ior.Right, got $other"): org.specs2.execute.Result
+    val out = L.transform(upperName)(record).accepted
+    (out.get(personSchema.getField("name").pos).toString === "ALICE")
+      .and(out.get(personSchema.getField("age").pos).asInstanceOf[Int] === 30)
   }
 
   // covers: buildSubRecord's missing-field branch (`if parentField == null then null`) — unlike
-  //   readFields (which Ior.Left/Ior.Both on ANY missing selected field), transform's
+  //   readFields (which misses on ANY missing selected field), transform's
   //   non-atomic projection succeeds even when a selected field is absent from the schema, and
   //   overlayFields silently drops the update for a field the parent schema doesn't have
   "AvroFieldsPrism .record.transform on a schema-drifted parent: missing field projects as null, present field still rewrites" >> {
@@ -156,10 +158,7 @@ class AvroFieldsPrismSpec extends Specification with ScalaCheck:
       fresh.put(agePos, sub.get(agePos).asInstanceOf[Integer].intValue + 1)
       fresh
 
-    L.transform(bumpAge)(ageOnly) match
-      case Ior.Right(out) => out.get(0).asInstanceOf[Integer].intValue === 31
-      case other          =>
-        org.specs2.execute.Failure(s"expected Ior.Right, got $other"): org.specs2.execute.Result
+    L.transform(bumpAge)(ageOnly).accepted.get(0).asInstanceOf[Integer].intValue === 31
   }
 
   // ---- Helpers -----------------------------------------------------

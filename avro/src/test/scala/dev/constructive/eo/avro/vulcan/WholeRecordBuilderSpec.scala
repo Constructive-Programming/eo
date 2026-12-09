@@ -91,12 +91,12 @@ class WholeRecordBuilderSpec extends Specification:
   "recordBuilder[ClickInfo]" should {
 
     "produce the codec's own record, field for field — deep equality incl. every nested record" in {
-      builder.toRecord(rich) must beEqualTo(vraw.encode(rich).toOption.get)
+      builder.toRecord(rich).accepted must beEqualTo(vraw.encode(rich).toOption.get)
     }
 
     "serialise to byte-identical wire bytes under the codec's schema" in {
       val derived: Array[Byte] =
-        AvroCodec.encodeRecord(builder.toRecord(rich), builder.schema).toOption.get
+        AvroCodec.encodeRecord(builder.toRecord(rich).accepted, builder.schema).toOption.get
       val coded: Array[Byte] =
         AvroCodec
           .encodeRecord(vraw.encode(rich).toOption.get, vraw.schema.toOption.get)
@@ -106,14 +106,14 @@ class WholeRecordBuilderSpec extends Specification:
     }
 
     "round-trip through the codec's decode, Some and None variants" in {
-      vraw.decode(builder.toRecord(rich), builder.schema).toOption.get must beEqualTo(rich)
-      vraw.decode(builder.toRecord(bare), builder.schema).toOption.get must beEqualTo(bare)
+      vraw.decode(builder.toRecord(rich).accepted, builder.schema).toOption.get must beEqualTo(rich)
+      vraw.decode(builder.toRecord(bare).accepted, builder.schema).toOption.get must beEqualTo(bare)
     }
 
     "leave the schema-only computed column at its default while the codec fills it — and still round-trip" in {
       val b = built(AvroVulcan.recordBuilder[WithComputed])
       val c = summon[VCodec[WithComputed]]
-      val rec = b.toRecord(WithComputed(21))
+      val rec = b.toRecord(WithComputed(21)).accepted
       rec.get("derived") must beNull
       c.encode(WithComputed(21))
         .toOption
@@ -129,19 +129,19 @@ class WholeRecordBuilderSpec extends Specification:
       val b = built(AvroVulcan.recordBuilder[Reordered])
       val c = summon[VCodec[Reordered]]
       val v = Reordered(7, "bee")
-      b.toRecord(v) must beEqualTo(c.encode(v).toOption.get)
+      b.toRecord(v).accepted must beEqualTo(c.encode(v).toOption.get)
     }
 
     "resolve through the normalised-name rung: snake_case columns" in {
       val b = built(AvroVulcan.recordBuilder[Snakey])
       val c = summon[VCodec[Snakey]]
       val v = Snakey(9, "ada")
-      b.toRecord(v) must beEqualTo(c.encode(v).toOption.get)
+      b.toRecord(v).accepted must beEqualTo(c.encode(v).toOption.get)
     }
 
     "install as the AvroCodec encode and drive codecPrism reads and writes" in {
       given AvroCodec[ClickInfo] = builder.asAvroCodec
-      codecPrism[ClickInfo].record.reverseGet(rich) must beEqualTo(builder.toRecord(rich))
+      codecPrism[ClickInfo].record.reverseGet(rich) must beEqualTo(builder.toRecord(rich).accepted)
       val bytes = AvroCodec.encodeValue(rich).toOption.get
       codecPrism[ClickInfo].getOption(bytes) must beSome(rich)
       codecPrism[ClickInfo].field(_.sessionId).getOption(bytes) must beSome("s_abc")
@@ -188,7 +188,7 @@ class WholeRecordBuilderSpec extends Specification:
       WholeRecordBuilder.derive[Node](nodeSchema, shape, "spec[Node]") match
         case e: Exception                => sys.error(e.getMessage)
         case b: WholeRecordBuilder[Node] =>
-          val rec = b.toRecord(Node(1, Some(Node(2, Some(Node(3, None))))))
+          val rec = b.toRecord(Node(1, Some(Node(2, Some(Node(3, None)))))).accepted
           rec.get("value") must beEqualTo(Int.box(1))
           val n2 = rec.get("next").asInstanceOf[GenericRecord]
           n2.get("value") must beEqualTo(Int.box(2))

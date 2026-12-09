@@ -203,13 +203,13 @@ class ResolutionFalsePositiveSpec extends Specification:
     cell("fp1-read-clickId", "Some(C0)")(codecPrism[FpClick].field(_.clickId).getOption(b).toString)
     cell("fp1-read-lp", "Some(7)")(codecPrism[FpClick].field(_.landingPageId).getOption(b).toString)
     cell("fp1-write-clickId", "id")(
-      changed(b, codecPrism[FpClick].field(_.clickId).replace("C1")(b), c.schema)
+      changed(b, codecPrism[FpClick].field(_.clickId).replace("C1")(b).accepted, c.schema)
     )
     cell("fp1-write-lp", "lp")(
-      changed(b, codecPrism[FpClick].field(_.landingPageId).replace(99L)(b), c.schema)
+      changed(b, codecPrism[FpClick].field(_.landingPageId).replace(99L)(b).accepted, c.schema)
     )
     cell("fp1-record-read-clickId", "Some(C0)") {
-      val rec = c.encode(v).asInstanceOf[GenericRecord]
+      val rec = c.encode(v).accepted.asInstanceOf[GenericRecord]
       codecPrism[FpClick].field(_.clickId).record.getOption(rec).toString
     }
   }
@@ -221,10 +221,10 @@ class ResolutionFalsePositiveSpec extends Specification:
     cell("fp2-read-userId", "Some(U0)")(codecPrism[FpVisit].field(_.userId).getOption(b).toString)
     cell("fp2-read-user", "Some(NAME0)")(codecPrism[FpVisit].field(_.user).getOption(b).toString)
     cell("fp2-write-userId", "uid")(
-      changed(b, codecPrism[FpVisit].field(_.userId).replace("U1")(b), c.schema)
+      changed(b, codecPrism[FpVisit].field(_.userId).replace("U1")(b).accepted, c.schema)
     )
     cell("fp2-write-user", "user_id")(
-      changed(b, codecPrism[FpVisit].field(_.user).replace("NAME1")(b), c.schema)
+      changed(b, codecPrism[FpVisit].field(_.user).replace("NAME1")(b).accepted, c.schema)
     )
   }
 
@@ -234,9 +234,11 @@ class ResolutionFalsePositiveSpec extends Specification:
     val b = bytesOf(FpRow("I0", "N0", 5L))
     cell("fp3-read-id", "Some(I0)")(codecPrism[FpRow].field(_.id).getOption(b).toString)
     cell("fp3-read-name", "Some(N0)")(codecPrism[FpRow].field(_.name).getOption(b).toString)
-    cell("fp3-write-id", "i")(changed(b, codecPrism[FpRow].field(_.id).replace("I1")(b), c.schema))
+    cell("fp3-write-id", "i")(
+      changed(b, codecPrism[FpRow].field(_.id).replace("I1")(b).accepted, c.schema)
+    )
     cell("fp3-write-name", "n")(
-      changed(b, codecPrism[FpRow].field(_.name).replace("N1")(b), c.schema)
+      changed(b, codecPrism[FpRow].field(_.name).replace("N1")(b).accepted, c.schema)
     )
   }
 
@@ -246,7 +248,7 @@ class ResolutionFalsePositiveSpec extends Specification:
     val b = bytesOf(FpKeep("A0", "B0"))
     cell("fp4-read-alpha", "Some(A0)")(codecPrism[FpKeep].field(_.alpha).getOption(b).toString)
     cell("fp4-write-alpha", "alpha_name")(
-      changed(b, codecPrism[FpKeep].field(_.alpha).replace("A1")(b), c.schema)
+      changed(b, codecPrism[FpKeep].field(_.alpha).replace("A1")(b).accepted, c.schema)
     )
   }
 
@@ -256,11 +258,15 @@ class ResolutionFalsePositiveSpec extends Specification:
     val v = FpCart("ada", List(FpItem("S0", 1L), FpItem("S1", 2L)))
     val b = bytesOf(v)
     cell("fp5-each-read-sku", "Some(Vector(S0, S1))") {
-      val rec = c.encode(v).asInstanceOf[GenericRecord]
+      val rec = c.encode(v).accepted.asInstanceOf[GenericRecord]
       codecPrism[FpCart].field(_.items).each.field(_.sku).record.getAll(rec).toOption.toString
     }
     cell("fp5-each-write-sku", "items") {
-      changed(b, codecPrism[FpCart].field(_.items).each.field(_.sku).modify(_ + "!")(b), c.schema)
+      changed(
+        b,
+        codecPrism[FpCart].field(_.items).each.field(_.sku).modify(_ + "!")(b).accepted,
+        c.schema
+      )
     }
   }
 
@@ -272,7 +278,7 @@ class ResolutionFalsePositiveSpec extends Specification:
       codecPrism[FpOuter].field(_.inner).field(_.x).getOption(b).toString
     )
     cell("fp6-write-inner-x", "inner")(
-      changed(b, codecPrism[FpOuter].field(_.inner).field(_.x).replace("X1")(b), c.schema)
+      changed(b, codecPrism[FpOuter].field(_.inner).field(_.x).replace("X1")(b).accepted, c.schema)
     )
   }
 
@@ -285,7 +291,7 @@ class ResolutionFalsePositiveSpec extends Specification:
       codecPrism[SnakeClick].field(_.clickId).getOption(b).toString
     )
     cell("ctl-snake-write", "click_id")(
-      changed(b, codecPrism[SnakeClick].field(_.clickId).replace("C1")(b), c.schema)
+      changed(b, codecPrism[SnakeClick].field(_.clickId).replace("C1")(b).accepted, c.schema)
     )
   }
 
@@ -297,7 +303,7 @@ class ResolutionFalsePositiveSpec extends Specification:
       codecPrism[HostileClick].field(_.clickId).getOption(b).toString
     )
     cell("ctl-hostile-write", "x_dIkcilc")(
-      changed(b, codecPrism[HostileClick].field(_.clickId).replace("C1")(b), c.schema)
+      changed(b, codecPrism[HostileClick].field(_.clickId).replace("C1")(b).accepted, c.schema)
     )
   }
 
@@ -306,7 +312,7 @@ class ResolutionFalsePositiveSpec extends Specification:
     import FpPlain.*
     val v = Bag(Map("t1" -> 1L, "t2" -> 2L), 9)
     val b = bytesOf(v)
-    val bagRec = summon[AvroCodec[Bag]].encode(v).asInstanceOf[GenericRecord]
+    val bagRec = summon[AvroCodec[Bag]].encode(v).accepted.asInstanceOf[GenericRecord]
     // Map KEYS are data, not schema fields — `.fieldNamed` is the only way to address one, and the
     // existence check must carve them out entirely.
     cell("hatch-map-key-present", "Some(1)")(

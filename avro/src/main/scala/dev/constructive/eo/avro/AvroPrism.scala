@@ -2,17 +2,18 @@ package dev.constructive.eo.avro
 
 import scala.language.dynamics
 
-import dev.constructive.eo.data.Affine
+import dev.constructive.eo.data.{Affine, Conditional, ConditionalMode}
 import dev.constructive.eo.optics.Optic
 import java.util.Arrays
 import org.apache.avro.Schema
 
-/** Optic from the Avro BINARY WIRE FORM to a native type `A` — the wire bytes are the default
-  * carrier:
+/** Optic from the Avro BINARY WIRE FORM to a native type `A`, whose writes can be refused — the
+  * wire bytes are the default carrier:
   *
   * {{{
-  *   AvroPrism[A] <: Optic[Array[Byte], Array[Byte], A, A, Affine]
-  *   type X = (Array[Byte], (Array[Byte], BinarySpan))
+  *   AvroPrism[A] <: Optic[Array[Byte], Conditional[AvroFailure, Array[Byte]], A,
+  *                         Conditional[AvroFailure, A], Affine]
+  *   type X = (Conditional[AvroFailure, Array[Byte]], (Array[Byte], BinarySpan))
   * }}}
   *
   * Reads locate the focused field's byte span via `AvroBinaryCursor` and decode only that slice;
@@ -22,9 +23,26 @@ import org.apache.avro.Schema
   * `org.apache.avro.generic.IndexedRecord` during the slice decode / re-encode. Mirrors
   * `dev.constructive.eo.jsoniter.JsoniterPrism` shape-for-shape:
   *
-  *   - `Fst[X] = Array[Byte]` — original payload; `Miss` carries it for pass-through (parse
-  *     failure, path miss, union-branch mismatch, decode failure, unsupported index step).
+  *   - `Fst[X]` — what a miss returns: the original payload (a `Lenient` miss), or a
+  *     [[dev.constructive.eo.data.Rejection]] (a `Strict` miss — path miss, union-branch mismatch —
+  *     or, in either mode, bytes that do not parse, an index step the byte face cannot locate, or
+  *     a focus that does not decode).
   *   - `Snd[X] = (Array[Byte], BinarySpan)` — payload + located span, so `from` can splice.
+  *
+  * '''When a write is refused.''' A write returns the new payload itself on success (no wrapper),
+  * or a `Rejection` listing [[AvroFailure]]s: the path does not locate under
+  * `ConditionalMode.Strict` (the default — `ConditionalMode.Lenient` returns the input bytes
+  * instead, allocating nothing); the payload does not parse (`BinaryParseFailed`) or the path has
+  * an index step the byte face cannot locate (`UnsupportedSpanStep`), in either mode; the focus is
+  * there but does not decode (`DecodeFailed`, in either mode — `ConditionalMode` governs absence
+  * only); the codec refuses the new value
+  * (`EncodeRefused`, in either mode); or the caller's function refuses (`modify` takes
+  * `A => Conditional[AvroFailure, A]`, and a plain `A => A` conforms). `.replace` / `.modify` are
+  * partial puts: they write where the focus decodes. [[create]] writes the encoding at the path
+  * whatever is there. The mode is fixed at construction (`codecPrism[S]` is `Strict`;
+  * `codecPrism[S](ConditionalMode.Lenient)` or [[withConditionalMode]] picks the other) and every
+  * derived optic (`.field`, `.fields`, `.at`, `.union`, `.each`, [[record]], the bridges' `.json`)
+  * keeps it.
   *
   * The whole capability-gated extension surface lights up on the bytes — `.getOption`, `.modify`,
   * `.replace`, `.foldMap`, `.andThen`, … Drill with the same macro sugar as ever (`.field(_.x)` /
@@ -83,10 +101,10 @@ import org.apache.avro.Schema
   *
   * Two sibling surfaces, one mechanism each (deliberately NOT duplicated here):
   *
-  *   - [[record]] — the `IndexedRecord`-carried optic ([[AvroRecordPrism]]) with the Ior-bearing
-  *     diagnostic surface (`get` / `modify` / `transform` / `place` / `transfer`) over
-  *     `IndexedRecord | Array[Byte] | String` input. Use it when you hold parsed records or need
-  *     accumulated [[AvroFailure]] diagnostics.
+  *   - [[record]] — the `IndexedRecord`-carried optic ([[AvroRecordPrism]]) with the member write
+  *     surface (`modify` / `transform` / `place` / `transfer` / `create`) and the Ior-bearing
+  *     `get` over `IndexedRecord | Array[Byte] | String` input. Use it when you hold parsed
+  *     records.
   *   - [[sliceBytes]] / [[graftBytes]] — the encoded-fragment surface for hashing / shipping /
   *     splicing a field's raw encoding across payloads without decoding the focus at all.
   *
@@ -95,23 +113,21 @@ import org.apache.avro.Schema
   *
   * '''Laws & preconditions''' (normative):
   *
-  *   - The Optional laws hold '''up to canonical re-encoding of the focused slice''':
-  *     `modify(identity)` re-encodes the focus, so a payload whose focused slice used non-canonical
-  *     (but spec-legal) encodings — non-minimal varints, byte-sized array blocks — comes back
-  *     canonicalised. Byte-for-byte identity holds for payloads from conformant writers
-  *     (apache-avro's own encoders included); put-get and put-put hold unconditionally.
+  *   - A lawful fallible optic (`ConditionalWriteLaws`) in either mode, with no round trip
+  *     assumed: the codec may be lossy or asymmetric. `modify` is read-then-`replace`, the last
+  *     write wins, a written payload is canonical, and a refusal is returned as is, never written.
+  *   - A `Rejection` is never a legitimate payload or focus: success and refusal are told apart by
+  *     one type test.
+  *   - The laws hold '''up to canonical re-encoding of the focused slice''': `modify(identity)`
+  *     re-encodes the focus, so a payload whose focused slice used non-canonical (but spec-legal)
+  *     encodings — non-minimal varints, byte-sized array blocks — comes back canonicalised.
+  *     Byte-for-byte identity holds for payloads from conformant writers (apache-avro's own
+  *     encoders included).
   *   - '''Writes require a decodable current focus''': the Affine `to` decodes eagerly, so
-  *     `.replace` onto a span whose current value doesn't decode as `A` — or a `.union[B]` focus
-  *     sitting on a different runtime branch — is a Miss pass-through. [[graftBytes]] is the
-  *     decode-free write (and the only one that can SWITCH union branches).
-  *   - '''A write that fails to ENCODE the new value is a silent pass-through''' (`from` is total
-  *     by type — there is nowhere in `Optic.from` to put the failure). The payload comes back
-  *     byte-uncanonicalised but otherwise UNCHANGED, and the call reports success. This is
-  *     deliberate-but-unsatisfying and is pinned by `AvroWriteCorrectnessSpec`; the record face's
-  *     [[AvroRecordPrism]] `*Ior` members are where such a failure is visible (as
-  *     [[AvroFailure.DecodeFailed]] — the encode is funnelled through the same `decodeOrFail`
-  *     seam). The planned fix is a write carrier with a failure channel rather than a local
-  *     `throw` — tracked as issue #117.
+  *     `.replace` onto a span whose current value doesn't decode as `A` refuses with
+  *     `DecodeFailed`, and a `.union[B]` focus sitting on a different runtime branch is a miss.
+  *     [[create]] writes without decoding; [[graftBytes]] is the decode-free fragment write (and
+  *     the only one that can SWITCH union branches).
   *   - '''The payload must be encoded under exactly this prism's reader schema.''' This is about
   *     PAYLOAD drift — a name absent from the READER schema is a construction-time refusal on both
   *     `.field` and `.fieldNamed`, not a runtime miss. The byte walk performs no writer/reader
@@ -129,13 +145,20 @@ import org.apache.avro.Schema
 final class AvroPrism[A] private[avro] (
     private[avro] val focus: AvroFocus[A],
     private[avro] val rootSchemaCached: Schema,
-) extends Optic[Array[Byte], Array[Byte], A, A, Affine],
+    final val conditionalMode: ConditionalMode,
+) extends Optic[
+      Array[Byte],
+      Conditional[AvroFailure, Array[Byte]],
+      A,
+      Conditional[AvroFailure, A],
+      Affine,
+    ],
       Dynamic:
 
-  /** Structural leftover: `Fst[X]` is the original payload (Miss pass-through), `Snd[X]` the
-    * payload plus the located span so `from` can splice without re-walking.
+  /** Structural leftover: `Fst[X]` is what a miss returns (the payload, or a rejection), `Snd[X]`
+    * the payload plus the located span so `from` can splice without re-walking.
     */
-  type X = (Array[Byte], (Array[Byte], AvroBinaryCursor.BinarySpan))
+  type X = (Written[Array[Byte]], (Array[Byte], AvroBinaryCursor.BinarySpan))
 
   /** The focus's storage path (`path` for a Leaf focus, `parentPath` for a Fields focus). Used by
     * the byte walk, the `widenPath*` helpers, and tests that introspect the cursor position.
@@ -162,15 +185,29 @@ final class AvroPrism[A] private[avro] (
   /** Locate + slice-decode the focus — `Hit` carries the span for [[from]], `Miss` the payload. */
   def to(bytes: Array[Byte]): Affine[X, A] = scan(bytes)
 
-  /** Re-encode the focus and splice it over the located span; a `Miss` passes the payload through
-    * unchanged.
+  /** Re-encode the focus and splice it over the located span; a focus that is already a rejection,
+    * or a refused encode, is the result as is; a `Miss` returns its pass-through.
     */
-  def from(aff: Affine[X, A]): Array[Byte] = spliceAff(aff)
+  def from(aff: Affine[X, Conditional[AvroFailure, A]]): Conditional[AvroFailure, Array[Byte]] =
+    spliceAff(aff)
+
+  /** Write the encoding of `a` at the focus's address, whatever is there: the old focus is never
+    * decoded, so this also overwrites one that does not decode (and pays for no decode). The path
+    * must still locate — a miss follows the [[conditionalMode]].
+    */
+  def create(a: A): Array[Byte] => Conditional[AvroFailure, Array[Byte]] = bytes =>
+    AvroBinaryCursor.locate(bytes, rootSchemaCached, path, strictTerminalUnion = true) match
+      case Left(failure) => AvroFocus.settle(bytes, failure, conditionalMode)
+      case Right(span)   => spliceAt(bytes, span, a)
+
+  /** This prism with another [[dev.constructive.eo.data.ConditionalMode]]; same path and codec. */
+  def withConditionalMode(mode: ConditionalMode): AvroPrism[A] =
+    new AvroPrism[A](focus, rootSchemaCached, mode)
 
   private def scan(bytes: Array[Byte]): Affine[X, A] =
     AvroBinaryCursor.locate(bytes, rootSchemaCached, path, strictTerminalUnion = true) match
-      case Left(_)     => new Affine.Miss[X](bytes)
-      case Right(span) =>
+      case Left(failure) => new Affine.Miss[X](AvroFocus.settle(bytes, failure, conditionalMode))
+      case Right(span)   =>
         val decoded = focus match
           // A Fields span addresses the PARENT record — project the selected fields by resolved
           // name before decoding (a whole-parent decode through the NT codec misreads or fails
@@ -179,36 +216,39 @@ final class AvroPrism[A] private[avro] (
           case _: AvroFocus.Leaf[A]   => AvroBinaryCursor.decodeSlice(bytes, span, codec)
         decoded match
           case Right(a) => new Affine.Hit[X, A]((bytes, span), a)
-          case Left(_)  => new Affine.Miss[X](bytes)
+          case Left(t)  =>
+            new Affine.Miss[X](
+              Conditional.reject(AvroFailure.DecodeFailed(focus.terminalStep, t))
+            )
 
-  private def spliceAff(aff: Affine[X, A]): Array[Byte] =
+  private def spliceAff(aff: Affine[X, Written[A]]): Written[Array[Byte]] =
     aff match
-      case m: Affine.Miss[X]   => m.fst
-      case h: Affine.Hit[X, A] =>
+      case m: Affine.Miss[X]            => m.fst
+      case h: Affine.Hit[X, Written[A]] =>
         val (src, span) = h.snd
-        val encoded = focus match
-          // A Fields span addresses the PARENT record — overlay the NT fields by name onto the
-          // decoded parent slice (a positional write under the parent schema would swap or drop
-          // values; see AvroBinaryCursor.encodeFieldsOverlay).
-          case f: AvroFocus.Fields[A] => AvroBinaryCursor.encodeFieldsOverlay(src, span, f, h.b)
-          case _: AvroFocus.Leaf[A]   => AvroBinaryCursor.encodeValue(h.b, span, codec)
-        encoded match
-          // ponytail: silent pass-through on encode failure — from has no failure channel;
-          // callers needing diagnostics use the .record Ior surface
-          case Left(_)        => src
-          case Right(encoded) => AvroBinaryCursor.splice(src, span, encoded)
+        Conditional.rebuildWith(h.b)(spliceAt(src, span, _))
+
+  /** `a` encoded at `span` and spliced into `src`, or the refused encode. */
+  private def spliceAt(
+      src: Array[Byte],
+      span: AvroBinaryCursor.BinarySpan,
+      a: A,
+  ): Written[Array[Byte]] =
+    Conditional.rebuildWith(AvroBinaryCursor.encodeAt(src, span, focus, a)) { encoded =>
+      AvroBinaryCursor.splice(src, span, encoded)
+    }
 
   // ---- Record-carried face -------------------------------------------
 
-  /** The `IndexedRecord`-carried counterpart of this prism — same focus, but
-    * `Optic[IndexedRecord, IndexedRecord, A, A, Affine]` plus the Ior-bearing diagnostic surface.
-    * Drill here on the byte prism, then flip at the end:
+  /** The `IndexedRecord`-carried counterpart of this prism — same focus, same [[conditionalMode]],
+    * but `IndexedRecord`-carried, plus the member write surface over
+    * `IndexedRecord | Array[Byte] | String`. Drill here on the byte prism, then flip at the end:
     *
     * {{{
     *   codecPrism[Person].field(_.name).record.modify(_.toUpperCase)(record)
     * }}}
     */
-  def record: AvroRecordPrism[A] = new AvroRecordPrism[A](focus, rootSchemaCached)
+  def record: AvroRecordPrism[A] = new AvroRecordPrism[A](focus, rootSchemaCached, conditionalMode)
 
   // ---- Byte-span surface (slice / graft) -----------------------------
   //
@@ -328,7 +368,7 @@ final class AvroPrism[A] private[avro] (
     val newPath = new Array[PathStep](path.length + 1)
     System.arraycopy(path, 0, newPath, 0, path.length)
     newPath(path.length) = step
-    new AvroPrism[B](new AvroFocus.Leaf[B](newPath, codecB), rootSchemaCached)
+    new AvroPrism[B](new AvroFocus.Leaf[B](newPath, codecB), rootSchemaCached, conditionalMode)
 
   /** Hand off as an `AvroPrism` whose focus is a Fields focus over the selected fields. Used by
     * `.fields`. `scalaNames` / `declIdxs` align 1:1 in selector order; each is resolved to the
@@ -352,6 +392,7 @@ final class AvroPrism[A] private[avro] (
         codecB
       ),
       rootSchemaCached,
+      conditionalMode,
     )
 
   /** Resolve a selector-order batch of `(scalaName, declIdx)` to schema field names against this
@@ -381,18 +422,24 @@ final class AvroPrism[A] private[avro] (
       path,
       new AvroFocus.Leaf[B](Array.empty[PathStep], codecB),
       rootSchemaCached,
+      conditionalMode,
     )
 
 end AvroPrism
 
 object AvroPrism:
 
-  /** Root `AvroPrism[S]`, summoning the schema from the codec (`AvroCodec[S].schema`). The reader
-    * schema always matches the codec's — there is no explicit-schema overload, since a reader
-    * schema diverging from its codec is a footgun (silent misreads on structural drift).
+  /** Root `AvroPrism[S]`, summoning the schema from the codec (`AvroCodec[S].schema`), with
+    * `ConditionalMode.Strict`: a write that finds no focus is refused. The reader schema always
+    * matches the codec's — there is no explicit-schema overload, since a reader schema diverging
+    * from its codec is a footgun (silent misreads on structural drift).
     */
   def codecPrism[S](using codec: AvroCodec[S]): AvroPrism[S] =
-    new AvroPrism[S](new AvroFocus.Leaf[S](Array.empty[PathStep], codec), codec.schema)
+    codecPrism[S](ConditionalMode.Strict)
+
+  /** [[codecPrism]] with the given miss handling. */
+  def codecPrism[S](mode: ConditionalMode)(using codec: AvroCodec[S]): AvroPrism[S] =
+    new AvroPrism[S](new AvroFocus.Leaf[S](Array.empty[PathStep], codec), codec.schema, mode)
 
   /** `.field(_.x)` — drill via selector lambda. */
   extension [A](o: AvroPrism[A])

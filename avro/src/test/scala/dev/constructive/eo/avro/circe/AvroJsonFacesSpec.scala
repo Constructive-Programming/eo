@@ -16,12 +16,12 @@ class AvroJsonFacesSpec extends Specification:
 
   val comboCodec = summon[AvroCodec[Combo]]
   val combo = Combo("x", 9L, active = true)
-  def comboRec: IndexedRecord = comboCodec.encode(combo).asInstanceOf[IndexedRecord]
+  def comboRec: IndexedRecord = comboCodec.encode(combo).accepted.asInstanceOf[IndexedRecord]
   def nameSchema: Schema = comboCodec.schema.getField("name").schema
 
   val bagCodec = summon[AvroCodec[Bag]]
   val bag = Bag("t", List(1, 2, 3))
-  def bagRec(b: Bag): IndexedRecord = bagCodec.encode(b).asInstanceOf[IndexedRecord]
+  def bagRec(b: Bag): IndexedRecord = bagCodec.encode(b).accepted.asInstanceOf[IndexedRecord]
 
   def toAvroBinary(rec: IndexedRecord): Array[Byte] =
     AvroBinaryCursor.writeDatum(rec, rec.getSchema)
@@ -30,7 +30,7 @@ class AvroJsonFacesSpec extends Specification:
     "read the typed focus and modify the whole document out as Json" in {
       val bytes = toAvroBinary(comboRec)
       val p = codecPrism[Combo].field(_.name).json
-      val upper = comboCodec.encode(combo.copy(name = "X")).asInstanceOf[IndexedRecord]
+      val upper = comboCodec.encode(combo.copy(name = "X")).accepted.asInstanceOf[IndexedRecord]
       (p.getOption(bytes) === Some("x"))
         .and(p.modify(_.toUpperCase)(bytes) === AvroJson.avroToJson(upper))
     }
@@ -45,10 +45,13 @@ class AvroJsonFacesSpec extends Specification:
         )
     }
 
-    "a path miss renders the document unchanged; dynamic drilling works" in {
+    "a path miss renders the document unchanged when Lenient, refuses when Strict; dynamic drilling works" in {
       val bytes = toAvroBinary(bagRec(bag))
-      (codecPrism[Bag].field(_.items).at(9).json.replace(0)(bytes) ===
-        AvroJson.avroToJson(bagRec(bag)))
+      val lenient = codecPrism[Bag](ConditionalMode.Lenient).field(_.items).at(9).json
+      (lenient.replace(0)(bytes).accepted === AvroJson.avroToJson(bagRec(bag)))
+        .and(codecPrism[Bag].field(_.items).at(9).json.replace(0)(bytes).refusals must beLike {
+          case List(_: AvroFailure.IndexOutOfRange) => ok
+        })
         .and(
           codecPrism[Combo].name.json.getOption(toAvroBinary(comboRec)) === Some("x")
         )
@@ -81,11 +84,13 @@ class AvroJsonFacesSpec extends Specification:
         Some(AvroBinaryCursor.writeDatum("x", nameSchema).toSeq)
     }
 
-    "miss when the subtree does not parse under the focus schema" in {
+    "miss on read, and refuse every write, when the subtree does not parse under the focus schema" in {
       val badSize = comboJson.mapObject(_.add("size", Json.fromString("oops")))
       val face = JsonPrism[Combo].field(_.size).avro
       (face.getOption(badSize) === None)
-        .and(face.modify(identity)(badSize) === badSize)
+        .and(face.modify(identity)(badSize).refusals must beLike {
+          case List(_: AvroFailure.JsonParseFailed) => ok
+        })
     }
   }
 

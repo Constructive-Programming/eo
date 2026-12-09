@@ -394,10 +394,10 @@ object AvroProbe extends AvroProbeLowPriority:
     try Some(slots.build(values))
     catch case NonFatal(_) => None
 
-  /** CODEC BOUNDARY. kindlings' encoders throw on a value their schema cannot carry (and a
-    * validating `vulcan.Codec` throws on one its validation rejects), which is exactly the "the
-    * codec refuses the sentinel" case: abstain, never surface it. A parent whose encode is not a
-    * record has no slots to diff at all.
+  /** CODEC BOUNDARY. A codec refuses a value its schema cannot carry (kindlings' encoder, a
+    * validating `vulcan.Codec`) — a rejection, or a throw from a hand-written codec that breaks the
+    * `AvroCodec.encode` contract — which is exactly the "the codec refuses the sentinel" case:
+    * abstain, never surface it. A parent whose encode is not a record has no slots to diff at all.
     */
   private def encodeRecord(codec: AvroCodec[?], value: Any): Option[IndexedRecord] =
     try
@@ -408,7 +408,7 @@ object AvroProbe extends AvroProbeLowPriority:
 
   /** CODEC BOUNDARY — see [[encodeRecord]]. */
   private def encodeValue(codec: AvroCodec[?], value: Any): Option[Any] =
-    try Some(codec.asInstanceOf[AvroCodec[Any]].encode(value))
+    try codec.asInstanceOf[AvroCodec[Any]].encode(value).fold(_ => None, Some(_))
     catch case NonFatal(_) => None
 
   /** Exactly one slot may qualify: more than one is an ambiguous signal (a field written to two

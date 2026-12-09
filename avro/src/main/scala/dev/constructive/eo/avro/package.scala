@@ -57,11 +57,20 @@ package object avro:
     */
   type AvroBytes = Array[Byte]
 
+  /** A write's result: the written value, or the refusal. For private signatures only: printed
+    * types keep an alias's name, so public ones spell out `Conditional[AvroFailure, _]`.
+    */
+  private[avro] type Written[A] = data.Conditional[AvroFailure, A]
+
   /** Root-level Prism from Avro to a native type `S`. Reads `S`'s schema off the in-scope
     * [[AvroCodec]]`[S]`. Alias for [[AvroPrism.codecPrism]] that reads more naturally when composed
     * with `.field`.
     */
   def codecPrism[S](using codec: AvroCodec[S]): AvroPrism[S] = AvroPrism.codecPrism[S]
+
+  /** [[codecPrism]] with the given miss handling. */
+  def codecPrism[S](mode: data.ConditionalMode)(using codec: AvroCodec[S]): AvroPrism[S] =
+    AvroPrism.codecPrism[S](mode)
 
   /** Structural equality for `IndexedRecord` — schema + positional field values, recursing through
     * nested records / arrays / maps.

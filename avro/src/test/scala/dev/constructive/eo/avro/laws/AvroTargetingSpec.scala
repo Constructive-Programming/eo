@@ -45,6 +45,9 @@ class AvroTargetingSpec extends Specification with Discipline with ScalaCheck:
 
   private val bytesEq: (Array[Byte], Array[Byte]) => Boolean = Arrays.equals
 
+  /** What a refused write reads back as: no generated source is empty, so a refusal fails. */
+  private val Unwritten: Array[Byte] = Array.emptyByteArray
+
   /** Canonical Person encodings — every generated source both hits the reference and re-encodes to
     * itself, so the write half of the law is not vacuous.
     */
@@ -61,7 +64,7 @@ class AvroTargetingSpec extends Specification with Discipline with ScalaCheck:
     "Avro targeting — codecPrism[Person].field(_.name) targets the codec's own name",
     new TargetingTests[Array[Byte], String, Affine]:
       val laws = new TargetingLaws[Array[Byte], String, Affine]:
-        val optic = codecPrism[Person].field(_.name)
+        val optic = AvroPrismLawsSpec.settled(codecPrism[Person].field(_.name), Unwritten)
         def read(s: Array[Byte]) = optic.getOption(s)
         val refGet = (s: Array[Byte]) => decode[Person](s).map(_.name)
         val refReplace = (s: Array[Byte], name: String) =>
@@ -80,7 +83,7 @@ class AvroTargetingSpec extends Specification with Discipline with ScalaCheck:
     // digest. The optic reads and writes that slot consistently, which is all the intrinsic laws
     // can check.
     val misAimed: Optic[Array[Byte], Array[Byte], String, String, Affine] =
-      codecPrism[Comp].field(_.b)
+      AvroPrismLawsSpec.settled(codecPrism[Comp].field(_.b), Unwritten)
 
     val bytes = encodeBytes(Comp("A0", "B0", "C0"))
 

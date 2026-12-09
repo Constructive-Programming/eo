@@ -2,15 +2,18 @@ package dev.constructive.eo.avro
 
 import scala.language.dynamics
 
-import dev.constructive.eo.data.{MultiFocus, PSVec}
+import cats.data.NonEmptyChain
+import dev.constructive.eo.data.{Conditional, ConditionalMode, MultiFocus, PSVec}
 import dev.constructive.eo.optics.Traversal
 import org.apache.avro.Schema
 
-/** Multi-focus counterpart to [[AvroPrism]], carried on the BINARY WIRE FORM like the prism:
+/** Multi-focus counterpart to [[AvroPrism]], carried on the BINARY WIRE FORM like the prism, whose
+  * writes are all-or-nothing:
   *
   * {{{
-  *   AvroTraversal[A] <: dev.constructive.eo.optics.Traversal[Array[Byte], Array[Byte], A, A]
-  *   type X = (Array[Byte], Option[ElementSpans])
+  *   AvroTraversal[A] <: dev.constructive.eo.optics.Traversal[Array[Byte],
+  *                         Conditional[AvroFailure, Array[Byte]], A, Conditional[AvroFailure, A]]
+  *   type X = (Array[Byte], Option[ElementSpans], List[AvroFailure])
   * }}}
   *
   * `to` resolves the prefix to an array-typed field, walks the array's block framing, and locates +
@@ -25,18 +28,28 @@ import org.apache.avro.Schema
   * catalogue.
   *
   * Read semantics are "fold the focuses that exist": elements whose focus walk or slice decode
-  * refuses keep their bytes but leave the focus set (untouched on write). Whole-walk failure (bad
-  * prefix / non-array terminal / truncated bytes) yields no foci and `from` returns the input —
-  * silent, like every write-side refusal here (diagnostics live on [[record]]).
+  * refuses keep their bytes but leave the focus set. The context `X` carries the source's own
+  * refusals, in element order: every element whose focus does not decode (`DecodeFailed`, in either
+  * mode), bytes that do not parse (in either mode) and, under `ConditionalMode.Strict`, every place
+  * the path does not locate (the prefix, or an element's focus).
   *
-  * [[AvroPrism]]'s '''Laws & preconditions''' section applies verbatim: laws hold up to canonical
-  * re-encoding of the focused slices, writes need decodable current focuses, and the payload must
-  * be encoded under exactly this traversal's reader schema.
+  * '''Writes are all-or-nothing''': every refusal is collected into one
+  * [[dev.constructive.eo.data.Rejection]] — the source's own (above), then each focus's in focus
+  * order: the caller's function refused it, or the codec refused to encode it (`EncodeRefused`) —
+  * and no partially written payload is ever returned. Under `ConditionalMode.Lenient` a path that
+  * does not locate is skipped (a missing array returns the input itself, an element without the
+  * focus keeps its bytes). [[create]] overwrites elements whose focus does not decode.
   *
-  * The record-carried face — the Ior-bearing `modify` / `getAll` / `place` / `transfer` surface
-  * over `IndexedRecord | Array[Byte] | String` input — lives behind ONE factory: [[record]]
-  * ([[AvroRecordTraversal]]). Drilling (`.field` / `.at` / `.union[Branch]` / `.fields` / Dynamic
-  * selection) stays here, the single mechanism; drill first, flip last.
+  * [[AvroPrism]]'s '''Laws & preconditions''' section applies verbatim (`ConditionalTraversalLaws`
+  * here): laws hold up to canonical re-encoding of the focused slices, a `Rejection` is never a
+  * legitimate payload or focus, and the payload must be encoded under exactly this traversal's
+  * reader schema.
+  *
+  * The record-carried face — the member write surface (`modify` / `transform` / `place` /
+  * `transfer` / `create`) and the Ior-bearing `getAll` over `IndexedRecord | Array[Byte] | String`
+  * input — lives behind ONE factory: [[record]] ([[AvroRecordTraversal]]). Drilling (`.field` /
+  * `.at` / `.union[Branch]` / `.fields` / Dynamic selection) stays here, the single mechanism;
+  * drill first, flip last.
   *
   * The Fields-vs-Leaf split lives entirely inside `focus` (per `AvroFocus`).
   */
@@ -44,13 +57,19 @@ final class AvroTraversal[A] private[avro] (
     private[avro] val prefix: Array[PathStep],
     private[avro] val focus: AvroFocus[A],
     private[avro] val rootSchemaCached: Schema,
-) extends Traversal[Array[Byte], Array[Byte], A, A],
+    final val conditionalMode: ConditionalMode,
+) extends Traversal[
+      Array[Byte],
+      Conditional[AvroFailure, Array[Byte]],
+      A,
+      Conditional[AvroFailure, A],
+    ],
       Dynamic:
 
-  /** Structural leftover: the original payload plus the located element-span plan (`None` on a
-    * whole-walk failure, in which case `from` returns the input).
+  /** Structural leftover: the original payload, the located element-span plan (`None` on a
+    * whole-walk failure) and the source's own refusals in element order.
     */
-  type X = (Array[Byte], Option[AvroBinaryCursor.ElementSpans])
+  type X = (Array[Byte], Option[AvroBinaryCursor.ElementSpans], List[AvroFailure])
 
   /** The per-element focus path (`path` for a Leaf focus, `parentPath` for a Fields focus). */
   private[avro] def suffix: Array[PathStep] = focus match
@@ -71,87 +90,137 @@ final class AvroTraversal[A] private[avro] (
   // ---- Abstract Optic members ---------------------------------------
 
   /** Locate every element's focused span and slice-decode the focuses that exist; whole-walk
-    * failure yields no foci (and a `None` plan, so [[from]] passes the input through).
+    * failure yields no foci (and a `None` plan).
     */
   def to(bytes: Array[Byte]): MultiFocus[PSVec][X, A] = scan(bytes)
 
-  /** Re-encode each focus and splice all spans back in one pass (re-framing the array region when
-    * the original framing was byte-sized); any refusal returns the input bytes.
+  /** All-or-nothing rebuild: re-encode each focus and splice all spans back in one pass (re-framing
+    * the array region when the original framing was byte-sized), or one rejection carrying every
+    * refusal — the source's own, then each focus's.
     */
-  def from(mf: MultiFocus[PSVec][X, A]): Array[Byte] = spliceFoci(mf)
+  def from(
+      mf: MultiFocus[PSVec][X, Conditional[AvroFailure, A]]
+  ): Conditional[AvroFailure, Array[Byte]] =
+    val (bytes, planOpt, refusals) = mf.context
+    val foci = mf.foci
+    // No plan (a whole-walk miss), or spans and foci out of step: nothing to write.
+    planOpt.fold(AvroTraversal.settle(refusals, bytes)) { plan =>
+      val active = activeSpans(plan)
+      if active.length != foci.length then AvroTraversal.settle(refusals, bytes)
+      else
+        writeSpans(
+          bytes,
+          plan,
+          active,
+          refusals,
+          active.zipWithIndex.map { (span, i) =>
+            Conditional.rebuildWith(foci(i))(AvroBinaryCursor.encodeAt(bytes, span, focus, _))
+          },
+        )
+    }
+
+  /** Write the encoding of `a` at every focus's address, whatever is there: no focus is decoded, so
+    * this also overwrites elements that do not decode. Paths that do not locate follow the
+    * [[conditionalMode]], and a refused encode refuses the whole write.
+    */
+  def create(a: A): Array[Byte] => Conditional[AvroFailure, Array[Byte]] = bytes =>
+    AvroBinaryCursor.locateElements(bytes, rootSchemaCached, prefix, suffix) match
+      case Left(failure) => AvroFocus.settle(bytes, failure, conditionalMode)
+      case Right(plan)   =>
+        val misses = plan
+          .elements
+          .flatMap(_.focus.left.toOption.filter(AvroFocus.refuses(_, conditionalMode)))
+          .toList
+        val active = activeSpans(plan)
+        writeSpans(
+          bytes,
+          plan,
+          active,
+          misses,
+          active.map(AvroBinaryCursor.encodeAt(bytes, _, focus, a))
+        )
+
+  /** This traversal with another [[dev.constructive.eo.data.ConditionalMode]]; same paths and
+    * codec.
+    */
+  def withConditionalMode(mode: ConditionalMode): AvroTraversal[A] =
+    new AvroTraversal[A](prefix, focus, rootSchemaCached, mode)
 
   private def scan(bytes: Array[Byte]): MultiFocus[PSVec][X, A] =
     AvroBinaryCursor.locateElements(bytes, rootSchemaCached, prefix, suffix) match
-      case Left(_)   => MultiFocus((bytes, None), PSVec.empty[A])
+      case Left(failure) =>
+        val refusals = if AvroFocus.refuses(failure, conditionalMode) then List(failure) else Nil
+        MultiFocus((bytes, None, refusals), PSVec.empty[A])
       case Right(es) =>
         // Decode each focused span; an element whose decode refuses is DEMOTED to focus-less
-        // (its bytes survive writes untouched) so the span↔focus alignment `from` relies on
-        // survives.
-        val decoded = Vector.newBuilder[A]
+        // (its bytes survive untouched) so the span↔focus alignment `from` relies on survives,
+        // and its failure joins the source's refusals. A strict element miss is one too.
+        val decoded = Vector.newBuilder[Any]
+        val refusals = List.newBuilder[AvroFailure]
         val elements = es
           .elements
           .map { e =>
             e.focus match
-              case None       => e
-              case Some(span) =>
+              case Left(failure) =>
+                if AvroFocus.refuses(failure, conditionalMode) then refusals += failure
+                e
+              case Right(span) =>
                 AvroBinaryCursor.decodeSlice(bytes, span, codec) match
                   case Right(a) =>
                     decoded += a
                     e
-                  case Left(_) => e.copy(focus = None)
+                  case Left(t) =>
+                    val failure = AvroFailure.DecodeFailed(focus.terminalStep, t)
+                    refusals += failure
+                    e.copy(focus = Left(failure))
           }
-        val foci = decoded.result()
-        val arr = new Array[Any](foci.length)
-        var i = 0
-        foci.foreach { a =>
-          arr(i) = a
-          i += 1
-        }
-        MultiFocus((bytes, Some(es.copy(elements = elements))), PSVec.unsafeWrap[A](arr))
+        MultiFocus(
+          (bytes, Some(es.copy(elements = elements)), refusals.result()),
+          PSVec.unsafeWrap[A](decoded.result().toArray),
+        )
 
-  private def spliceFoci(mf: MultiFocus[PSVec][X, A]): Array[Byte] =
-    val (bytes, planOpt) = mf.context
-    val foci = mf.foci
-    planOpt match
-      case None       => bytes
-      case Some(plan) =>
-        val active = plan.elements.flatMap(_.focus)
-        if active.isEmpty || active.length != foci.length then bytes
-        else
-          // Encode each focus (leaf: value under the span schema; fields: by-name overlay onto
-          // the parent slice). None = encode failure → that element keeps its original bytes.
-          val encoded: Vector[Option[Array[Byte]]] =
-            active.zipWithIndex.map { (span, i) => encodeFocus(foci(i), bytes, span).toOption }
-          if plan.canonicalFraming then
-            val reps = active
-              .zip(encoded)
-              .collect { case (span, Some(enc)) => (span, enc) }
-            AvroBinaryCursor.spliceAll(bytes, reps)
-          else
-            // Byte-sized block framing: in-place splices would falsify the recorded block
-            // sizes, so rebuild the whole array region with canonical framing instead.
-            AvroBinaryCursor.reframeArray(bytes, plan, encoded)
+  /** The spans of the elements that have a focus, in element order. */
+  private def activeSpans(
+      plan: AvroBinaryCursor.ElementSpans
+  ): Vector[AvroBinaryCursor.BinarySpan] =
+    plan.elements.flatMap(_.focus.toOption)
 
-  private def encodeFocus(
-      a: A,
+  /** The all-or-nothing tail shared by [[from]] and [[create]]: `refusals`, then every refused
+    * `encoded` focus (aligned with `active`), in one rejection; else the spans spliced (or the
+    * array re-framed, when its original framing was byte-sized). No spans writes nothing.
+    */
+  private def writeSpans(
       bytes: Array[Byte],
-      span: AvroBinaryCursor.BinarySpan,
-  ): Either[Throwable, Array[Byte]] =
-    focus match
-      case f: AvroFocus.Fields[A] => AvroBinaryCursor.encodeFieldsOverlay(bytes, span, f, a)
-      case _: AvroFocus.Leaf[A]   => AvroBinaryCursor.encodeValue(a, span, codec)
+      plan: AvroBinaryCursor.ElementSpans,
+      active: Vector[AvroBinaryCursor.BinarySpan],
+      refusals: List[AvroFailure],
+      encoded: Vector[Written[Array[Byte]]],
+  ): Written[Array[Byte]] =
+    val failed = encoded.flatMap(_.fold(_.toChain.toList, _ => Nil))
+    if refusals.nonEmpty || failed.nonEmpty then AvroTraversal.settle(refusals ++ failed, bytes)
+    else if encoded.isEmpty then bytes
+    else
+      // No focus is a rejection, so every encoded focus is a byte array.
+      val encs = encoded.asInstanceOf[Vector[Array[Byte]]]
+      if plan.canonicalFraming then AvroBinaryCursor.spliceAll(bytes, active.zip(encs))
+      else
+        // Byte-sized block framing: in-place splices would falsify the recorded block
+        // sizes, so rebuild the whole array region with canonical framing instead.
+        AvroBinaryCursor.reframeArray(bytes, plan, encs)
 
   // ---- Record-carried face -------------------------------------------
 
-  /** The `IndexedRecord`-carried counterpart of this traversal — the Ior-bearing diagnostic surface
-    * (`modify` / `getAll` / `place` / `transfer` + `*Unsafe`) over
+  /** The `IndexedRecord`-carried counterpart of this traversal — same paths, same
+    * [[conditionalMode]] — with the member write surface (`modify` / `transform` / `place` /
+    * `transfer` / `create`) and the Ior-bearing `getAll` over
     * `IndexedRecord | Array[Byte] | String` input:
     *
     * {{{
     *   codecPrism[Basket].items.each.name.record.modify(_.toUpperCase)(record)
     * }}}
     */
-  def record: AvroRecordTraversal[A] = new AvroRecordTraversal[A](prefix, focus, rootSchemaCached)
+  def record: AvroRecordTraversal[A] =
+    new AvroRecordTraversal[A](prefix, focus, rootSchemaCached, conditionalMode)
 
   // ---- Path extension (used by field / at / selectDynamic macros) --
 
@@ -227,7 +296,12 @@ final class AvroTraversal[A] private[avro] (
     val newSuffix = new Array[PathStep](suffix.length + 1)
     System.arraycopy(suffix, 0, newSuffix, 0, suffix.length)
     newSuffix(suffix.length) = step
-    new AvroTraversal[B](prefix, new AvroFocus.Leaf[B](newSuffix, codecB), rootSchemaCached)
+    new AvroTraversal[B](
+      prefix,
+      new AvroFocus.Leaf[B](newSuffix, codecB),
+      rootSchemaCached,
+      conditionalMode,
+    )
 
   /** Hand off the current (prefix, suffix) as a multi-field [[AvroTraversal]] whose focus is an
     * [[AvroFocus.Fields]] enumerating `fieldNames`.
@@ -253,11 +327,16 @@ final class AvroTraversal[A] private[avro] (
       prefix,
       new AvroFocus.Fields[B](suffix, resolved, codecB),
       rootSchemaCached,
+      conditionalMode,
     )
 
 end AvroTraversal
 
 object AvroTraversal:
+
+  /** `source` when there are no refusals, else one rejection carrying them all. */
+  private def settle[T](refusals: List[AvroFailure], source: T): Written[T] =
+    NonEmptyChain.fromSeq(refusals).fold[Written[T]](source)(Conditional.rejectAll)
 
   /** `.field(_.x)` sugar — extend the suffix by a named field. */
   extension [A](t: AvroTraversal[A])

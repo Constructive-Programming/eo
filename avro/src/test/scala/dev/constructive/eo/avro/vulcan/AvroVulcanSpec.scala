@@ -46,7 +46,7 @@ class AvroVulcanSpec extends Specification:
     }
 
     "collapse the issue-#73 decode-or-throw sites onto the AvroJson diagonals" in {
-      val rec = summon[AvroCodec[Combo]].encode(original).asInstanceOf[IndexedRecord]
+      val rec = summon[AvroCodec[Combo]].encode(original).accepted.asInstanceOf[IndexedRecord]
       AvroJson.recordPrism[Combo].getOption(rec) must beSome(original)
     }
   }

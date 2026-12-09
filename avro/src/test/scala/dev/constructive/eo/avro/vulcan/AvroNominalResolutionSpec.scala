@@ -36,7 +36,7 @@ class AvroNominalResolutionSpec extends Specification:
   }
 
   "a computed schema field does not shift the WRITE onto the wrong slot" >> {
-    val after = slots(codecPrism[Three].field(_.b).replace("B1")(threeBytes), threeSchema)
+    val after = slots(codecPrism[Three].field(_.b).replace("B1")(threeBytes).accepted, threeSchema)
     // Exactly the intended slot moved. `computed` keeps its stale value — a splice optic never
     // recomputes a derived field, which is by design and is NOT a targeting failure.
     (after("b") === "B1")
@@ -46,7 +46,7 @@ class AvroNominalResolutionSpec extends Specification:
   }
 
   "a leaf PAST the divergence still round-trips (the wrong slot does not even decode)" >> {
-    val after = slots(codecPrism[Three].field(_.c).replace(9L)(threeBytes), threeSchema)
+    val after = slots(codecPrism[Three].field(_.c).replace(9L)(threeBytes).accepted, threeSchema)
     (codecPrism[Three].field(_.c).getOption(threeBytes) must beSome(7L))
       .and(after("c") === "9")
       .and(after("b") === "B0")
@@ -55,7 +55,7 @@ class AvroNominalResolutionSpec extends Specification:
   // ---- cell 4: the record face resolves through the same function -----
 
   "the record face resolves through the same resolver, read and write" >> {
-    val rec = summon[AvroCodec[Three]].encode(three).asInstanceOf[IndexedRecord]
+    val rec = summon[AvroCodec[Three]].encode(three).accepted.asInstanceOf[IndexedRecord]
     val out = codecPrism[Three].field(_.b).record.modify(_ + "!")(rec).getOrElse(rec)
     (codecPrism[Three].field(_.b).record.getOption(rec) must beSome("B0"))
       .and(String.valueOf(out.asInstanceOf[GenericRecord].get("b")) === "B0!")
@@ -68,7 +68,10 @@ class AvroNominalResolutionSpec extends Specification:
     import ThreeNt.given
     val read = codecPrism[Three].fields(_.a, _.b).getOption(threeBytes)
     val after = slots(
-      codecPrism[Three].fields(_.a, _.b).replace((a = "A1", b = "B1"): ThreeNt.AB)(threeBytes),
+      codecPrism[Three]
+        .fields(_.a, _.b)
+        .replace((a = "A1", b = "B1"): ThreeNt.AB)(threeBytes)
+        .accepted,
       threeSchema,
     )
     (read must beSome((a = "A0", b = "B0"): ThreeNt.AB))
@@ -83,10 +86,10 @@ class AvroNominalResolutionSpec extends Specification:
     val basket = Basket(List(Inner("X0", 1L)))
     val basketSchema = summon[AvroCodec[Basket]].schema
     val basketBytes = encodeBytes(basket)
-    val basketRec = summon[AvroCodec[Basket]].encode(basket).asInstanceOf[IndexedRecord]
+    val basketRec = summon[AvroCodec[Basket]].encode(basket).accepted.asInstanceOf[IndexedRecord]
     val optic = codecPrism[Basket].field(_.items).each.field(_.x)
     val out = optic.modify(_ + "@")(basketBytes)
-    val item = recordOf(out, basketSchema)
+    val item = recordOf(out.accepted, basketSchema)
       .get("items")
       .asInstanceOf[java.util.List[GenericRecord]]
       .get(0)
@@ -100,7 +103,7 @@ class AvroNominalResolutionSpec extends Specification:
     val outerSchema = summon[AvroCodec[Outer]].schema
     val outerBytes = encodeBytes(Outer("O0", Inner("X0", 1L)))
     val optic = codecPrism[Outer].field(_.inner).field(_.x)
-    val inner = recordOf(optic.replace("X1")(outerBytes), outerSchema)
+    val inner = recordOf(optic.replace("X1")(outerBytes).accepted, outerSchema)
       .get("inner")
       .asInstanceOf[GenericRecord]
     (optic.getOption(outerBytes) must beSome("X0"))
@@ -114,7 +117,7 @@ class AvroNominalResolutionSpec extends Specification:
   "a reordered field list reads and writes the named slot, not the i-th one" >> {
     val pairSchema = summon[AvroCodec[Pair]].schema
     val bytes = encodeBytes(Pair("ALPHA0", "BETA0"))
-    val after = slots(codecPrism[Pair].field(_.alpha).replace("ALPHA1")(bytes), pairSchema)
+    val after = slots(codecPrism[Pair].field(_.alpha).replace("ALPHA1")(bytes).accepted, pairSchema)
     (codecPrism[Pair].field(_.alpha).getOption(bytes) must beSome("ALPHA0"))
       .and(after("alpha") === "ALPHA1")
       .and(after("beta") === "BETA0")
@@ -127,7 +130,7 @@ class AvroNominalResolutionSpec extends Specification:
     val schema = summon[AvroCodec[SnakeComputed]].schema
     val bytes = encodeBytes(SnakeComputed("c0", 7L))
     val optic = codecPrism[SnakeComputed].field(_.landingPageId)
-    val after = slots(optic.replace(8L)(bytes), schema)
+    val after = slots(optic.replace(8L)(bytes).accepted, schema)
     (optic.getOption(bytes) must beSome(7L))
       .and(after("landing_page_id") === "8")
       .and(after("click_id") === "c0")
@@ -142,7 +145,7 @@ class AvroNominalResolutionSpec extends Specification:
     import HostileTransform.*
     val schema = summon[AvroCodec[Hostile]].schema
     val bytes = encodeBytes(Hostile("A0", 1L))
-    val after = slots(codecPrism[Hostile].field(_.alpha).replace("A1")(bytes), schema)
+    val after = slots(codecPrism[Hostile].field(_.alpha).replace("A1")(bytes).accepted, schema)
     (codecPrism[Hostile].field(_.alpha).getOption(bytes) must beSome("A0"))
       .and(after("x_ahpla") === "A1")
       .and(after("x_ateb") === "1")
@@ -151,7 +154,7 @@ class AvroNominalResolutionSpec extends Specification:
   "FALSE-POSITIVE CONTROL: a vulcan rename with preserved order still resolves by POSITION" >> {
     val schema = summon[AvroCodec[NPair]].schema
     val bytes = encodeBytes(NPair("ALPHA0", "BETA0"))
-    val after = slots(codecPrism[NPair].field(_.alpha).replace("ALPHA1")(bytes), schema)
+    val after = slots(codecPrism[NPair].field(_.alpha).replace("ALPHA1")(bytes).accepted, schema)
     (codecPrism[NPair].field(_.alpha).getOption(bytes) must beSome("ALPHA0"))
       .and(after("alpha_name") === "ALPHA1")
       .and(after("beta_name") === "BETA0")

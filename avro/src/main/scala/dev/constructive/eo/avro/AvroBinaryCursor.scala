@@ -3,6 +3,7 @@ package dev.constructive.eo.avro
 import scala.annotation.tailrec
 import scala.util.control.NonFatal
 
+import dev.constructive.eo.data.Conditional
 import java.io.{ByteArrayOutputStream, InputStream}
 import java.util.{Arrays, HashMap, List as JList}
 import org.apache.avro.Schema
@@ -101,11 +102,11 @@ private[avro] object AvroBinaryCursor:
     try locateUncaught(bytes, schema, path, strictTerminalUnion, startPos)
     catch case NonFatal(t) => Left(AvroFailure.BinaryParseFailed(t))
 
-  /** One array element's boundaries plus its focused sub-span. `focus = None` when the suffix walk
-    * refused this element (path miss, branch mismatch, index step) — or, later, when the slice
-    * decode refused: the traversal demotes those so spans and foci stay 1:1.
+  /** One array element's boundaries plus its focused sub-span. `focus` is the suffix walk's failure
+    * when it refused this element (path miss, branch mismatch, index step) — or, later, the slice
+    * decode's: the traversal demotes those so spans and foci stay 1:1.
     */
-  final case class ElementSpan(start: Int, end: Int, focus: Option[BinarySpan])
+  final case class ElementSpan(start: Int, end: Int, focus: Either[AvroFailure, BinarySpan])
 
   /** The focused byte spans of an array-terminal walk — the traversal counterpart of [[locate]].
     *
@@ -173,7 +174,7 @@ private[avro] object AvroBinaryCursor:
         suffix,
         strictTerminalUnion = true,
         startPos = elemStart,
-      ).toOption
+      )
       elements += ElementSpan(elemStart, in.position, focus)
       walkElementItems(bytes, elemSchema, suffix, in, d, elements, remaining - 1L)
 
@@ -226,13 +227,13 @@ private[avro] object AvroBinaryCursor:
     * terminator), applying per-element focus replacements — the write path for payloads whose
     * original framing carried block byte-sizes that an in-place splice would falsify.
     *
-    * `encodedFoci` aligns 1:1, in order, with the elements whose `focus` is defined; `None` entries
-    * (encode failures) keep that element's original bytes.
+    * `encodedFoci` aligns 1:1, in order, with the elements that have a focus; the others keep their
+    * original bytes.
     */
   def reframeArray(
       bytes: Array[Byte],
       plan: ElementSpans,
-      encodedFoci: Vector[Option[Array[Byte]]],
+      encodedFoci: Vector[Array[Byte]],
   ): Array[Byte] =
     val out = new ByteArrayOutputStream(bytes.length + 16)
     out.write(bytes, 0, plan.array.valueStart)
@@ -242,23 +243,20 @@ private[avro] object AvroBinaryCursor:
     var k = 0
     plan.elements.foreach { e =>
       e.focus match
-        case Some(f) =>
-          val enc = encodedFoci(k)
+        case Right(f) =>
+          val newBytes = encodedFoci(k)
           k += 1
-          enc match
-            case Some(newBytes) =>
-              out.write(bytes, e.start, f.fieldStart - e.start)
-              // Re-synthesise the requested union branch index when the element focus is a
-              // `.each.union[B]` branch (branchOrdinal = Some) — mirrors spliceAll. For a leaf /
-              // fields element focus branchOrdinal is None and this is a no-op.
-              f.branchOrdinal.foreach { o =>
-                val idx = zigZagInt(o)
-                out.write(idx, 0, idx.length)
-              }
-              out.write(newBytes, 0, newBytes.length)
-              out.write(bytes, f.end, e.end - f.end)
-            case None => out.write(bytes, e.start, e.end - e.start)
-        case None => out.write(bytes, e.start, e.end - e.start)
+          out.write(bytes, e.start, f.fieldStart - e.start)
+          // Re-synthesise the requested union branch index when the element focus is a
+          // `.each.union[B]` branch (branchOrdinal = Some) — mirrors spliceAll. For a leaf /
+          // fields element focus branchOrdinal is None and this is a no-op.
+          f.branchOrdinal.foreach { o =>
+            val idx = zigZagInt(o)
+            out.write(idx, 0, idx.length)
+          }
+          out.write(newBytes, 0, newBytes.length)
+          out.write(bytes, f.end, e.end - f.end)
+        case Left(_) => out.write(bytes, e.start, e.end - e.start)
     }
     out.write(0) // zero-count block terminator
     out.write(bytes, plan.array.end, bytes.length - plan.array.end)
@@ -351,6 +349,14 @@ private[avro] object AvroBinaryCursor:
     /** Single-schema [[parser]] — no writer → reader resolution. */
     def parser(schema: Schema): Array[Byte] => D =
       parser(schema, schema)
+
+    /** Parse a whole payload for a write: bytes that do not parse under `schema` are a
+      * [[AvroFailure.BinaryParseFailed]] rejection — the apache-avro boundary of the bridges'
+      * `.avro` faces.
+      */
+    def parseOrReject(bytes: Array[Byte], schema: Schema): Written[D] =
+      try read(bytes, 0, bytes.length, schema, schema, threadLocalStorage = true)
+      catch case NonFatal(t) => Conditional.reject(AvroFailure.BinaryParseFailed(t))
 
   end DatumReaders
 
@@ -455,17 +461,36 @@ private[avro] object AvroBinaryCursor:
       )
     catch case NonFatal(t) => Left(t)
 
+  /** Encode `a` for the focused `span` of `bytes` — the write step shared by the byte prism and
+    * traversal. A Fields span addresses the PARENT record, so its NT fields are overlaid by name
+    * onto the decoded parent slice ([[encodeFieldsOverlay]] — a positional write under the parent
+    * schema would swap or drop values); a Leaf focus encodes under the span schema
+    * ([[encodeValue]]).
+    */
+  def encodeAt[A](
+      bytes: Array[Byte],
+      span: BinarySpan,
+      focus: AvroFocus[A],
+      a: A
+  ): Written[Array[Byte]] =
+    focus match
+      case f: AvroFocus.Fields[A] => encodeFieldsOverlay(bytes, span, f, a)
+      case _: AvroFocus.Leaf[A]   => encodeValue(a, span, focus)
+
   /** Encode `a` under the span's resolved schema — the codec's A→Any side, then [[writeDatum]].
     * Mirror of [[decodeSlice]]; shared by the prism and traversal write paths for LEAF focuses (the
-    * codec's runtime shape matches the span schema exactly).
+    * codec's runtime shape matches the span schema exactly). A refusal of the codec's, or of
+    * apache-avro's writer, is [[AvroFailure.EncodeRefused]].
     */
-  def encodeValue[A](
-      a: A,
-      span: BinarySpan,
-      codec: AvroCodec[A],
-  ): Either[Throwable, Array[Byte]] =
-    try Right(writeDatum(codec.encode(a), span.valueSchema))
-    catch case NonFatal(t) => Left(t)
+  def encodeValue[A](a: A, span: BinarySpan, focus: AvroFocus[A]): Written[Array[Byte]] =
+    Conditional.rebuildWith(focus.encode(a))(writeAt(_, span, focus.terminalStep))
+
+  /** [[writeDatum]] under the span's schema — the boundary with apache-avro's throwing writer: a
+    * datum it refuses is [[AvroFailure.EncodeRefused]] at `step`.
+    */
+  private def writeAt(datum: Any, span: BinarySpan, step: PathStep): Written[Array[Byte]] =
+    try writeDatum(datum, span.valueSchema)
+    catch case NonFatal(t) => Conditional.reject(AvroFailure.EncodeRefused(step, t))
 
   /** Decode step for FIELDS focuses — the read mirror of [[encodeFieldsOverlay]]. A `.fields(...)`
     * span addresses the PARENT record, and the parent datum must NOT be handed to the NT codec
@@ -497,25 +522,30 @@ private[avro] object AvroBinaryCursor:
     * parent schema: avro's `GenericDatumWriter` fetches datum fields by POSITION, so a partial
     * cover blows past the NT arity and a reordered same-typed full cover silently swaps values.
     * Instead: decode the parent slice, overlay the NT fields BY NAME (the same
-    * [[AvroFocus.Fields.writeFields]] overlay the record face uses), and re-encode the parent.
+    * [[AvroFocus.Fields.writeFields]] overlay the record face uses), and re-encode the parent. A
+    * parent slice that does not parse is [[AvroFailure.BinaryParseFailed]]; a refused encode
+    * [[AvroFailure.EncodeRefused]].
     */
   def encodeFieldsOverlay[A](
       bytes: Array[Byte],
       span: BinarySpan,
       fields: AvroFocus.Fields[A],
       a: A,
-  ): Either[Throwable, Array[Byte]] =
-    try
-      val parent = records.read(
-        bytes,
-        span.valueStart,
-        span.end - span.valueStart,
-        span.valueSchema,
-        span.valueSchema,
-        threadLocalStorage = true,
-      )
-      Right(writeDatum(fields.writeFields(parent, a), span.valueSchema))
-    catch case NonFatal(t) => Left(t)
+  ): Written[Array[Byte]] =
+    val parent: Written[IndexedRecord] =
+      try
+        records.read(
+          bytes,
+          span.valueStart,
+          span.end - span.valueStart,
+          span.valueSchema,
+          span.valueSchema,
+          threadLocalStorage = true,
+        )
+      catch case NonFatal(t) => Conditional.reject(AvroFailure.BinaryParseFailed(t))
+    Conditional.rebuildWith(parent) { p =>
+      Conditional.rebuildWith(fields.writeFields(p, a))(writeAt(_, span, fields.terminalStep))
+    }
 
   /** Zigzag-varint encoding of `n` (Avro `int` wire form) — used by graft to synthesise a union
     * branch index. Delegates to apache-avro's [[BinaryData.encodeInt]].

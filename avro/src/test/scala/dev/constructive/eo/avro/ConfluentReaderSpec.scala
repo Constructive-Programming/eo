@@ -227,9 +227,10 @@ class ConfluentReaderSpec extends Specification:
   "resolvingBytes: a drifted-writer frame is TRANSLATED to reader-layout bytes, re-framed under frameId" >> {
     val ws = summon[AvroCodec[ReorderWriter]].schema
     val rs = summon[AvroCodec[ReorderReader]].schema
-    val reg: ConfluentWire.SchemaById =
+    val reg: ConfluentWire.SchemaById = ConfluentWire.SchemaById.catching {
       case 7  => ws
       case id => throw new NoSuchElementException(s"no schema for id $id")
+    }
     val f = ConfluentWire.resolvingBytes(reg, rs, frameId = 1)
     val in = ConfluentWire.attach(
       7,
@@ -265,7 +266,7 @@ class ConfluentReaderSpec extends Specification:
     var calls = 0
     val counting: ConfluentWire.SchemaById = id =>
       calls += 1
-      if id == 7 then ws else throw new NoSuchElementException(s"no schema for id $id")
+      if id == 7 then Right(ws) else Left(new NoSuchElementException(s"no schema for id $id"))
     val f = ConfluentWire.resolvingBytes(counting, rs, frameId = 1)
     val in = ConfluentWire.attach(
       7,
@@ -296,10 +297,10 @@ class ConfluentReaderSpec extends Specification:
           .Failure(s"expected NotConfluentFramed, got $other"): org.specs2.execute.Result
 
     // id 99 → the hook throws → SchemaResolutionFailed(99).
-    val throwing: ConfluentWire.SchemaById =
-      id => throw new NoSuchElementException(s"no schema for id $id")
+    val unknown: ConfluentWire.SchemaById =
+      id => Left(new NoSuchElementException(s"no schema for id $id"))
     val unresolvable =
-      ConfluentWire.resolvingBytes(throwing, readerSchema, 1)(ConfluentWire.attach(99, body)) match
+      ConfluentWire.resolvingBytes(unknown, readerSchema, 1)(ConfluentWire.attach(99, body)) match
         case Left(AvroFailure.SchemaResolutionFailed(99, _)) => true === true
         case other                                           =>
           org
@@ -310,9 +311,10 @@ class ConfluentReaderSpec extends Specification:
     // Writer resolves, but the reader schema needs a field the writer lacks (no default) →
     // ResolveFailed, surfaced as a Left (the drift is genuinely unresolvable, not merely a gate).
     val strictSchema = summon[AvroCodec[StrictEvent]].schema
-    val reg: ConfluentWire.SchemaById =
+    val reg: ConfluentWire.SchemaById = ConfluentWire.SchemaById.catching {
       case 1  => ws
       case id => throw new NoSuchElementException(s"no schema for id $id")
+    }
     val incompatible =
       ConfluentWire.resolvingBytes(reg, strictSchema, 1)(ConfluentWire.attach(1, body)) match
         case Left(AvroFailure.ResolveFailed(_)) => true === true
