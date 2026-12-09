@@ -63,7 +63,7 @@
 <text class="fam-s" x="481.0" y="361.0">fallible write</text>
 <text class="sub" x="481.0" y="381.0">lens.conditional ∘ …</text>
 <polygon class="rw" points="481.0,424.0 578.0,480.0 675.0,424.0 578.0,368.0"/>
-<text class="fam-s" x="578.0" y="417.0">BiAffine</text>
+<text class="fam-s" x="578.0" y="417.0">Conditional</text>
 <text class="sub" x="578.0" y="437.0">Conditional{Prism, Optional}</text>
 <polygon class="rw" points="578.0,480.0 675.0,536.0 772.0,480.0 675.0,424.0"/>
 <text class="fam-s" x="675.0" y="473.0">fallible each</text>

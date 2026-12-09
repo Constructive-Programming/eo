@@ -3,8 +3,7 @@
 
 Axes:
   u (lower-right)  : FOCUS nature   — total, fallible, multiple   (the ReadCompose join lattice)
-  v (upper-right)  : SOURCE nature  — total, contextual, fallible (fallible = WriteCompose /
-                                                                   BiAffine plan)
+  v (upper-right)  : SOURCE nature  — total, contextual, conditional (T = Conditional[E, S])
   vertical (layers): capability     — read-only (top), read-write (middle),
                                       write/build-only (bottom)
 
@@ -13,8 +12,7 @@ not Nothing), so their vestigial `from` is vacuously satisfied at every source
 nature — each spans the source axis as a bar (the dual of Modify spanning the
 focus axis). Write-only families keep a real `from`, so each sits directly
 below the read-write cell(s) whose build half it is. The middle layer is the
-FULL focus x source grid — every cell is shipped or scoped to the
-failure-typed-build (BiAffine) plan; no accidental holes.
+FULL focus x source grid — every cell is shipped; no accidental holes.
 
 The three planes are emitted back-to-front — write/build-only, then read-write,
 then read-only — because the viewer sits above the stack: where two planes
@@ -129,7 +127,7 @@ rw_layer.append(label(2, 0, MID, 'Grate / Traversal', 'Grate: total · Traversal
 rw_layer.append(tile(0, 2, MID, 'rw'))
 rw_layer.append(label(0, 2, MID, 'fallible write', 'lens.conditional ∘ …', cls='fam-s'))
 rw_layer.append(tile(1, 2, MID, 'rw'))
-rw_layer.append(label(1, 2, MID, 'BiAffine', 'Conditional{Prism, Optional}', cls='fam-s'))
+rw_layer.append(label(1, 2, MID, 'Conditional', 'Conditional{Prism, Optional}', cls='fam-s'))
 rw_layer.append(tile(2, 2, MID, 'rw'))
 rw_layer.append(label(2, 2, MID, 'fallible each', 'Traversal.conditional', cls='fam-s'))
 

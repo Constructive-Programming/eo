@@ -76,7 +76,7 @@ How to read it:
 - The **fallible-source row** is the tier where the rebuild itself
   can refuse: *fallible write* (a total read, a smart-constructor
   replace that can reject — `lens.conditional[E]` composed with a
-  fallible optic), **BiAffine** (fallible in both focus and source)
+  fallible optic), **Conditional** (fallible in both focus and source)
   and *fallible each* (`Traversal#conditional[E]`: all-or-nothing, one
   rejection with every refusal). None of them is a new carrier. A
   carrier wraps the focus, never the rebuilt source, so a failing
@@ -85,7 +85,7 @@ How to read it:
   `MultiFocus` carriers as the row below.
 
   The drawing folds one distinction away: fallibility is independent
-  of context, so BiAffine comes in both source natures.
+  of context, so the Conditional cell comes in both source natures.
   `Prism.conditional` gives a `ConditionalPrism` — a partial read and a
   context-free *build* that can refuse, the shape of a codec whose
   decode and encode may both fail; its `reverseGet` is the *fallible

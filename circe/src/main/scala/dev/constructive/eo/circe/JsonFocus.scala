@@ -1,6 +1,7 @@
 package dev.constructive.eo.circe
 
 import cats.data.{Chain, Ior, NonEmptyChain}
+import dev.constructive.eo.data
 import dev.constructive.eo.data.{Affine, Conditional, ConditionalMode}
 import io.circe.*
 
@@ -80,15 +81,15 @@ sealed abstract private[circe] class JsonFocus[A]:
   def to(json: Json, mode: ConditionalMode): Affine[JsonFocus.Seam[A], A]
 
   /** Decode the focus, apply `f` (which may refuse), re-encode in place — one fused walk. */
-  def write(json: Json, f: JsonFocus.Rewrite[A], mode: ConditionalMode): JsonFocus.Written
+  def write(json: Json, f: JsonFocus.Rewrite[A], mode: ConditionalMode): JsonFocus.Conditional
 
   /** Rewrite the raw `Json` at the focus — no decode. */
-  def transform(json: Json, f: Json => Json, mode: ConditionalMode): JsonFocus.Written
+  def transform(json: Json, f: Json => Json, mode: ConditionalMode): JsonFocus.Conditional
 
   /** Overwrite whatever is at the focus's address with the encoding of `a` — no decode of the old
     * focus, so it also writes over one that does not read.
     */
-  def create(json: Json, a: A, mode: ConditionalMode): JsonFocus.Written
+  def create(json: Json, a: A, mode: ConditionalMode): JsonFocus.Conditional
 
   def readIor(json: Json): Ior[Chain[JsonFailure], A]
 
@@ -100,13 +101,13 @@ private[circe] object JsonFocus:
   /** The `Affine` leftover of a circe focus: the miss's pass-through (`Fst`) and the
     * sibling-preserving writer (`Snd`).
     */
-  type Seam[A] = (Conditional[JsonFailure, Json], A => Json)
+  type Seam[A] = (Conditional, A => Json)
 
   /** A caller's write function: the new focus, or a refusal. */
-  type Rewrite[A] = A => Conditional[JsonFailure, A]
+  type Rewrite[A] = A => data.Conditional[JsonFailure, A]
 
   /** What a write returns: the new document, or a refusal. */
-  type Written = Conditional[JsonFailure, Json]
+  type Conditional = data.Conditional[JsonFailure, Json]
 
   /** Single-leaf focus — reaches `A` via `path` and reads / writes through the user-supplied codec.
     * Powers root-level `JsonPrism[A]` and per-element steps of `JsonTraversal[A]`.
@@ -131,16 +132,16 @@ private[circe] object JsonFocus:
             // the re-walk cannot miss; the fallback is dead.
             decodeHit(cur)(b => JsonWalk.modifyPath(json, path)(_ => encoder(b)).getOrElse(json))
 
-    def write(json: Json, f: Rewrite[A], mode: ConditionalMode): Written =
+    def write(json: Json, f: Rewrite[A], mode: ConditionalMode): Conditional =
       // ONE fused walk: decode + re-encode happen at the terminal frame.
       JsonWalk
         .modifyPath(json, path)(cur => decodeWrite(cur, f)(b => encoder(b)))
         .settle(json, mode)
 
-    def transform(json: Json, f: Json => Json, mode: ConditionalMode): Written =
+    def transform(json: Json, f: Json => Json, mode: ConditionalMode): Conditional =
       JsonWalk.modifyPath(json, path)(f).settle(json, mode)
 
-    def create(json: Json, a: A, mode: ConditionalMode): Written =
+    def create(json: Json, a: A, mode: ConditionalMode): Conditional =
       if path.length == 0 then encoder(a)
       else JsonWalk.modifyPath(json, path)(_ => encoder(a)).settle(json, mode)
 
@@ -232,17 +233,17 @@ private[circe] object JsonFocus:
                 spliceParent(json)(_ => Json.fromJsonObject(writeFields(obj, b))).getOrElse(json)
               )
 
-    def transform(json: Json, f: Json => Json, mode: ConditionalMode): Written =
+    def transform(json: Json, f: Json => Json, mode: ConditionalMode): Conditional =
       spliceParent(json) { obj =>
         f(Json.fromJsonObject(buildSubObject(obj))).asObject match
           case Some(newSub) => Json.fromJsonObject(overlayFields(obj, newSub))
           case None         => JsonFailure.NotAnObject(terminalStep)
       }.settle(json, mode)
 
-    def create(json: Json, a: A, mode: ConditionalMode): Written =
+    def create(json: Json, a: A, mode: ConditionalMode): Conditional =
       spliceParent(json)(obj => Json.fromJsonObject(writeFields(obj, a))).settle(json, mode)
 
-    def write(json: Json, f: Rewrite[A], mode: ConditionalMode): Written =
+    def write(json: Json, f: Rewrite[A], mode: ConditionalMode): Conditional =
       // ONE fused walk: fields read + decode + overlay happen at the parent frame; any failure
       // aborts the walk, so no partial overlay is observable.
       spliceParent(json) { obj =>
