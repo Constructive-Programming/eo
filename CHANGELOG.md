@@ -352,6 +352,13 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
 - **eo-generics `lens[P](_.a)` works as an inferred-type `val` in `P`'s companion.** The macro no
   longer forces the companion through Hearth's `CaseClass.caseFields` while the `val`'s type is
   still being inferred, which raised `CyclicReference: Recursive value … needs type`. (#171)
+- **Performance regressions against 1.3.0.** Building an eo-circe optic appended path steps with
+  `Array :+` (a `ClassTag` and a reflective copy): `OpticBuildBench.build` is back to 192 B /
+  41 ns from 336 B / 84 ns. `plate[S]` routed every child typed `S` through a helper that C2 stopped
+  inlining, slowing `Plated.transformM` on deep trees by up to 28%; it now calls the rewrite
+  directly. `plate[S]` and the Spark encoder also build their arrays with indexed stores instead of
+  `Array(xs*)`. On `PlatedBench` every `transform` / `transformM` row now matches or beats 1.3.0
+  (`eoTransformMExpr` 19–31% faster). (#193)
 - The UPLC demo's Plutus conformance suite aggregates its ~1000 cases into one specs2 example.
   specs2 folds its execution `Action` chain recursively per fragment, and that many sibling
   fragments overflow the worker's stack; all cases (and any failure, with its path and detail)

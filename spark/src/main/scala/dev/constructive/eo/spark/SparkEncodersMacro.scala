@@ -52,21 +52,31 @@ final private class HearthEncoderMacro(q: Quotes) extends HearthMacro(q):
         new Codec[T, Row]:
           def encode(in: T): Row =
             if (in: T | Null) == null then null.asInstanceOf[Row]
-            else new GenericRow(Array[Any](${ reads(cc, '{ in }) }*))
+            else new GenericRow(${ reads(cc, '{ in }) })
           def decode(out: Row): T =
             if (out: Row | Null) == null then null.asInstanceOf[T] else ${ construct(cc, '{ out }) }
       )
     }
 
-  /** The field values of `in`, declaration order, as literal varargs: `Array[Any](a, b, …)` then
-    * compiles to one array store per field. (`Row.fromSeq` would copy a `Seq` through an
-    * `ArrayBuilder` on every row — half the server's CPU in the eager bridge benchmark.)
+  /** The field values of `in`, declaration order, stored into one fresh array: one store per field.
+    * Not `Array[Any](values*)`: built from macro varargs, that compiles to an `ArraySeq` around one
+    * array, copied into a second through `ClassTag.Any`. (`Row.fromSeq` would copy a `Seq` through
+    * an `ArrayBuilder` on every row — half the server's CPU in the eager bridge benchmark.)
     */
-  private def reads[T: Type](cc: CaseClass[T], in: Expr[T]): Expr[Seq[Any]] =
-    Varargs(cc.caseFieldValuesAt(in).values.toList.map { v =>
+  private def reads[T: Type](cc: CaseClass[T], in: Expr[T]): Expr[Array[Any]] =
+    val values = cc.caseFieldValuesAt(in).values.toList.map { v =>
       import v.{Underlying as F, value as fe}
       '{ $fe: Any }
-    })
+    }
+    '{
+      val arr = new Array[Any](${ QuotedExpr(values.length) })
+      ${
+        QuotedExpr.block(
+          values.zipWithIndex.map((v, i) => '{ arr(${ QuotedExpr(i) }) = $v }),
+          '{ arr },
+        )
+      }
+    }
 
   /** `new T(...)` from the field values in `row`, by declaration position. */
   private def construct[T: Type](cc: CaseClass[T], row: Expr[Row]): Expr[T] =

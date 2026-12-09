@@ -278,8 +278,18 @@ final private class HearthPlateMacro(q: Quotes) extends HearthMacro(q):
     if fields.forall((_, f) => isDirect(f.kind)) then
       fields.map((name, _) => Select.unique(src.asTerm, name).asExpr) match
         case Nil   => empty
-        case reads => direct('{ scala.Array[Any](${ Varargs(reads) }*) })
+        case reads => direct(freshArray(reads))
     else walk(partsChildren[S](fields, src.asTerm))
+
+  /** `reads` stored into one fresh array. Not `Array[Any](reads*)`: built from macro varargs, that
+    * compiles to an `ArraySeq` around one array, copied into a second through `ClassTag.Any`.
+    */
+  private def freshArray(reads: List[Expr[Any]])(using Quotes): Expr[Array[Any]] =
+    import scala.quoted.Expr as Q // hearth's `Expr` shadows it here
+    '{
+      val arr = new Array[Any](${ Q(reads.length) })
+      ${ Q.block(reads.zipWithIndex.map((r, i) => '{ arr(${ Q(i) }) = $r }), '{ arr }) }
+    }
 
   private def partsChildren[S: Type](
       fields: List[(String, Focus)],
@@ -431,8 +441,12 @@ final private class HearthPlateMacro(q: Quotes) extends HearthMacro(q):
     private def each[e: Type](inner: Focus): Expr[e => e] =
       '{ (x: e) => ${ mapFocus[S](inner, '{ x }.asTerm, g) }.asInstanceOf[e] }
 
+    // A slot that takes any `S` needs no sort test: call `g` directly. Going through `mapOne` there
+    // costs a call that C2 does not always inline (it is just over the always-inline size), which
+    // made `transformM` on deep trees ~25% slower when the generated rebuild changed shape.
     def direct[t: Type](x: Expr[t], f: Focus): Expr[Any] =
-      '{ PlateMacro.mapOne($x, $g, ${ sortCheck[S](f.tpe) }) }
+      if TypeRepr.of[S] <:< f.tpe then '{ $g($x) }
+      else '{ PlateMacro.mapOne($x, $g, ${ sortCheck[S](f.tpe) }) }
 
     def option[e: Type](xs: Expr[Option[e]], inner: Focus): Expr[Any] =
       if isDirect(inner.kind) then
