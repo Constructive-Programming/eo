@@ -47,7 +47,7 @@ on the hot path:
 
 Numbers from the
 [`JsoniterBench`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/src/main/scala/dev/constructive/eo/bench/JsoniterBench.scala)
-suite — see [benchmarks → JsoniterBench](../benchmarks.md) for the full
+suite — see [benchmarks → JsoniterBench](../benchmarks/integrations.md) for the full
 table with confidence intervals and caveats. eo-circe's column includes
 parsing the bytes, which is O(document), so the scalar speedups widen
 with size: the jsoniter read is flat, and its write is an O(bytes)

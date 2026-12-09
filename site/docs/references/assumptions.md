@@ -53,7 +53,7 @@ give the foci newtypes or pass the optic explicitly (see
 
 ## Benchmarks are directional
 
-The [benchmarks](../benchmarks.md) are JMH runs on one machine. Absolute
+The [benchmarks](../benchmarks/README.md) are JMH runs on one machine. Absolute
 times move with the hardware; the ratios against the hand-written baseline
 and the allocation per call (B/op) are the durable part. The
 [benchmark history chart](https://constructive-programming.github.io/eo/bench/index.html) tracks them over time.

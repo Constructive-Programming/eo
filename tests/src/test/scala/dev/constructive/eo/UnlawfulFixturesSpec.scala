@@ -25,7 +25,7 @@ import laws.data.ModifyFLaws
   * must return `false` here, and any weakening of that clause flips the result to `true` and fails
   * this spec.
   *
-  * See site/docs/quality-assurance.md ("Mutation testing" caveats) for the full story.
+  * See site/docs/quality-assurance/mutation-testing.md for the full story.
   *
   * The last fixture is a *semantic* one rather than a mutation-killing one: it pins the rebuild
   * shape of a broken Indexed algebra (sample ONE written focus at a lead index, rebuild every

@@ -274,7 +274,7 @@ on inputs that fail.
 | `lens.patch` — patch a nested part | 48 | 48 | 48 | 11 | 10 | 9 |
 
 One run per row (JDK 25, `-i 5 -wi 3 -f 3 -prof gc`) on a shared 4-vCPU
-machine. As on the [benchmarks page](../benchmarks.md), allocation
+machine. As on the [benchmarks page](../benchmarks/README.md), allocation
 (B/op) is the figure to compare; nanoseconds only show the direction,
 and several error bars are as wide as the number itself.
 

@@ -473,4 +473,4 @@ suspend/handle/eval machinery and the pair isolates the capability
 hop. Measured: allocation parity on the map tier (reads 0 B/op both
 sides, drilled writes identical), and +8–16 B/op on the effect tier —
 the per-call capability closure. See the
-[benchmarks page](../benchmarks.md) for the current sweep.
+[benchmarks page](../benchmarks/README.md) for the current sweep.

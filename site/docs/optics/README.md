@@ -191,7 +191,7 @@ the carrier-level bridge graph.
 The grid is **carrier-level**: `Traversal` is `MultiFocus[PSVec]`
 (`each`, `Plated`). `Indexed` uses `GlassF[I]` and dedicated
 product-index composition; its classical-family bridges are not
-installed. See [QA → The Indexed footprint](../quality-assurance.md#the-indexed-footprint).
+installed. See [QA → The Indexed footprint](../quality-assurance/composition-matrix.md#the-indexed-footprint).
 A ✓ asserts that a chain type-checks without import or ascription,
 not a universal proof of its runtime laws. Behaviour tests provide
 separate evidence.

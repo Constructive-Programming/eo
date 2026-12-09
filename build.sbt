@@ -222,7 +222,7 @@ ThisBuild / unusedCodeConfig ~= { c =>
 //     artifacts the release workflow uploads and gen-qa-report.py reads.
 //   - thresholds/break = 0: stryker is a REPORT, never a CI gate. A low
 //     mutation score must not fail the build (most of eo is
-//     type-level; see site/docs/quality-assurance.md for why).
+//     type-level; see site/docs/quality-assurance/mutation-testing.md for why).
 //   - StringLiteral mutants excluded everywhere: in this codebase string
 //     literals are error messages, vestigial-arm labels, and discipline
 //     rule-set names — nothing a suite asserts on, so they survive as
@@ -1312,7 +1312,7 @@ lazy val docs: Project = project
     // only knows how to process Markdown.
     Laika / sourceDirectories += baseDirectory.value / "laika-static",
     // Pass raw HTML through to the output instead of escaping it to
-    // visible text. quality-assurance.md needs this twice over: its
+    // visible text. the quality-assurance pages need this twice over: its
     // `<!-- BEGIN/END GENERATED -->` splice markers must stay invisible,
     // and the `&nbsp;` entities in the generated table headers must reach
     // the browser as entities.
@@ -1700,7 +1700,7 @@ addCommandAlias("benchQuick", "benchmarks/Jmh/run -i 3 -wi 2 -f 1 -t 1")
 
 // -------------------------------------------------------------------
 // Quality-assurance sweeps (scoverage + stryker4s). Both feed the
-// numbers on site/docs/quality-assurance.md via site/tools/gen-qa-report.py
+// numbers on site/docs/quality-assurance/ via site/tools/gen-qa-report.py
 // and run at release time in .github/workflows/quality.yml. Both relax
 // the always-on `-Werror` (tlFatalWarnings) first: scoverage- and
 // stryker-instrumented sources can surface `-Wunused` warnings that

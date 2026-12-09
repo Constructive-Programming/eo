@@ -34,7 +34,7 @@ proof of capability contracts across modules
 
 The whole ladder runs at hand-written speed — fused hot paths match
 or beat what's currently done on large systems, and capability calls
-dispatch into the same fused methods ([Benchmarks](benchmarks.md)).
+dispatch into the same fused methods ([Benchmarks](benchmarks/README.md)).
 
 Current version: @VERSION@.
 

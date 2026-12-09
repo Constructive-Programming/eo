@@ -216,7 +216,7 @@ pushes the same read to ~6 800× because Avro's per-field decode is so much
 costlier. For array-wide *writes* the cursor walk has no structural edge over
 naive on JSON (both are O(elements)), though on Avro the costly per-element
 decode still hands EO a ~9× win. See the
-[Benchmarks](../benchmarks.md) page for
+[Benchmarks](../benchmarks/README.md) page for
 the full tables.
 
 ## When to reach for this pattern
@@ -252,6 +252,6 @@ the full tables.
 - [Circe integration](../integrations/circe.md) — how to *use* the
   JsonPrism / JsonTraversal optics described here as a design
   case study.
-- [Benchmarks](../benchmarks.md) — measured numbers for both
+- [Benchmarks](../benchmarks/README.md) — measured numbers for both
   JsonPrism and JsonTraversal against the naive decode /
   re-encode baseline.

@@ -48,7 +48,7 @@ the whole payload — so the gap grows from ~3× on a tiny record to ~190× on a
 large one. For a write that touches *every* element of an array, though, both
 sides are O(elements) and the cursor walk has no edge (it is ~1.1–1.2× slower,
 though it allocates ~35 % less) — reach for the traversal there for composition and diagnostics, not
-raw throughput. See the [benchmarks page](../benchmarks.md)
+raw throughput. See the [benchmarks page](../benchmarks/integrations.md)
 for the full tables.
 
 ## JsonPrism

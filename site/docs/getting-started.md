@@ -1,6 +1,6 @@
 # Getting started
 
-eo turns deep, awkward read/modify code into a readable one-liner *and* runs at hand-written speed — matching or beating Monocle on the single-optic hot paths ([benchmarks](benchmarks.md)).
+eo turns deep, awkward read/modify code into a readable one-liner *and* runs at hand-written speed — matching or beating Monocle on the single-optic hot paths ([benchmarks](benchmarks/README.md)).
 
 Two ways in, depending on where your data lives. This page works on
 **in-memory values** — case classes and collections. If your data

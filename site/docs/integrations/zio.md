@@ -413,5 +413,5 @@ the optic side measures *cheaper*: reads are allocation-free (0 B/op
 vs ~120 B/op hand-written) and writes allocate less, because the
 lens captures its `zio.Tag` once at construction while every
 hand-written `env.get[A]` / `env.update[A]` call site re-materializes
-it. See the [benchmarks page](../benchmarks.md) for the current
+it. See the [benchmarks page](../benchmarks/README.md) for the current
 sweep.

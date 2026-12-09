@@ -54,7 +54,7 @@ modifying only the focused leaf and rebuilding the parents on the
 way up. The
 [`OrderAvroBench`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/src/main/scala/dev/constructive/eo/bench/OrderAvroBench.scala)
 suite documents the speedup against the kindlings-avro-derivation
-codec round-trip — see the [benchmarks page](../benchmarks.md) for the
+codec round-trip — see the [benchmarks page](../benchmarks/integrations.md) for the
 full table.
 
 The codec backend is

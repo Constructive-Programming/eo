@@ -42,7 +42,7 @@ inform. Each entry says what eo takes from it.
 
 - [Monocle](https://www.optics.dev/Monocle/) — the Scala prior art the
   family vocabulary descends from, and the baseline of the
-  [benchmarks](../benchmarks.md) and the
+  [benchmarks](../benchmarks/README.md) and the
   [migration guide](../migration-from-monocle.md).
 - [lens](https://hackage.haskell.org/package/lens) and
   [optics](https://hackage.haskell.org/package/optics) (Haskell) — the
@@ -77,7 +77,7 @@ inform. Each entry says what eo takes from it.
   a read that can stop early and a rebuild that can fail behind
   [fallible writes](../optics/fallible.md).
 - [droste](https://github.com/higherkindness/droste) — the Scala
-  recursion-schemes library the [schemes benchmarks](../benchmarks.md#recursion-schemes)
+  recursion-schemes library the [schemes benchmarks](../benchmarks/schemes.md)
   compare against.
 
 ## Abstraction and failure
@@ -116,7 +116,7 @@ inform. Each entry says what eo takes from it.
   — the implementation plans, phase by phase.
 - [`CompositionMatrixSpec`](https://github.com/Constructive-Programming/eo/blob/main/tests/src/test/scala/dev/constructive/eo/CompositionMatrixSpec.scala)
   — every cell of the composition matrix, checked at compile time.
-- [Quality assurance](../quality-assurance.md) — coverage and mutation
+- [Quality assurance](../quality-assurance/README.md) — coverage and mutation
   results, per module.
 - [CHANGELOG](https://github.com/Constructive-Programming/eo/blob/main/CHANGELOG.md)
   — every release's changes, with migrations.

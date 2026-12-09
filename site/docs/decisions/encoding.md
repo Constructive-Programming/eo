@@ -88,7 +88,7 @@ fuses its hot-path `modify`. The result is monomorphic call sites
 the JIT inlines, intermediate carrier values escape analysis can
 stack-allocate or remove, and no per-call re-instantiation through
 a quantifier — the shape an eager runtime can actually optimise.
-The [benchmarks](../benchmarks.md) bear this out: EO matches or beats
+The [benchmarks](../benchmarks/README.md) bear this out: EO matches or beats
 Monocle's hand-specialised classes on the single-optic hot paths,
 without writing a bespoke method per family.
 

@@ -8,7 +8,7 @@ macros — `lens`, `prism`, and `plate` — inspect your case classes and enums 
 typeclass to summon, no per-field wiring to keep in sync as the type evolves.
 What they generate is the same `new S(...)` construction and pattern match you'd
 have typed yourself, so a derived optic runs as fast as a hand-written one (it
-matches Monocle's specialised classes — see the [benchmarks](../benchmarks.md))
+matches Monocle's specialised classes — see the [benchmarks](../benchmarks/optics.md))
 while collapsing to a single readable line.
 
 And because each macro returns an ordinary `Optic` value, the payoff goes beyond
