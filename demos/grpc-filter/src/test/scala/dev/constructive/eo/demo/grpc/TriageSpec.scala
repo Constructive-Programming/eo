@@ -151,21 +151,18 @@ class TriageSpec extends Specification with ScalaCheck with Discipline:
   optional("plan", Model.plan)
   optional("votes", Model.votes)
 
-  // So are the wire's leaves, read in place in a message's detail between its neighbours' bytes:
-  // their writes obey the fallible-write laws, in the lenient mode the wire's optics use (a detail
-  // of another kind is a miss that passes through). The laws read a miss's pass-through off the
-  // optic's own `to`, so they take the leaf, not the `detail andThen severity` chain: a generic
-  // `andThen` carries the outer focus there, not the source. The chain is checked above, against
-  // the decoded message. Severities drawn directly: the derived enum generator can't draw at size 0,
-  // where a property starts, and these foci are leaves.
+  // So is the wire's chain, read in place in a message between its neighbours' bytes: its writes
+  // obey the fallible-write laws, in the lenient mode the wire's optics use (a detail of another
+  // kind is a miss that passes through). Severities drawn directly: the derived enum generator
+  // can't draw at size 0, where a property starts.
   checkAll(
-    "Wire.severity",
-    new ConditionalWriteTests[Wire.DetailJson, Severity, JsoniterFailure]:
-      val laws = new ConditionalWriteLaws[Wire.DetailJson, Severity, JsoniterFailure]:
-        val optic = Wire.severity
+    "Wire.detail andThen Wire.severity",
+    new ConditionalWriteTests[JsonSlice, Severity, JsoniterFailure]:
+      val laws = new ConditionalWriteLaws[JsonSlice, Severity, JsoniterFailure]:
+        val optic = Wire.detail.andThen(Wire.severity)
         val mode = ConditionalMode.Lenient
     .fallibleWrite(using
-      Arbitrary(Gen.choose(1, messages.size - 2).map(i => Wire.detail.getOption(between(i)).get)),
+      Arbitrary(Gen.choose(1, messages.size - 2).map(between)),
       Arbitrary(Gen.oneOf(Severity.values.toSeq)),
       summon[Cogen[Severity]],
       Arbitrary(Gen.const(JsoniterFailure.PathMissing(List(PathStep.Field("severity"))))),
