@@ -20,44 +20,6 @@ read the
 [using-clause ordering footgun](../decisions/capabilities.md#writing-your-own-capability-gated-methods)
 before writing it.
 
-## The families
-
-Read and write:
-
-| Family | Focus | Carrier |
-|--------|-------|---------|
-| [Iso](iso.md) | a bijection: the whole source, in another shape | `Direct` |
-| [Lens](lens.md) | one field, always present | `Tuple2` |
-| [Prism](prism.md) | one branch of a sum type | `Either` |
-| [Optional](optional.md) | zero or one focus | `Affine` |
-| [Traversal](traversal.md) | every element of a container | `MultiFocus[PSVec]` |
-
-Single direction — these keep a read side, a write side or a build
-side, but not the round trip:
-
-| Family | Direction | Carrier |
-|--------|-----------|---------|
-| [Getter](getter.md) | read one focus | `Direct` |
-| [AffineFold](affine-fold.md) | read zero or one focus | `Affine` |
-| [Fold](fold.md) | read many foci | `Forget[F]` |
-| [Modify](modify.md) | write without reading | `ModifyF` |
-| [Review](review.md) | build a source from one focus | `Direct` |
-| [Unfold](unfold.md) | build a source from a layer of parts | `Forget[F]` |
-
-Beyond the classical families:
-
-- [Fallible writes and builds](fallible.md) —
-  optics whose write or build can refuse: `ConditionalOptional`,
-  `ConditionalPrism`, and `.conditional[E]` on the total families.
-- [Conditional](conditional.md) — their result type,
-  `Conditional[E, T]`: the written value itself or a `Rejection`.
-- [MultiFocus](multifocus.md) — the container carrier behind
-  traversal, aggregation and algebraic lenses.
-- [Indexed: Grates and Glasses](indexed.md) — a focus with a fixed
-  index space.
-- [Recursion schemes](schemes.md) — folds and unfolds of recursive
-  types as optics.
-
 ## Family taxonomy
 
 Every family is a specialisation of the same `Optic[S, T, A, B, F]`
@@ -200,6 +162,44 @@ separate evidence.
 Every page here shows optics constructed by hand. For the
 macro-derived `lens[S](_.field)` / `prism[S, A]` flavour, see
 [Generics](../integrations/generics.md).
+
+## The families
+
+Read and write:
+
+| Family | Focus | Carrier |
+|--------|-------|---------|
+| [Iso](iso.md) | a bijection: the whole source, in another shape | `Direct` |
+| [Lens](lens.md) | one field, always present | `Tuple2` |
+| [Prism](prism.md) | one branch of a sum type | `Either` |
+| [Optional](optional.md) | zero or one focus | `Affine` |
+| [Traversal](traversal.md) | every element of a container | `MultiFocus[PSVec]` |
+
+Single direction — these keep a read side, a write side or a build
+side, but not the round trip:
+
+| Family | Direction | Carrier |
+|--------|-----------|---------|
+| [Getter](getter.md) | read one focus | `Direct` |
+| [AffineFold](affine-fold.md) | read zero or one focus | `Affine` |
+| [Fold](fold.md) | read many foci | `Forget[F]` |
+| [Modify](modify.md) | write without reading | `ModifyF` |
+| [Review](review.md) | build a source from one focus | `Direct` |
+| [Unfold](unfold.md) | build a source from a layer of parts | `Forget[F]` |
+
+Beyond the classical families:
+
+- [Fallible writes and builds](fallible.md) —
+  optics whose write or build can refuse: `ConditionalOptional`,
+  `ConditionalPrism`, and `.conditional[E]` on the total families.
+- [Conditional](conditional.md) — their result type,
+  `Conditional[E, T]`: the written value itself or a `Rejection`.
+- [MultiFocus](multifocus.md) — the container carrier behind
+  traversal, aggregation and algebraic lenses.
+- [Indexed: Grates and Glasses](indexed.md) — a focus with a fixed
+  index space.
+- [Recursion schemes](schemes.md) — folds and unfolds of recursive
+  types as optics.
 
 ## Read-only and write-only collapse
 
