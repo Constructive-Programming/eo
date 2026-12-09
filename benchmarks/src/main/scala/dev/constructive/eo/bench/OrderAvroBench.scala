@@ -26,7 +26,7 @@ import fixture.*
   */
 class OrderAvroBench extends JmhDefaults:
 
-  import DomainAvro.{codec, namesTraversal, streetPrism}
+  import DomainAvro.{codec, lenientMissingNamePrism, missingNamePrism, namesTraversal, streetPrism}
 
   @Param(Array("8", "64", "512"))
   var size: Int = uninitialized
@@ -50,8 +50,20 @@ class OrderAvroBench extends JmhDefaults:
 
   // ---- write scalar: customer.address.street ------------------------
 
-  @Benchmark def eoModifyStreet: IndexedRecord =
-    streetPrism.modify(_.toUpperCase)(record).getOrElse(record)
+  @Benchmark def eoModifyStreet: data.Conditional[avro.AvroFailure, IndexedRecord] =
+    streetPrism.modify(_.toUpperCase)(record)
+
+  /** Strict miss: the index is out of range, the write is `Miss(Rejection(IndexOutOfRange))`. */
+  @Benchmark def eoModifyStrictMiss: data.Conditional[avro.AvroFailure, IndexedRecord] =
+    missingNamePrism.modify(_.toUpperCase)(record)
+
+  /** Lenient miss: the same index, the write passes the record through. */
+  @Benchmark def eoModifyLenientMiss: data.Conditional[avro.AvroFailure, IndexedRecord] =
+    lenientMissingNamePrism.modify(_.toUpperCase)(record)
+
+  /** Rejected: the focus reads, the modify function refuses, nothing is encoded. */
+  @Benchmark def eoModifyRejected: data.Conditional[avro.AvroFailure, IndexedRecord] =
+    streetPrism.modify(_ => OrderAvroBench.refused)(record)
 
   @Benchmark def naiveModifyStreet: IndexedRecord =
     val o = codec.decodeEither(record).toOption.get
@@ -70,8 +82,8 @@ class OrderAvroBench extends JmhDefaults:
 
   // ---- write array: lines[*].name -----------------------------------
 
-  @Benchmark def eoModifyNames: IndexedRecord =
-    namesTraversal.modify(_.toUpperCase)(record).getOrElse(record)
+  @Benchmark def eoModifyNames: data.Conditional[avro.AvroFailure, IndexedRecord] =
+    namesTraversal.modify(_.toUpperCase)(record)
 
   @Benchmark def naiveModifyNames: IndexedRecord =
     val o = codec.decodeEither(record).toOption.get
@@ -82,3 +94,9 @@ class OrderAvroBench extends JmhDefaults:
   @Benchmark def monocleModifyNames: IndexedRecord =
     val o = codec.decodeEither(record).toOption.get
     codec.encode(DomainMonocle.names.modify(_.toUpperCase)(o)).asInstanceOf[IndexedRecord]
+
+object OrderAvroBench:
+
+  /** The refusal `eoModifyRejected`'s function returns, built once. */
+  val refused: data.Conditional[avro.AvroFailure, String] =
+    data.Conditional.reject(avro.AvroFailure.EncodeFailed(new IllegalArgumentException("refused")))
