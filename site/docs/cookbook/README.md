@@ -43,6 +43,10 @@ benchmarks, that put these recipes to work.
   lawful prisms and an iso, and checked against the reference
   evaluator on every program.
 
+Coming from Monocle? **[Migrating from Monocle](migration-from-monocle.md)**
+translates the familiar optics, call by call, and shows where eo
+differs.
+
 The framing follows Hansen — *We Need More Optics*
 (<https://medium.com/swlh/we-need-more-optics-8ddf1d2d9468>) and
 Penner — *Optics By Example*
@@ -95,8 +99,6 @@ If you arrive with a task rather than an optic in mind, start here:
 - [Avro integration](../integrations/avro.md) — cursor-backed Avro optics;
   [failure flow](../integrations/avro.md#failure-flow) for how schema-driven
   reads (`Ior`) and writes (`Conditional`) report what went wrong.
-- [Migrating from Monocle](../migration-from-monocle.md) —
-  side-by-side translation guide.
 - Hansen — *We Need More Optics*, The Startup,
   <https://medium.com/swlh/we-need-more-optics-8ddf1d2d9468> — the
   article this section's three pages follow.

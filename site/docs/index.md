@@ -135,7 +135,7 @@ library's core habit: [Capabilities](decisions/capabilities.md).
   composed Lens/Optional, multi-focus modify, JSON path edits, and
   `Plated` + `everywhere` — one optic applied at every depth of a
   tree, AST, or JSON document.
-- [Migrating from Monocle](migration-from-monocle.md) — a
+- [Migrating from Monocle](cookbook/migration-from-monocle.md) — a
   translation table + where EO diverges.
 - [References](references/README.md) — the consultancy behind eo, the
   sister projects (cardinality, Fixed), the assumptions and limits, and

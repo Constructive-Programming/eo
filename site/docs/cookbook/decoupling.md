@@ -391,7 +391,7 @@ checkAll(
 ```
 
 Every optic family has a matching `FooLaws` / `FooTests` pair — the
-[migration guide](../migration-from-monocle.md#what-stays-the-same) has
+[migration guide](migration-from-monocle.md#what-stays-the-same) has
 the import-swap table.
 
 **Source:** Hansen — *We Need More Optics*, The Startup,

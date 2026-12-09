@@ -23,3 +23,6 @@
 # MultiFocus.
 /optics/fallible.html /optics/conditional.html 301
 /optics/indexed.html /optics/multifocus.html 301
+
+# The Monocle migration guide moved into the cookbook.
+/migration-from-monocle.html /cookbook/migration-from-monocle.html 301

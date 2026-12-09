@@ -21,7 +21,7 @@ choices buys something at *your* call site:
 - **Efficiency.** Optic operations compile down to plain function
   composition wherever possible. The fused `inline` composers mean a
   deeply composed optic dispatches like hand-written code instead of
-  a chain of allocated closures — on the [benchmarks](benchmarks/README.md),
+  a chain of allocated closures — on the [benchmarks](../benchmarks/README.md),
   composed getters and modifies run ~2× faster than the equivalent
   Monocle composition at depth 6, and `each`-style traversals reach
   ~3–6× from a few hundred elements up (Monocle wins some single-hop
@@ -40,7 +40,7 @@ choices buys something at *your* call site:
   formats themselves; eo treats it as part of the optics story.
 - **Compositional reach.** Every family composes with every other
   family through one `.andThen`, and the result is compiler-pinned:
-  an 11-family [composition matrix](optics/README.md#composition-matrix)
+  an 11-family [composition matrix](../optics/README.md#composition-matrix)
   asserts every pair either composes (without type ascriptions or
   imports) or fails to compile by design. The family space itself is
   larger: standalone read-only, build-only, and write-only citizens
@@ -115,7 +115,7 @@ Monocle's subtype hierarchy makes `Getter[S, A]` the natural
 parameter type for "any optic I can read through" — every Lens *is*
 a Getter, so the upcast is free. eo has no subtype hierarchy,
 and there is nothing to search for in its place: the porting move
-for *signatures* is the [capability traits](decisions/capabilities.md). A
+for *signatures* is the [capability traits](../decisions/capabilities.md). A
 method that consumes an optic asks for the weakest capability
 covering what it does, and any optic that can honour the contract —
 concrete or composed — is the evidence:
@@ -135,10 +135,10 @@ The translation table for parameter positions: `Getter` →
 `CanGet`, `Setter` → `CanModify`, `Fold` → `CanFold`, an `Optional`
 used as a read-only view → `CanGetOption`. Concrete optic types
 stay on the construction-and-composition side. See
-[Capabilities](decisions/capabilities.md) for the full matrix and the
+[Capabilities](../decisions/capabilities.md) for the full matrix and the
 coherence rules — and, if a signature must take a raw `Optic[…, F]`
 plus a typeclass gate on `F`, the
-[using-clause ordering footgun](decisions/capabilities.md#writing-your-own-capability-gated-methods)
+[using-clause ordering footgun](../decisions/capabilities.md#writing-your-own-capability-gated-methods)
 that page documents.
 
 ### Bring your own optic
@@ -158,7 +158,7 @@ The payoff is for optics that come from *outside* the shipped
 families. A custom optic needs no blessed place in any hierarchy:
 implement the `Optic` trait, put the carrier instances in scope, and
 it composes with everything reachable through the bridges — bring
-your own optic. [Extending eo](decisions/extending.md) walks through
+your own optic. [Extending eo](../decisions/extending.md) walks through
 shipping a domain-tuned optic end to end. The same machinery is what
 makes the stock families compose:
 
@@ -200,8 +200,8 @@ beyond**:
   (write-only), `Review` and `Unfold` (build-only, one focus and
   many) are standalone, composable citizens, and a *fallible* tier
   (writes and builds that can reject, with accumulating failures —
-  see [Writes that can fail](optics/conditional.md)) sits
-  on the same carriers. The [composition matrix](optics/README.md#composition-matrix)
+  see [Writes that can fail](../optics/conditional.md)) sits
+  on the same carriers. The [composition matrix](../optics/README.md#composition-matrix)
   pins how every pair behaves, including the cells that are void by
   design (`getter.andThen(modify)` — nothing to write through).
 - A preliminary integration with **recursion schemes**: eo is
@@ -233,10 +233,10 @@ express through other means or leave to dedicated libraries:
   `ana` a `Review`, `hylo` a fused `Getter`, all stack-safe; they
   compose into ordinary optic pipelines. Monocle prefers to leave
   recursion schemes to dedicated libraries (droste); see
-  [Recursion schemes](optics/schemes.md).
+  [Recursion schemes](../optics/schemes.md).
 - **MultiFocus shapes** — container traversal, aggregation, and
-  algebraic lenses; see [MultiFocus](optics/multifocus.md). Fixed-index
-  full-grid rewrites instead use [Indexed](optics/multifocus.md#fixed-index-spaces-indexed).
+  algebraic lenses; see [MultiFocus](../optics/multifocus.md). Fixed-index
+  full-grid rewrites instead use [Indexed](../optics/multifocus.md#fixed-index-spaces-indexed).
 - **Full-cover macro upgrade** — `lens[S](_.a, _.b, ...)` in one
   varargs call; when the selectors cover every field the result
   upgrades to a `BijectionIso` automatically (a shape Monocle
@@ -256,7 +256,7 @@ and wins it back at composition depth.
 [circe-optics](https://github.com/circe/circe-optics) — the
 circe-maintained Monocle companion — gives you `JsonPath` optics
 over the `Json` AST, and it does that job well. eo's
-[circe integration](integrations/circe.md) covers the same AST
+[circe integration](../integrations/circe.md) covers the same AST
 territory and adds multi-field foci (`fields(_.a, _.b)` as a
 NamedTuple focus) and an **observable failure channel**: reads report
 misses and decode failures as `Ior` values you can inspect, and a
@@ -264,9 +264,9 @@ refused write is a `Conditional` rejection that names why, where
 `JsonPath` prefers the simplicity of `Option` (a miss and a
 type-mismatch read the same). From there, the same optic vocabulary
 extends where the Monocle ecosystem prefers not to go: Apache Avro
-`IndexedRecord`s ([eo-avro](integrations/avro.md)) and raw
+`IndexedRecord`s ([eo-avro](../integrations/avro.md)) and raw
 `Array[Byte]` JSON via jsoniter-scala
-([eo-jsoniter](integrations/jsoniter.md)) — pinpoint reads and
+([eo-jsoniter](../integrations/jsoniter.md)) — pinpoint reads and
 splice-writes on encoded data with no full decode/re-encode cycle.
 
 ### Plated is stack-safe and composes as an optic
@@ -274,14 +274,14 @@ splice-writes on encoded data with no full decode/re-encode cycle.
 Monocle's `monocle.function.Plated` keeps its recursion simple and
 direct — which reads beautifully, but overflows the stack on
 degenerate spines (`transform` / `universe` on a deep chain; see the
-[benchmarks](benchmarks/README.md)). eo's `Plated` trades that
+[benchmarks](../benchmarks/README.md)). eo's `Plated` trades that
 simplicity for stack safety: it clears a 100k-deep spine —
 `transform` / `everywhere` on a call-stack/heap-machine hybrid, the
 reads on a worklist, `rewrite` trampolined through `cats.Eval`.
 eo also exposes `everywhere[S]` as a composable `Modify` —
 `everywhere.andThen(prism).modify(f)` applies an ordinary optic at
 every depth, a combinator Monocle's Plated chooses not to expose.
-See the [cookbook recipe](cookbook/navigating-structures.md#visit-across-whole-trees).
+See the [cookbook recipe](navigating-structures.md#visit-across-whole-trees).
 
 ## Cheat sheet
 
@@ -298,14 +298,14 @@ See the [cookbook recipe](cookbook/navigating-structures.md#visit-across-whole-t
 | `.at(k)` (`At`)                                    | `.andThen(At[K, V](k))` — a total `Lens` to `Option[V]`: `Some` upserts, `None` deletes. Objects with `apply`, not typeclasses — nothing to instance |
 | `Prism[S, A](_.some)(identity)`                    | `Prism.optional[S, A](_.some, identity)`            |
 | `GenPrism[S, A]`                                   | `prism[S, A]` (from `dev.constructive.eo.generics`)                  |
-| refined-type prisms (`monocle-refined`, over the Scala 2 refined library) | `IronPrism[A, C]` / `Age.prism` over [Iron](https://github.com/Iltotore/iron) refinements (from `eo-iron`); see [Iron integration](integrations/iron.md) |
+| refined-type prisms (`monocle-refined`, over the Scala 2 refined library) | `IronPrism[A, C]` / `Age.prism` over [Iron](https://github.com/Iltotore/iron) refinements (from `eo-iron`); see [Iron integration](../integrations/iron.md) |
 | `Iso[S, A](f)(g)`                                  | `Iso[S, S, A, A](f, g)`                             |
 | `Optional[S, A](_.some)(a => s => …)`              | `Optional[S, S, A, A](getOrModify, rg)`             |
 | `optional.getOption` used as a read-only view      | `AffineFold(p => ...)` / `AffineFold.select(p)` / `AffineFold(optic.getOption)` — a standalone read-only 0-or-1 family, `T = Unit` forbids `.modify` |
-| *(Monocle prefers to keep its surface to the classic optics)* | `MultiFocus.fromLensF` / `fromPrismF` / `fromOptionalF` — classifier-shaped optic over an `F[A]` focus, plus `.collectMap` / `.collectList` aggregation universals; see [Optics → MultiFocus](optics/multifocus.md) |
+| *(Monocle prefers to keep its surface to the classic optics)* | `MultiFocus.fromLensF` / `fromPrismF` / `fromOptionalF` — classifier-shaped optic over an `F[A]` focus, plus `.collectMap` / `.collectList` aggregation universals; see [Optics → MultiFocus](../optics/multifocus.md) |
 | `Setter[S, A](f => s => …)`                        | `Modify[S, S, A, A](f => s => …)`                   |
-| `Iso.reverseGet` / `Prism.reverseGet` as the build path | `Review[S, A](build)` (build-only, one focus) and `Unfold[T, B, F]` (build-only, many: `embed: F[B] => T`); see [Optics → Review](optics/review.md) / [Unfold](optics/unfold.md) |
-| *(recursion schemes via droste)*                   | `Schemes.cata` / `ana` / `hylo` — stack-safe, returned as composable optics; see [Recursion schemes](optics/schemes.md) |
+| `Iso.reverseGet` / `Prism.reverseGet` as the build path | `Review[S, A](build)` (build-only, one focus) and `Unfold[T, B, F]` (build-only, many: `embed: F[B] => T`); see [Optics → Review](../optics/review.md) / [Unfold](../optics/unfold.md) |
+| *(recursion schemes via droste)*                   | `Schemes.cata` / `ana` / `hylo` — stack-safe, returned as composable optics; see [Recursion schemes](../optics/schemes.md) |
 | `Fold.fromFoldable[List, Int]`                     | `Fold[List, Int]` (with `cats.instances.list.given`)|
 | `Traversal.fromTraverse[List, Int]`                | `Traversal.each[List, Int]` (`Traversal.pEach[List, Int, Int]` for the polymorphic-write variant) |
 | `monocle.function.Plated[A]` + `transform` / `rewrite` / `universe` / `children` | `Plated[S]` — derive with `plate[S]` (from `dev.constructive.eo.generics`) or hand-write with `Plated.fromChildren`; same combinator names, plus `Plated.everywhere[S]` as a composable Modify |

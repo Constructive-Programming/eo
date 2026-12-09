@@ -49,7 +49,7 @@ inform. Each entry says what eo takes from it.
 - [Monocle](https://www.optics.dev/Monocle/) — the Scala prior art the
   family vocabulary descends from, and the baseline of the
   [benchmarks](../benchmarks/README.md) and the
-  [migration guide](../migration-from-monocle.md).
+  [migration guide](../cookbook/migration-from-monocle.md).
 - [lens](https://hackage.haskell.org/package/lens) and
   [optics](https://hackage.haskell.org/package/optics) (Haskell) — the
   reference implementations of indexed, reversed and grate optics.

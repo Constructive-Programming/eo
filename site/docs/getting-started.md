@@ -138,7 +138,7 @@ capability contracts across modules. Deep dive:
   "batch-load nested IDs" — the [Cookbook](cookbook/README.md) opens with
   a task index that maps straight to runnable recipes.
 - If you're coming from Monocle, jump to
-  [Migrating from Monocle](migration-from-monocle.md).
+  [Migrating from Monocle](cookbook/migration-from-monocle.md).
 
 ## Contribute
 
