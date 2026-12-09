@@ -9,6 +9,7 @@ import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import org.specs2.mutable.Specification
 
+import data.Conditional
 import optics.Plated
 
 /** Behaviour pins for [[Schemas]] / [[Rows]], plus a guard that the law generators in
@@ -73,6 +74,11 @@ class ValueKitsSpec extends Specification:
         case StringType => Left("no strings")
         case other      => Right(other)
       }(person)
+      // transformC keeps going after a refusal: every string field is reported, not just the first.
+      val everyStringField = Plated.transformC[String, Schemas.Node] {
+        case f: StructField if f.dataType == StringType => Conditional.reject(f.name)
+        case other                                      => other
+      }(person)
 
       (Schemas.nullable("name").getOption(allNullable) === Some(true))
         .and(
@@ -85,6 +91,7 @@ class ValueKitsSpec extends Specification:
           validatedOk.map(_.asInstanceOf[DataType].json.contains("\"integer\"")) === Right(false)
         )
         .and(validatedFail === Left("no strings"))
+        .and(everyStringField.toEither === Left(cats.data.NonEmptyChain("name", "street")))
     }
 
     "miss on the wrong node kind and on an absent field, passing writes through" >> {

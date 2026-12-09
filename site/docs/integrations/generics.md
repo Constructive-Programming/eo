@@ -323,7 +323,7 @@ circleCoordsX.modify(_ + 10)(Shape2.Square(Coords(3, 4), 2.0))
 ## `plate[S]` — recursive self-traversal (`Plated`)
 
 `plate[S]` derives a `Plated[S]` — the immediate-children traversal behind
-`transform` / `transformM` / `rewrite` / `children` / `universe` / `everywhere`
+`transform` / `transformM` / `transformC` / `rewrite` / `children` / `universe` / `everywhere`
 / `everywhereIn` over a recursive ADT or mutually recursive type family:
 
 - **Single-sorted ADTs** (enums, sealed hierarchies, recursive case classes):

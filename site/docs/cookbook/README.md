@@ -33,6 +33,10 @@ benchmarks, that put these recipes to work.
   lawful prisms and an iso, and checked against the reference
   evaluator on every program.
 
+**[Recursive codecs and validation](recursive-codecs.md)** puts the recursion schemes to work:
+parse and render a small language as one prism, get constructor prisms from a `Basis`, and
+validate a whole tree reporting every failure.
+
 One recipe then works on a Spark table:
 **[Rewriting a deeply nested field in a Spark table](spark-nested-rewrite.md)**
 — normalize a field three structs deep, through an optional level, with
@@ -51,6 +55,9 @@ If you arrive with a task rather than an optic in mind, start here:
 |-------------------------------------------------------------|--------|
 | edit one branch of a sum type, misses passing through       | [Visit contingent fields](navigating-structures.md#visit-contingent-fields) |
 | apply one edit at every node of a recursive tree            | [Visit across whole trees](navigating-structures.md#visit-across-whole-trees) |
+| parse and render a recursive format as one prism            | [A codec prism](recursive-codecs.md#a-codec-prism-parse-with-hylom-render-with-cata) |
+| get a prism for each constructor of a recursive type        | [Constructor prisms from the basis](recursive-codecs.md#constructor-prisms-from-the-basis) |
+| validate a whole tree and report every failure              | [`transformC`](recursive-codecs.md#validate-every-node-report-every-failure-transformc) |
 | update only the matching elements of a collection           | [Visit through arbitrary structure](navigating-structures.md#visit-through-arbitrary-structure) |
 | fold several fields into one number                         | [Isolate what you need](navigating-structures.md#isolate-what-you-need) |
 | rewrite every slot of a fixed shape, or summarise a batch   | [Compute aggregations](navigating-structures.md#compute-aggregations) |

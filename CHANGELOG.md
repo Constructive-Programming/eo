@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **core: `Plated.transformC`** (and `.transformAllC` on a self-traversal optic): a fallible
+  bottom-up rewrite, `f: S => Conditional[E, S]`, that reports every refusal. Siblings
+  accumulate; a node whose children were refused is not rebuilt and `f` is not called on it.
+  With an `f` that never refuses it is `transform`. `transformM` cannot do this: `Conditional`
+  has no `Monad`, and `transformM` in `Either` stops at the first failure. Stack-safe like
+  `transform`. `PlatedLaws` gains `transformCTotalConsistent` and
+  `transformCFirstFailureIsTransformM` (its first failure is the one `transformM` stops at).
+- **schemes: `Basis#iso`**, the basis as the iso `S ≅ F[S]` (`project` and `embed`). Composed
+  with a prism on one case of the pattern functor it gives a constructor prism on `S`.
+- **docs:** cookbook page *Recursive codecs and validation*: a parse / render prism from
+  `hyloM` and `cata`, constructor prisms from `basis.iso`, and `transformC`.
+
 ## [2.0.0] - 2026-12-09
 
 **Binary-breaking: recompile against this release.** 2.0.0 renames the artifacts (`cats-eo*` →

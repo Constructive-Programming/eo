@@ -134,3 +134,14 @@ class PlatedBench extends JmhDefaults:
 
   @Benchmark def visitorTransformMDeep: Either[String, Bin] =
     PlatedTrees.visitTransformMBin(bumpLeafM)(deep)
+
+  // ===== transformC (fallible write, nothing refused: the accumulation plumbing's own cost) =====
+  //
+  // Same rewrites as `transform`: a plain `S => S` is an `S => Conditional[E, S]`, so these rows
+  // read against `eoTransform*` (the floor) and `eoTransformM*` (the `Either` alternative).
+
+  @Benchmark def eoTransformCExpr: data.Conditional[String, Expr] =
+    EoPlated.transformC[String, Expr](shoutExpr)(expr)
+
+  @Benchmark def eoTransformCDeep: data.Conditional[String, Bin] =
+    EoPlated.transformC[String, Bin](bumpLeaf)(deep)

@@ -98,6 +98,31 @@ class SchemesSuite extends munit.ScalaCheckSuite:
     assertEquals(stopAt1.get(3), 8)
   }
 
+  test("Basis.iso: project / embed as one iso, and a constructor prism through it") {
+    val b = BinF.given_Basis_BinF_Bin
+    val layer = b.iso
+    assertEquals(layer.get(tree), b.project.read(tree))
+    assertEquals(
+      layer.reverseGet(NodeF(Bin.Leaf(1), Bin.Leaf(2))),
+      Bin.Node(Bin.Leaf(1), Bin.Leaf(2))
+    )
+    assertEquals(layer.reverseGet(layer.get(tree)), tree)
+    val nodeP = optics
+      .Prism
+      .optional[BinF[Bin], NodeF[Bin]](
+        { case n: NodeF[Bin] @unchecked => Some(n); case _ => None },
+        identity,
+      )
+    val node = layer.andThen(nodeP)
+    val top: NodeF[Bin] = NodeF(Bin.Node(Bin.Leaf(1), Bin.Leaf(2)), Bin.Leaf(3))
+    assertEquals(node.getOption(tree), Some(top))
+    assertEquals(node.getOption(Bin.Leaf(7)), Option.empty[NodeF[Bin]])
+    assertEquals(
+      node.reverseGet(NodeF(Bin.Leaf(1), Bin.Leaf(2))),
+      Bin.Node(Bin.Leaf(1), Bin.Leaf(2))
+    )
+  }
+
   test("Basis.plated: the derived Plated drives the untyped schemes and core's combinators") {
     given Plated[Bin] = Basis.plated[BinF, Bin]
     val untyped = Schemes

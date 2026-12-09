@@ -4,7 +4,8 @@ import scala.annotation.tailrec
 import scala.collection.immutable.ArraySeq
 
 import cats.Eval
-import cats.data.{Chain, State}
+import cats.data.{Chain, NonEmptyChain, State}
+import dev.constructive.eo.data.Conditional
 import dev.constructive.eo.generics.{lens, plate, prism}
 import dev.constructive.eo.optics.Optic.* // .andThen / .modify
 import dev.constructive.eo.optics.Plated.* // .transformAll / .universeOf extensions
@@ -543,4 +544,69 @@ class PlatedSpec extends Specification with Discipline:
     deepEither.map(Plated.universe(_).length) == Right(2 * n + 1) &&
     deepFail == Left("deep stop") &&
     Plated.universe(deepEval).length == (2 * n + 1)
+  }
+
+  "transformC / transformAllC: siblings accumulate, the spine short-circuits, 100k-deep and wide" >> {
+    // Leaves above 1 are refused; a node is refused if its children sum above 10.
+    var nodeCalls = 0
+    val check: Bin => Conditional[String, Bin] =
+      case Bin.Leaf(v) if v > 1                   => Conditional.reject(s"leaf $v")
+      case b @ Bin.Node(Bin.Leaf(l), Bin.Leaf(r)) =>
+        nodeCalls += 1
+        if l + r > 10 then Conditional.reject(s"node $l+$r") else b
+      case b @ Bin.Node(_, _) =>
+        nodeCalls += 1
+        b
+      case leaf => leaf
+
+    // (1) Both refused leaves are reported, in post-order; neither node above them runs `check`.
+    val both = Plated.transformC(check)(small)
+    val nodeCallsAfterBoth = nodeCalls
+
+    // (2) A node's own refusal surfaces once its children pass.
+    val nodeRefused = Plated.transformC(check)(Bin.Node(Bin.Leaf(1), Bin.Leaf(1))) ==
+      Bin.Node(Bin.Leaf(1), Bin.Leaf(1)) &&
+      Plated
+        .transformC[String, Bin] {
+          case Bin.Leaf(_) => Bin.Leaf(6)
+          case b           => check(b)
+        }(Bin.Node(Bin.Leaf(1), Bin.Leaf(1)))
+        .toEither == Left(NonEmptyChain("node 6+6"))
+
+    // (3) A plain total rewrite is `transform`.
+    val totalOk =
+      Plated.transformC[Nothing, Bin](incLeaf)(small) == Plated.transform(incLeaf)(small)
+
+    // (4) 100k-deep spine through the heap machine: success, and every refusal collected — the
+    // left subtree's first, since each refused leaf is a right child above the earlier ones.
+    val n = 100000
+    val deep = spine(n)
+    // (Compared through `universe`: `Bin`'s own `equals` recurses and would overflow at this depth.)
+    def leafSum(b: Bin): Long = Plated.universe(b).collect { case Bin.Leaf(v) => v.toLong }.sum
+    val deepOk = Plated[Bin]
+      .plate
+      .transformAllC[Nothing](incLeaf)(deep)
+      .fold(_ => false, b => leafSum(b) == leafSum(deep) + n + 1)
+    val deepRefused = Plated
+      .transformC[Int, Bin] {
+        case Bin.Leaf(v) if v % 25000 == 0 && v > 0 => Conditional.reject(v)
+        case other                                  => other
+      }(deep)
+      .toEither
+
+    // (5) 100k-wide node: every refused sibling is kept, in order.
+    val wide = roseLeaf(0).copy(listChildren = List.tabulate(n)(roseLeaf))
+    val wideRefused = Plated
+      .transformC[Int, RoseNode] { r =>
+        if r.value % 20000 == 1 then Conditional.reject(r.value) else r
+      }(wide)
+      .toEither
+
+    (both.toEither === Left(NonEmptyChain("leaf 2", "leaf 3")))
+      .and(nodeCallsAfterBoth === 0)
+      .and(nodeRefused === true)
+      .and(totalOk === true)
+      .and(deepOk === true)
+      .and(deepRefused === Left(NonEmptyChain(25000, 50000, 75000)))
+      .and(wideRefused === Left(NonEmptyChain(1, 20001, 40001, 60001, 80001)))
   }

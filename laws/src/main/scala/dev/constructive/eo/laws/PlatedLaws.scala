@@ -1,6 +1,7 @@
 package dev.constructive.eo
 package laws
 
+import _root_.dev.constructive.eo.data.Conditional
 import _root_.dev.constructive.eo.optics.Plated
 
 import optics.Optic.*
@@ -70,3 +71,17 @@ object PlatedLaws:
     def transformMIdConsistent(s: S, f: S => S): Boolean =
       import laws.P
       Plated.transformM[cats.Id, S](f)(s) == Plated.transform(f)(s)
+
+    /** `transformC` with an `f` that never refuses agrees with pure `transform`. */
+    def transformCTotalConsistent(s: S, f: S => S): Boolean =
+      import laws.P
+      Plated.transformC[Nothing, S](f)(s) == Plated.transform(f)(s)
+
+    /** `transformC` refuses exactly when `transformM` at `Either` does, with the same result on
+      * success, and its first failure is the one `transformM` stops at: both walk in post-order,
+      * and the failures `transformC` collects come in that order.
+      */
+    def transformCFirstFailureIsTransformM(s: S, f: S => Conditional[S, S]): Boolean =
+      import laws.P
+      Plated.transformC(f)(s).toEither.left.map(_.head) ==
+        Plated.transformM[[x] =>> Either[S, x], S](x => f(x).toEither.left.map(_.head))(s)
