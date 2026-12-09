@@ -5,8 +5,8 @@ import scala.language.implicitConversions
 import com.github.plokhotnyuk.jsoniter_scala.core.{readFromArray, writeToArray, WriterConfig}
 import dev.constructive.eo.data.ConditionalMode
 import dev.constructive.eo.jsoniter.{JsonSlice, JsoniterFailure, PathStep}
-import dev.constructive.eo.laws.{ConditionalWriteLaws, OptionalLaws}
 import dev.constructive.eo.laws.discipline.{ConditionalWriteTests, OptionalTests}
+import dev.constructive.eo.laws.{ConditionalWriteLaws, OptionalLaws}
 import dev.constructive.eo.optics.Optic.*
 import io.github.martinhh.derived.scalacheck.{deriveArbitrary, deriveCogen}
 import org.scalacheck.{Arbitrary, Cogen, Gen, Prop}
