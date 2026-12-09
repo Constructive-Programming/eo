@@ -1,17 +1,17 @@
 package dev.constructive.eo
 package jsoniter
 
-import cats.Functor
 import com.github.plokhotnyuk.jsoniter_scala.core.WriterConfig
 import dev.constructive.eo.data.Affine
-import dev.constructive.eo.laws.discipline.{OptionalTests, TraversalTests}
-import dev.constructive.eo.laws.{OptionalLaws, TraversalLaws}
+import dev.constructive.eo.laws.ConditionalTraversalLaws
+import dev.constructive.eo.laws.discipline.{ConditionalTraversalTests, ConditionalWriteTests}
 import dev.constructive.eo.optics.Optic
 import dev.constructive.eo.optics.Optic.*
 import java.nio.ByteBuffer
 import org.scalacheck.{Arbitrary, Cogen, Gen, Prop}
 import org.typelevel.discipline.specs2.mutable.Discipline
 
+import JsoniterFixtures.{arbitraryFailure, prismLaws, refusals, written}
 import SpecCodecs.given
 
 // Fixture ADTs at top level (mirrors the eo-generics convention for macro-facing test types).
@@ -27,10 +27,11 @@ final case class SliceBasket(items: List[SliceInner])
   * extend the document if a scan read past the slice (`42` followed by `999`, `{…}` followed by
   * `,"id":7}`).
   *
-  * Plus: the optic laws on embedded slices (`OptionalTests` / `TraversalTests`, slices compared by
-  * content); the write rule (a splice returns a fresh array holding only the slice's bytes and
-  * never writes the source; a miss hands back the input slice itself); the scanner's ranged entry
-  * points (absolute spans, shifted by the offset); and `JsonSlice`'s fail-fast bounds check.
+  * Plus: the fallible-write laws on embedded slices (`ConditionalWriteTests` /
+  * `ConditionalTraversalTests` in both modes, slices compared by content); the write rule (a splice
+  * returns a fresh array holding only the slice's bytes and never writes the source; a lenient miss
+  * hands back the input slice itself); the scanner's ranged entry points (absolute spans, shifted
+  * by the offset); and `JsonSlice`'s fail-fast bounds check.
   *
   * And the in-place optics' own surface: a path built in either order (drill, then `.inPlace`; or
   * `.inPlace`, then drill) is the same optic; `.raw` in place focuses a VIEW of the source array,
@@ -140,13 +141,26 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
   ): Prop =
     val before = slice.array.clone
     val s = p.inPlace
-    def same(out: JsonSlice, expected: Array[Byte]): Boolean = out == JsonSlice(expected)
     val read = s.getOption(slice).map(normal) == p.getOption(doc).map(normal)
     val modified = same(s.modify(f)(slice), p.modify(f)(doc))
     val replaced = same(s.replace(a)(slice), p.replace(a)(doc))
     val untouched = slice.array.sameElements(before)
     (read :| "getOption") && (modified :| "modify") && (replaced :| "replace") &&
     (untouched :| "source array untouched")
+
+  /** The same write: the same bytes, or refused for the same reasons at the same steps (a decode
+    * failure's cause names an offset, which differs between a slice and its copy).
+    */
+  private def same(
+      out: Conditional[JsoniterFailure, JsonSlice],
+      expected: Conditional[
+        JsoniterFailure,
+        Array[Byte],
+      ]
+  ): Boolean =
+    def reasons[T](w: Conditional[JsoniterFailure, T]) = w.refusals.map(f => (f.ordinal, f.path))
+    out.fold(_ => None, Some(_)) == expected.fold(_ => None, a => Some(JsonSlice(a))) &&
+    reasons(out) == reasons(expected)
 
   /** Arrays compare by reference; read their contents instead. */
   private def normal(a: Any): Any = a match
@@ -157,8 +171,8 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
     val before = slice.array.clone
     val s = t.inPlace
     val read = s.foldMap(List(_))(slice) == t.foldMap(List(_))(doc)
-    val modified = s.modify(_ * 3 - 1)(slice) == JsonSlice(t.modify(_ * 3 - 1)(doc))
-    val replaced = s.replace(7L)(slice) == JsonSlice(t.replace(7L)(doc))
+    val modified = same(s.modify(_ * 3 - 1)(slice), t.modify(_ * 3 - 1)(doc))
+    val replaced = same(s.replace(7L)(slice), t.replace(7L)(doc))
     (read :| "foldMap") && (modified :| "modify") && (replaced :| "replace") &&
     (slice.array.sameElements(before) :| "source array untouched")
 
@@ -185,14 +199,16 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
 
   // ----- the write rule --------------------------------------------------
 
-  "a write that splices returns a fresh array of the slice's bytes; a miss returns the slice" >> {
+  "a write that splices returns a fresh array of the slice's bytes; a lenient miss returns the slice" >> {
     val doc = writeToArray(SliceRec(1, "n", List(1, 2), SliceInner(true, 2)))
     val buffer = "xx".getBytes ++ doc ++ "yy".getBytes
     val slice = JsonSlice(buffer, 2, doc.length)
-    val hit = id.inPlace.replace(42L)(slice)
-    val miss = missing.inPlace.replace(42L)(slice)
-    val noFoci = listItems.inPlace.modify(_ + 1)(slice) // a record has no `$[*]`
-    val written = tags.inPlace.modify(_ + 1)(slice)
+    val hit = id.inPlace.replace(42L)(slice).written
+    val miss = missing.withConditionalMode(ConditionalMode.Lenient).inPlace.replace(42L)(slice)
+    // A record has no `$[*]`: a lenient traversal writes nothing, a strict one refuses.
+    val lenientList = listItems.withConditionalMode(ConditionalMode.Lenient).inPlace
+    val noFoci = lenientList.modify(_ + 1)(slice)
+    val written = tags.inPlace.modify(_ + 1)(slice).written
     (hit.offset === 0)
       .and(hit.length === hit.array.length)
       .and(
@@ -202,14 +218,15 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
       .and(written.array.length === written.length)
       .and(id.inPlace.getOption(written) === Some(1L))
       .and(tags.inPlace.foldMap(List(_))(written) === List(2L, 3L))
-      .and(miss must beTheSameAs(slice))
-      .and(noFoci must beTheSameAs(slice))
+      .and((miss == slice) must beTrue)
+      .and((noFoci == slice) must beTrue)
+      .and(listItems.inPlace.modify(_ + 1)(slice).refusals.nonEmpty must beTrue)
       .and(new String(buffer, "UTF-8") === "xx" + new String(doc, "UTF-8") + "yy")
   }
 
   "reverseGet on the in-place face encodes a slice of its own" >> {
     val r = SliceRec(3, "r", Nil, SliceInner(false, 1))
-    val out = root.inPlace.reverseGet(r)
+    val out = root.inPlace.reverseGet(r).written
     (out === JsonSlice(writeToArray(r))).and(out.offset === 0).and(out.length === out.array.length)
   }
 
@@ -217,35 +234,26 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
 
   private given Arbitrary[JsonSlice] = Arbitrary(compact.flatMap(embed).map(_._1))
 
-  checkAll(
-    "JsoniterPrism[SliceRec].field(_.id).inPlace",
-    new OptionalTests[JsonSlice, Long]:
-      val laws = new OptionalLaws[JsonSlice, Long]:
-        val optional = id.inPlace
-    .optional,
-  )
-
-  checkAll(
-    "JsoniterPrism[SliceRec].field(_.inner).field(_.score).inPlace",
-    new OptionalTests[JsonSlice, Int]:
-      val laws = new OptionalLaws[JsonSlice, Int]:
-        val optional = score.inPlace
-    .optional,
-  )
-
-  /** A slice is one document, whatever its foci: the constant functor the traversal laws need. */
-  private type Doc[X] = JsonSlice
-
-  private given Functor[Doc] with
-    def map[A, B](fa: JsonSlice)(f: A => B): JsonSlice = fa
-
-  checkAll(
-    "JsoniterPrism[SliceRec].field(_.tags).each.inPlace",
-    new TraversalTests[Doc, Long]:
-      val laws = new TraversalLaws[Doc, Long]:
-        val traversal = tags.inPlace
-    .traversal,
-  )
+  for m <- ConditionalMode.values do
+    checkAll(
+      s"JsoniterPrism[SliceRec].field(_.id).inPlace ($m)",
+      new ConditionalWriteTests[JsonSlice, Long, JsoniterFailure]:
+        val laws = prismLaws(id.withConditionalMode(m).inPlace, m)
+      .fallibleWrite,
+    )
+    checkAll(
+      s"JsoniterPrism[SliceRec].field(_.inner).field(_.score).inPlace ($m)",
+      new ConditionalWriteTests[JsonSlice, Int, JsoniterFailure]:
+        val laws = prismLaws(score.withConditionalMode(m).inPlace, m)
+      .fallibleWrite,
+    )
+    checkAll(
+      s"JsoniterPrism[SliceRec].field(_.tags).each.inPlace ($m)",
+      new ConditionalTraversalTests[JsonSlice, Long, JsoniterFailure]:
+        val laws = new ConditionalTraversalLaws[JsonSlice, Long, JsoniterFailure]:
+          val traversal = tags.withConditionalMode(m).inPlace
+      .fallibleTraversal,
+    )
 
   // ----- drill, then `.inPlace` == `.inPlace`, then drill --------------------
 
@@ -333,10 +341,8 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
         val read = view.map(_.toArray.toSeq) == inner.getOption(doc).map(_.toSeq)
         val shared = view.forall(_.array eq slice.array)
         // Written verbatim, as the copying `.raw` writes: whatever the new focus's bytes are.
-        val replaced = innerIn.replace(newFocus)(slice) == JsonSlice(
-          inner.replace(newFocus.toArray)(doc)
-        )
-        val modified = innerIn.modify(identity)(slice) == JsonSlice(inner.modify(identity)(doc))
+        val replaced = same(innerIn.replace(newFocus)(slice), inner.replace(newFocus.toArray)(doc))
+        val modified = same(innerIn.modify(identity)(slice), inner.modify(identity)(doc))
         (read :| "getOption") && (shared :| "a view, not a copy") && (replaced :| "replace") &&
         (modified :| "modify") && (slice.array.sameElements(before) :| "source array untouched")
     }
@@ -353,7 +359,7 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
     val doc = "{\"id\":1}".getBytes
     val rootRaw = JsoniterPrism.inPlace[SliceRec].raw
     val focus = rootRaw.getOption(JsonSlice(doc))
-    val built = rootRaw.reverseGet(JsonSlice(doc))
+    val built = rootRaw.reverseGet(JsonSlice(doc)).written
     (focus must beSome(JsonSlice(doc)))
       .and(focus.map(_.array eq doc) must beSome(true))
       .and(built === JsonSlice(doc))
@@ -363,7 +369,10 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
   private val scoreOfInner: JsoniterInPlacePrism[Int] = JsoniterPrism.inPlace[SliceInner].score
 
   /** Ordinary `andThen`: the raw span's prism, then a prism on the span's own document. */
-  private val composed: Optic[JsonSlice, JsonSlice, Int, Int, Affine] =
+  private val composed: Optic[JsonSlice, Conditional[JsoniterFailure, JsonSlice], Int, Conditional[
+    JsoniterFailure,
+    Int,
+  ], Affine] =
     innerIn.andThen(scoreOfInner)
 
   "`.raw` in place, `andThen` a prism on the focus: the same optic as drilling straight through" >>
@@ -382,18 +391,16 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
   // The raw focus is any JSON value: here the arbitrary slices' own documents, embedded in junk.
   checkAll(
     "JsoniterPrism.inPlace[SliceRec].field(_.inner).raw",
-    new OptionalTests[JsonSlice, JsonSlice]:
-      val laws = new OptionalLaws[JsonSlice, JsonSlice]:
-        val optional = innerIn
-    .optional,
+    new ConditionalWriteTests[JsonSlice, JsonSlice, JsoniterFailure]:
+      val laws = prismLaws(innerIn, ConditionalMode.Strict)
+    .fallibleWrite,
   )
 
   checkAll(
     "JsoniterPrism.inPlace[SliceRec].field(_.inner).raw.andThen(JsoniterPrism.inPlace[SliceInner].score)",
-    new OptionalTests[JsonSlice, Int]:
-      val laws = new OptionalLaws[JsonSlice, Int]:
-        val optional = composed
-    .optional,
+    new ConditionalWriteTests[JsonSlice, Int, JsoniterFailure]:
+      val laws = prismLaws(composed, ConditionalMode.Strict)
+    .fallibleWrite,
   )
 
   // ----- the ByteBuffer and `jsonSlice` constructors -------------------------
@@ -489,10 +496,12 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
           if span.isHit then
             JsonPathScanner.Span(span.start + slice.offset, span.end + slice.offset)
           else span
-        val one = JsonPathScanner.find(slice.array, slice.offset, slice.until, path)
-        val all = JsonPathScanner.findAll(slice.array, slice.offset, slice.until, path)
-        (one == shift(JsonPathScanner.find(doc, path))) :| "find" &&
-        (all == JsonPathScanner.findAll(doc, path).map(shift)) :| "findAll"
+        Prop.all(List(false, true).map { detail =>
+          val one = JsonPathScanner.find(slice.array, slice.offset, slice.until, path, detail)
+          val all = JsonPathScanner.findAll(slice.array, slice.offset, slice.until, path, detail)
+          (one == shift(JsonPathScanner.find(doc, path, detail))) :| s"find (detail = $detail)" &&
+          (all == JsonPathScanner.findAll(doc, path, detail).map(shift)) :| s"findAll ($detail)"
+        }*)
     }
 
   // ----- JsonSlice -----------------------------------------------------------
@@ -514,7 +523,12 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
     val slice = JsonSlice("{\"id\":1}".getBytes, 8, 0)
     (id.inPlace.getOption(slice) === None)
       .and(tags.inPlace.foldMap(List(_))(slice) === Nil)
-      .and(id.inPlace.replace(2L)(slice) must beTheSameAs(slice))
+      .and(
+        (id
+          .withConditionalMode(ConditionalMode.Lenient)
+          .inPlace
+          .replace(2L)(slice) == slice) must beTrue
+      )
   }
 
   "JsonSlice: equal by content, wherever the bytes sit" >> {

@@ -3,6 +3,7 @@ package dev.constructive.eo.jsoniter
 import scala.quoted.*
 
 import com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec
+import dev.constructive.eo.data.ConditionalMode
 import dev.constructive.eo.generics.MacroSelectors
 
 /** Macros backing the [[JsoniterPath]] builder — `.field(_.fieldName)`, `selectDynamic`, `at(i)`
@@ -39,6 +40,7 @@ object JsoniterPrismMacro:
   def path[A: Type, O[_]: Type](
       companion: Expr[JsoniterPathConstructors[O]],
       pathE: Expr[String],
+      mode: Expr[ConditionalMode],
       codec: Expr[JsonValueCodec[A]],
   )(using q: Quotes): Expr[O[A]] =
     import q.reflect.*
@@ -55,7 +57,7 @@ object JsoniterPrismMacro:
             "returns a malformed path as a Left.",
           pathE,
         )
-    '{ $companion.fromSteps[A](${ Expr(steps) })(using $codec) }
+    '{ $companion.fromSteps[A](${ Expr(steps) }, $mode)(using $codec) }
 
   // ---- cursor selectors ------------------------------------------------
 

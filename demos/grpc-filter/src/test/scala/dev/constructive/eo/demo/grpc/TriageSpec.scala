@@ -3,9 +3,10 @@ package dev.constructive.eo.demo.grpc
 import scala.language.implicitConversions
 
 import com.github.plokhotnyuk.jsoniter_scala.core.{readFromArray, writeToArray, WriterConfig}
-import dev.constructive.eo.jsoniter.JsonSlice
-import dev.constructive.eo.laws.OptionalLaws
-import dev.constructive.eo.laws.discipline.OptionalTests
+import dev.constructive.eo.data.ConditionalMode
+import dev.constructive.eo.jsoniter.{JsonSlice, JsoniterFailure, PathStep}
+import dev.constructive.eo.laws.{ConditionalWriteLaws, OptionalLaws}
+import dev.constructive.eo.laws.discipline.{ConditionalWriteTests, OptionalTests}
 import dev.constructive.eo.optics.Optic.*
 import io.github.martinhh.derived.scalacheck.{deriveArbitrary, deriveCogen}
 import org.scalacheck.{Arbitrary, Cogen, Gen, Prop}
@@ -74,13 +75,13 @@ class TriageSpec extends Specification with ScalaCheck with Discipline:
     }
 
   "`detail andThen severity` is one optic from a message to its severity, with plain `andThen`" >> {
-    val severityOf: Focus[JsonSlice, Severity] = Wire.detail.andThen(Wire.severity)
+    val severityOf: WireFocus[JsonSlice, Severity] = Wire.detail.andThen(Wire.severity)
     val bumped = Severity.values.last
     forall(issues.zip(messages)) { (issue, message) =>
       val slice = JsonSlice(message)
       issue.detail match
         case incident: Detail.Incident =>
-          val written = Issue.decode(severityOf.replace(bumped)(slice))
+          val written = severityOf.replace(bumped)(slice).fold(_ => None, Issue.decode)
           (severityOf.getOption(slice) must beSome(incident.severity))
             .and(written.map(_.detail) must beSome(incident.copy(severity = bumped): Detail))
             .and((written.map(_.copy(detail = incident)) == Some(issue)) must beTrue)
@@ -150,16 +151,23 @@ class TriageSpec extends Specification with ScalaCheck with Discipline:
   optional("plan", Model.plan)
   optional("votes", Model.votes)
 
-  // So is the wire's chain from a message to a leaf, read in place between its neighbours' bytes.
-  // Severities drawn directly: the derived enum generator can't draw at size 0, where a property
-  // starts, and these foci are leaves.
+  // So are the wire's leaves, read in place in a message's detail between its neighbours' bytes:
+  // their writes obey the fallible-write laws, in the lenient mode the wire's optics use (a detail
+  // of another kind is a miss that passes through). The laws read a miss's pass-through off the
+  // optic's own `to`, so they take the leaf, not the `detail andThen severity` chain: a generic
+  // `andThen` carries the outer focus there, not the source. The chain is checked above, against
+  // the decoded message. Severities drawn directly: the derived enum generator can't draw at size 0,
+  // where a property starts, and these foci are leaves.
   checkAll(
-    "Wire.detail.andThen(Wire.severity)",
-    new OptionalTests[JsonSlice, Severity]:
-      val laws = new OptionalLaws[JsonSlice, Severity]:
-        val optional = Wire.detail.andThen(Wire.severity)
-    .optional(using
-      Arbitrary(Gen.choose(1, messages.size - 2).map(between)),
+    "Wire.severity",
+    new ConditionalWriteTests[Wire.DetailJson, Severity, JsoniterFailure]:
+      val laws = new ConditionalWriteLaws[Wire.DetailJson, Severity, JsoniterFailure]:
+        val optic = Wire.severity
+        val mode = ConditionalMode.Lenient
+    .fallibleWrite(using
+      Arbitrary(Gen.choose(1, messages.size - 2).map(i => Wire.detail.getOption(between(i)).get)),
       Arbitrary(Gen.oneOf(Severity.values.toSeq)),
+      summon[Cogen[Severity]],
+      Arbitrary(Gen.const(JsoniterFailure.PathMissing(List(PathStep.Field("severity"))))),
     ),
   )

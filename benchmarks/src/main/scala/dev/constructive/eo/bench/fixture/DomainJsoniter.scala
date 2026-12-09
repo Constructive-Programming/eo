@@ -4,8 +4,8 @@ package fixture
 
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonWriter}
 
-import data.{Affine, MultiFocus, PSVec}
-import jsoniter.{JsoniterCodec, JsoniterPrism, JsoniterTraversal}
+import data.{Affine, Conditional, ConditionalMode, MultiFocus, PSVec}
+import jsoniter.{JsoniterCodec, JsoniterFailure, JsoniterPrism, JsoniterTraversal}
 import optics.Optic
 
 /** jsoniter-scala codecs, EO jsoniter optics, and hand-rolled partial-scan codecs for the canonical
@@ -28,9 +28,13 @@ object DomainJsoniter:
   // ---- EO jsoniter optics (JSONPath) --------------------------------
 
   // The optics are held as the generic `Optic`, not the concrete jsoniter classes, so every bench
-  // calls them through the same surface as the other backends.
-  type BytesPrism[A] = Optic[Array[Byte], Array[Byte], A, A, Affine]
-  type BytesTraversal[A] = Optic[Array[Byte], Array[Byte], A, A, MultiFocus[PSVec]]
+  // calls them through the same surface as the other backends. A write returns the new document or
+  // the `Rejection` saying why it was refused.
+  type Written[A] = Conditional[JsoniterFailure, A]
+  type BytesPrism[A] = Optic[Array[Byte], Written[Array[Byte]], A, Written[A], Affine]
+
+  type BytesTraversal[A] =
+    Optic[Array[Byte], Written[Array[Byte]], A, Written[A], MultiFocus[PSVec]]
 
   /** depth-1 scalar `$.id` (`Long`) — read / replace / modify vehicle. */
   val idPrism: BytesPrism[Long] =
@@ -40,9 +44,26 @@ object DomainJsoniter:
   val streetPrism: BytesPrism[String] =
     JsoniterPrism.path[String]("$.customer.address.street")
 
-  /** a deliberately-absent path `$.customer.absent` — the honest "miss" stress test. */
+  /** a deliberately-absent path `$.customer.absent` — the honest "miss" stress test. Lenient: a
+    * miss passes the document through and allocates nothing.
+    */
   val absentPrism: BytesPrism[Long] =
+    JsoniterPrism.path[Long]("$.customer.absent", ConditionalMode.Lenient)
+
+  /** [[absentPrism]] in the default `Strict` mode: a miss is a `Rejection` naming the path. */
+  val absentPrismStrict: BytesPrism[Long] =
     JsoniterPrism.path[Long]("$.customer.absent")
+
+  private val idRefused = new IllegalArgumentException("id")
+
+  /** A write function that refuses every focus — the `jModifyIdRejected` row. The exception is
+    * built once: the row measures the refusal, not a stack trace.
+    */
+  val refuseId: Long => Written[Long] =
+    _ =>
+      Conditional.reject(
+        JsoniterFailure.EncodeRefused(List(jsoniter.PathStep.Field("id")), idRefused)
+      )
 
   /** array fold `$.lines[*].price` (`Double`). */
   val pricesTraversal: BytesTraversal[Double] =

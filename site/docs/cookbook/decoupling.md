@@ -317,9 +317,9 @@ given JsoniterCodec[String] = JsoniterCodec.derived
 val customerAvro = eoavro.codecPrism[OrderEvent].customer
 val customerJson = JsoniterPrism.path[String]("$.customer")
 
-// The JSON side's output skeleton. Placeholders must be VALID
-// encodings of the branch type — the splice write decodes the
-// current focus before replacing it.
+// The JSON side's output skeleton. `create` writes at the path
+// without decoding the placeholder, so any JSON value holds the
+// field's place; the path must be there.
 val receiptTemplate: Array[Byte] =
   """{"kind":"receipt","customer":"","status":"ok"}""".getBytes("UTF-8")
 ```
@@ -328,7 +328,7 @@ val receiptTemplate: Array[Byte] =
 // Avro → JSON: slice the branch off the Avro wire form, splice
 // it into the JSON template. No OrderEvent, no receipt object.
 val receipt = customerAvro.getOption(sampleBytes) match
-  case Some(c) => customerJson.replace(c)(receiptTemplate)
+  case Some(c) => customerJson.create(c)(receiptTemplate).getOrElse(receiptTemplate)
   case None    => receiptTemplate
 new String(receipt, "UTF-8")
 ```
@@ -349,7 +349,8 @@ eoavro.codecPrism[OrderEvent].getOption(updatedAvro)
 
 Cost model worth knowing: each `.replace` locates the span,
 decodes the *current* focus (the `Affine` write carries it),
-re-encodes the new one, and allocates one output buffer. Moving
+re-encodes the new one, and allocates one output buffer; the JSON
+side's `create` skips the decode. Moving
 one branch this way is far cheaper than materialising a wide
 object — but for many branches per message, or fragment moves
 between two *Avro* payloads, prefer `sliceBytes` / `graftBytes`

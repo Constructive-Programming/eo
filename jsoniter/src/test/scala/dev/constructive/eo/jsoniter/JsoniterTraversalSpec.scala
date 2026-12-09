@@ -21,7 +21,11 @@ import SpecCodecs.given
 class JsoniterTraversalSpec extends Specification:
 
   /** A byte-level traversal over `Long` foci, as the generic optic (not the concrete class). */
-  private type LongsT = Optic[Array[Byte], Array[Byte], Long, Long, MultiFocus[PSVec]]
+  private type LongsT =
+    Optic[Array[Byte], Conditional[JsoniterFailure, Array[Byte]], Long, Conditional[
+      JsoniterFailure,
+      Long,
+    ], MultiFocus[PSVec]]
 
   private def bytes(s: String): Array[Byte] = s.getBytes("UTF-8")
 
@@ -48,10 +52,13 @@ class JsoniterTraversalSpec extends Specification:
 
     val emptyOk =
       JsonPathScanner.findAll(sample, PathParser.parse("$.empty[*]").toOption.get) === Nil
-    val missingOk =
-      JsonPathScanner.findAll(sample, PathParser.parse("$.absent[*]").toOption.get) === Nil
+    val absent = PathParser.parse("$.absent[*]").toOption.get
+    val missingOk = JsonPathScanner.findAll(sample, absent) === Nil
+    // A detail scan says why: `absent` (step 0) is not there.
+    val detailOk = JsonPathScanner.findAll(sample, absent, detail = true) ===
+      List(JsonPathScanner.Span(-JsonPathScanner.Absent, 0))
 
-    countOk.and(firstOk).and(lastOk).and(emptyOk).and(missingOk)
+    countOk.and(firstOk).and(lastOk).and(emptyOk).and(missingOk).and(detailOk)
   }
 
   "JsoniterTraversal: foldMap over array hits / empty / missing" >> {
@@ -67,12 +74,6 @@ class JsoniterTraversalSpec extends Specification:
     (itemsT.foldMap(identity[Long])(sample) === 15L) // 1+2+3+4+5
       .and(emptyT.foldMap(identity[Long])(sample) === 0L)
       .and(missingT.foldMap(identity[Long])(sample) === 0L)
-  }
-
-  "JsoniterTraversal: from is identity in phase-1.5 (returns the original bytes)" >> {
-    val itemsT: LongsT =
-      JsoniterTraversal.path[Long]("$.items[*]")
-    itemsT.from(itemsT.to(sample)) === sample
   }
 
   "JsoniterTraversal: silently skips spans that fail to decode" >> {
