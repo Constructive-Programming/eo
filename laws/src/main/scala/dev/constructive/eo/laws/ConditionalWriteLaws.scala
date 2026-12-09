@@ -121,11 +121,17 @@ trait ConditionalWriteLaws[S, A, E]:
     optic
       .to(s)
       .fold(
-        // The miss's payload is the carrier's (a composed optic's is not its `T`), so the law
-        // checks what the write returns: the same whatever `f` is, and a rejection or `s` itself.
-        _ =>
+        // The write ignores `f` on a miss and is a rejection (Strict, or a focus that does not
+        // read) or `s` itself (Lenient). Where the miss carries a rejection, that is the failure
+        // the read reports, and the write must report the same one. A composed optic's miss
+        // carries its carrier's leftover (a pair), not its `T`, so only the written value is
+        // checked there.
+        miss =>
           val written = write(f)(s)
-          written == write(a => a)(s) && (
+          val sameFailure = (miss: Any) match
+            case reported: Rejection[?] => written == reported
+            case _                      => true
+          sameFailure && written == write(a => a)(s) && (
             if mode == ConditionalMode.Strict || readFails(s) then
               (written: Any).isInstanceOf[Rejection[?]]
             else written == s
