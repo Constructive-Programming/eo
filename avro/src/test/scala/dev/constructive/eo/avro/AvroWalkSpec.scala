@@ -11,6 +11,14 @@ class AvroWalkSpec extends Specification:
 
   import AvroSpecFixtures.*
 
+  /** Walking `field`'s union into a "string" branch it lacks fails with UnionResolutionFailed. */
+  private def noStringBranch(record: IndexedRecord, field: String): org.specs2.execute.Result =
+    AvroWalk.walkPath(record, Array(PathStep.Field(field), PathStep.UnionBranch("string"))) match
+      case Left(AvroFailure.UnionResolutionFailed(_, PathStep.UnionBranch("string"))) =>
+        org.specs2.execute.Success()
+      case other =>
+        unexpected("UnionResolutionFailed", other)
+
   // ---- Schemas under test ------------------------------------------
 
   /** Schema for `record Wrapper { array<Person> people; }` — needed for the array-walk specs. */
@@ -77,7 +85,7 @@ class AvroWalkSpec extends Specification:
       case Right((cur, parents)) =>
         (cur.toString === "Alice").and(parents.length === 1).and(parents(0) === r)
       case other =>
-        org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
+        unexpected("Right", other)
 
     val strictMiss = AvroWalk.walkPath(r, Array(PathStep.Field("nope"))) ===
       Left(AvroFailure.PathMissing(PathStep.Field("nope")))
@@ -104,7 +112,7 @@ class AvroWalkSpec extends Specification:
       case Right((cur, parents)) =>
         (cur.toString === "Alice").and(parents.length === 3)
       case other =>
-        org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
+        unexpected("Right", other)
 
     val oob = AvroWalk.walkPath(wrapper, Array(PathStep.Field("people"), PathStep.Index(5))) ===
       Left(AvroFailure.IndexOutOfRange(PathStep.Index(5), 1))
@@ -192,19 +200,9 @@ class AvroWalkSpec extends Specification:
     ) match
       case Right((cur, _)) => cur === java.lang.Long.valueOf(42L)
       case other           =>
-        org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
+        unexpected("Right", other)
 
-    val mismatchOk = AvroWalk.walkPath(
-      record,
-      Array(PathStep.Field("amount"), PathStep.UnionBranch("string")),
-    ) match
-      case Left(AvroFailure.UnionResolutionFailed(_, PathStep.UnionBranch("string"))) =>
-        org.specs2.execute.Success(): org.specs2.execute.Result
-      case other =>
-        org
-          .specs2
-          .execute
-          .Failure(s"expected UnionResolutionFailed, got $other"): org.specs2.execute.Result
+    val mismatchOk = noStringBranch(record, "amount")
 
     // A null payload matches the "null" branch and nothing else — the one branch name for which a
     // null focus is the CORRECT answer rather than a resolution failure.
@@ -267,7 +265,7 @@ class AvroWalkSpec extends Specification:
     ) match
       case Right((cur, _)) => cur.toString === "GREEN"
       case other           =>
-        org.specs2.execute.Failure(s"expected Right(GREEN), got $other"): org.specs2.execute.Result
+        unexpected("Right(GREEN)", other)
 
     val fixedOk = AvroWalk.walkPath(
       record,
@@ -275,7 +273,7 @@ class AvroWalkSpec extends Specification:
     ) match
       case Right((cur: GenericData.Fixed, _)) => cur.bytes.toSeq === Seq[Byte](1, 2, 3, 4)
       case other                              =>
-        org.specs2.execute.Failure(s"expected Right(Fixed), got $other"): org.specs2.execute.Result
+        unexpected("Right(Fixed)", other)
 
     val bytesOk = AvroWalk.walkPath(
       record,
@@ -283,10 +281,7 @@ class AvroWalkSpec extends Specification:
     ) match
       case Right((cur: java.nio.ByteBuffer, _)) => cur.array.toSeq === Seq[Byte](9, 8)
       case other                                =>
-        org
-          .specs2
-          .execute
-          .Failure(s"expected Right(ByteBuffer), got $other"): org.specs2.execute.Result
+        unexpected("Right(ByteBuffer)", other)
 
     // EnumSymbol doesn't validate at construction — a hand-built payload can carry a symbol the
     // schema never declared. Resolution must refuse it with the dedicated failure, not pass it on.
@@ -304,22 +299,9 @@ class AvroWalkSpec extends Specification:
           .and(valid === List("RED", "GREEN", "BLUE"))
           .and(step === PathStep.UnionBranch("eo.avro.test.Color"))
       case other =>
-        org
-          .specs2
-          .execute
-          .Failure(s"expected BadEnumSymbol, got $other"): org.specs2.execute.Result
+        unexpected("BadEnumSymbol", other)
 
-    val mismatchOk = AvroWalk.walkPath(
-      record,
-      Array(PathStep.Field("color"), PathStep.UnionBranch("string")),
-    ) match
-      case Left(AvroFailure.UnionResolutionFailed(_, PathStep.UnionBranch("string"))) =>
-        org.specs2.execute.Success(): org.specs2.execute.Result
-      case other =>
-        org
-          .specs2
-          .execute
-          .Failure(s"expected UnionResolutionFailed, got $other"): org.specs2.execute.Result
+    val mismatchOk = noStringBranch(record, "color")
 
     enumOk.and(fixedOk).and(bytesOk).and(badSymbolOk).and(mismatchOk)
   }
@@ -334,7 +316,7 @@ class AvroWalkSpec extends Specification:
         val rebuilt = AvroWalk.rebuildPath(parents, path, cur)
         rebuilt.asInstanceOf[IndexedRecord] === r
       case other =>
-        org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
+        unexpected("Right", other)
 
     val originalAlice = personRecord(Person("Alice", 30))
     val people: GenericData.Array[GenericRecord] = buildArray(personSchema, Vector(originalAlice))
@@ -358,7 +340,7 @@ class AvroWalkSpec extends Specification:
         val newName = newPeople.get(0).get(personSchema.getField("name").pos).toString
         (origName === "Alice").and(newName === "Bob")
       case other =>
-        org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
+        unexpected("Right", other)
 
     identityRebuild.and(deepModify)
   }

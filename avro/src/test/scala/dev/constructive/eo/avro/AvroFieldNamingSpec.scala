@@ -59,7 +59,7 @@ class AvroFieldNamingSpec extends Specification:
 
   private val clickBytes =
     AvroSpecFixtures.toBinary(
-      clickCodec.encode(click).asInstanceOf[GenericRecord],
+      clickCodec.encode(click).accepted.asInstanceOf[GenericRecord],
       clickCodec.schema
     )
 
@@ -72,22 +72,25 @@ class AvroFieldNamingSpec extends Specification:
       .and(clickCodec.schema.getField("click_id") must not(beNull))
       .and(codecPrism[Click].field(_.clickId).getOption(clickBytes) must beSome("abc"))
       .and(codecPrism[Click].clickId.getOption(clickBytes) must beSome("abc"))
-      .and(codecPrism[Click].getOption(modified) must beSome(Click("ABC", 7)))
+      .and(codecPrism[Click].getOption(modified.accepted) must beSome(Click("ABC", 7)))
   }
 
   "record face and a nested descent resolve the same snake_case names" >> {
-    val rec = clickCodec.encode(click).asInstanceOf[GenericRecord]
+    val rec = clickCodec.encode(click).accepted.asInstanceOf[GenericRecord]
     val bumped = codecPrism[Click].field(_.landingPageId).record.modify(_ + 1)(rec).getOrElse(rec)
     val evCodec = summon[AvroCodec[Event]]
     val ev = Event("e1", Meta(42, "hot"))
     val bytes =
-      AvroSpecFixtures.toBinary(evCodec.encode(ev).asInstanceOf[GenericRecord], evCodec.schema)
+      AvroSpecFixtures.toBinary(
+        evCodec.encode(ev).accepted.asInstanceOf[GenericRecord],
+        evCodec.schema
+      )
     val nested = codecPrism[Event].field(_.meta).field(_.performanceSourceId)
     (codecPrism[Click].field(_.landingPageId).record.getOption(rec) must beSome(7))
       .and(clickCodec.decodeEither(bumped) must beRight(Click("abc", 8)))
       .and(nested.getOption(bytes) must beSome(42))
       .and(
-        codecPrism[Event].getOption(nested.modify(_ + 1)(bytes)) must beSome(
+        codecPrism[Event].getOption(nested.modify(_ + 1)(bytes).accepted) must beSome(
           Event("e1", Meta(43, "hot"))
         )
       )

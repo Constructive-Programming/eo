@@ -105,7 +105,7 @@ class AvroJsonBridgeSpec extends Specification:
 
     // ---- the reverse bridge: JSON slice-decode → Avro splice-encode ----
     val outAvro: Array[Byte] = clickJson.getOption(jsonBytes) match
-      case Some(click) => clickAvro.replace(click)(avroTemplate)
+      case Some(click) => clickAvro.replace(click)(avroTemplate).accepted
       case None        => avroTemplate
 
     // Neither side materialised an Envelope: JSON decoded ONLY the click slice, the Avro write
@@ -180,7 +180,7 @@ object AvroJsonBridgeSpec:
       * necessarily holds a full object; the claim is about the bridge, which doesn't).
       */
     def toAvroBinary(env: Envelope): Array[Byte] =
-      val record = summon[AvroCodec[Envelope]].encode(env).asInstanceOf[IndexedRecord]
+      val record = summon[AvroCodec[Envelope]].encode(env).accepted.asInstanceOf[IndexedRecord]
       AvroBinaryCursor.writeDatum(record, derivedRoot.schema)
 
   end BridgeFixtures

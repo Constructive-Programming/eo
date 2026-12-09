@@ -43,7 +43,7 @@ and a refused rebuild are each a `Rejection` — see
 [circe optics](../integrations/circe.md) and the
 [jsoniter optics](../integrations/jsoniter.md) are built on it (their
 writes return `Conditional[JsonFailure, Json]` and
-`Conditional[JsoniterFailure, Array[Byte]]`), and the
-[Avro optic](../integrations/avro.md)'s `.record` face returns
-`Ior[Chain[AvroFailure], IndexedRecord]` — while the raw Avro byte
-surface stays deliberately silent for the hot path.
+`Conditional[JsoniterFailure, Array[Byte]]`), and so are the
+[Avro optics](../integrations/avro.md) (`Conditional[AvroFailure,
+Array[Byte]]` on the byte optic, `Conditional[AvroFailure,
+IndexedRecord]` behind `.record`).

@@ -136,8 +136,15 @@ no filters / recursive descent.
 ```scala
 import dev.constructive.eo.avro.codecPrism
 val nameP = codecPrism[Person].name
-nameP.modify(_.toUpperCase)(bytes)            // binary in-place; `.record.modify` for Ior
+nameP.modify(_.toUpperCase)(bytes)            // Conditional[AvroFailure, Array[Byte]]
+nameP.record.modify(_.toUpperCase)(record)    // Conditional[AvroFailure, IndexedRecord]
 ```
+
+Writes return `Conditional[AvroFailure, _]`, like eo-circe: a miss is refused by default
+(`codecPrism[S](ConditionalMode.Lenient)` passes it through); an undecodable focus, an encode
+the codec refuses (`EncodeRefused`) and unparseable input refuse in both modes; `create(a)`
+overwrites without decoding; `.each` writes are all-or-nothing. `AvroCodec.encode` returns
+`Conditional[Throwable, Any]`. Reads (`.record.get` / `getAll`) return `Ior`.
 
 ### A7. Cross-family compose
 

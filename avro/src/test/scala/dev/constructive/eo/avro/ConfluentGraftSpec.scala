@@ -45,10 +45,11 @@ class ConfluentGraftSpec extends Specification:
 
   // Registry: id 1 → the identical Click writer schema; id 2 → the compatible-but-wider writer;
   // anything else → a lookup failure (the hook throws).
-  private val registry: ConfluentWire.SchemaById =
+  private val registry: ConfluentWire.SchemaById = ConfluentWire.SchemaById.catching {
     case 1  => clickSchema
     case 2  => clickWideSchema
     case id => throw new NoSuchElementException(s"no schema for id $id")
+  }
 
   // Focus the Click branch of the optional field — composed from plain Scala types, no byte math.
   private val branch: AvroPrism[Click] =
@@ -99,11 +100,12 @@ class ConfluentGraftSpec extends Specification:
 
   "graftGated: an unresolvable frame id fails with SchemaResolutionFailed and is NOT cached (hook re-consulted)" >> {
     val lookups = new AtomicInteger(0)
-    val reg: ConfluentWire.SchemaById =
+    val reg: ConfluentWire.SchemaById = ConfluentWire.SchemaById.catching {
       case 1  => clickSchema
       case id =>
         lookups.incrementAndGet()
         throw new NoSuchElementException(s"no schema for id $id")
+    }
     val graft = ConfluentWire.graftGated(branch, reg)
     val fragment = frame(99, enc(Click("y", 2L)))
     (graft(parent, fragment), graft(parent, fragment), lookups.get) match

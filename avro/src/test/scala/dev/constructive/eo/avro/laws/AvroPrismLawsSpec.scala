@@ -2,29 +2,36 @@ package dev.constructive.eo
 package avro
 package laws
 
-/** Unit 9: witness that the record-carried face of [[AvroPrism]] (an [[AvroRecordPrism]], reached
-  * via `.record`) is a lawful Optional. The record face is `Affine`-carried, so the honest
-  * discipline ruleset is `OptionalTests` on a full-cover Avro fixture; on top of it this spec
-  * RE-ADDS the two reverseGet round-trip laws for the root full-cover prism (still honest there),
-  * ADDS drilled-seam Optional coverage through the generic extension (the sibling-preserving path
-  * the old Either carrier got wrong), and keeps ScalaCheck property coverage against both the
-  * default Ior surface and the `*Unsafe` escape hatches. Net: more law coverage than the old
-  * PrismTests-only shape, not less.
+import scala.collection.immutable.ArraySeq
+
+import _root_.dev.constructive.eo.data.Affine
+import _root_.dev.constructive.eo.laws.discipline.{ConditionalTraversalTests, ConditionalWriteTests}
+import _root_.dev.constructive.eo.laws.{ConditionalTraversalLaws, ConditionalWriteLaws}
+
+/** Unit 9: witness that the avro optics are lawful fallible optics. The record face of
+  * [[AvroPrism]] (an [[AvroRecordPrism]], reached via `.record`) and the byte face are
+  * `Affine`-carried and their writes return `Conditional[AvroFailure, _]`, so the honest discipline
+  * ruleset is `ConditionalWriteTests`, in both `ConditionalMode`s: on a full-cover Avro fixture,
+  * and on a drilled union branch read through a codec that refuses (an odd reading neither decodes
+  * nor encodes) on both faces; the byte traversal runs `ConditionalTraversalTests`. On top of them
+  * this spec RE-ADDS the two reverseGet round-trip laws for the root full-cover prism (still honest
+  * there), ADDS drilled-seam coverage through the generic extension (the sibling-preserving path
+  * the old Either carrier got wrong), and keeps ScalaCheck property coverage of the member write
+  * surface.
   *
   * Mirrors `dev.constructive.eo.circe.JsonFieldsPrismLawsSpec` block-for-block — same shape, same
   * scenario count — with two Avro-forced deviations:
   *
-  *   1. '''Discipline `OptionalTests` runs against the IDENTITY full-cover prism
+  *   1. '''The full-cover discipline fixture is the IDENTITY full-cover prism
   *      `codecPrism[Pair].record` (focus = `Pair`), not against
-  *      `codecPrism[Pair].fields(_.a, _.b).record` (focus = NamedTuple).'''
-  *      `OptionalLaws.modifyIdentity` is `optional.modify(identity)(s) == s` — universal `==`. For
-  *      `IndexedRecord`, `GenericData.Record.equals` is schema-instance-sensitive: two records are
-  *      equal only when their schemas are the same instance AND their fields compare structurally.
-  *      A `.fields(...)` cover encodes `a` through the NamedTuple's codec — the resulting record
-  *      carries kindlings' synthesised `NamedTuple` schema, which is NOT the same instance as the
-  *      `Pair` schema even when the field set is identical. Concrete numbers from the smoke test we
-  *      ran before writing this file (Pair{a:Int, b:String} vs PairFocus NamedTuple, both with
-  *      kindlings-default config):
+  *      `codecPrism[Pair].fields(_.a, _.b).record` (focus = NamedTuple).''' The write laws compare
+  *      sources with universal `==`. For `IndexedRecord`, `GenericData.Record.equals` is
+  *      schema-instance-sensitive: two records are equal only when their schemas are the same
+  *      instance AND their fields compare structurally. A `.fields(...)` cover encodes `a` through
+  *      the NamedTuple's codec — the resulting record carries kindlings' synthesised `NamedTuple`
+  *      schema, which is NOT the same instance as the `Pair` schema even when the field set is
+  *      identical. Concrete numbers from the smoke test we ran before writing this file
+  *      (Pair{a:Int, b:String} vs PairFocus NamedTuple, both with kindlings-default config):
   *
   * {{{
   *      Pair record schema fullName:    "Pair"
@@ -36,9 +43,9 @@ package laws
   *
   * The `==`-based law fails on the schema check, even though the values are structurally equal. The
   * shared structural [[Eq]] given (`given Eq[IndexedRecord]` from the package object) routes
-  * through `GenericData.compare` and would pass; but `PrismLaws` doesn't take a cats `Eq[S]` — it
-  * uses `==` directly (mirroring Monocle). So we shift the discipline ruleset to a fixture where
-  * the focus IS the source: `codecPrism[Pair].record` with focus = `Pair`. `reverseGet` re-encodes
+  * through `GenericData.compare` and would pass; but the laws don't take a cats `Eq[S]` — they use
+  * `==` directly (mirroring Monocle). So we shift the discipline ruleset to a fixture where the
+  * focus IS the source: `codecPrism[Pair].record` with focus = `Pair`. `reverseGet` re-encodes
   * `Pair` through the same codec under the same schema, and the law holds. Partial-cover behaviour
   * is still witnessed by [[AvroFieldsPrismSpec]]'s forAll properties + the `forAll` block here
   * (which uses `Eq[IndexedRecord]` for comparison).
@@ -55,8 +62,10 @@ package laws
   *      slots null, which throws `NullPointerException` on apache-avro's `Record.equals`. We
   *      witness the union prism's partial round-trip on the `Some` branch via forAll instead.
   *
-  * forAll properties separately exercise the Ior-bearing default surface and the `*Unsafe` escape
-  * hatches.
+  * The byte face's source is an `Array[Byte]`, whose `==` is reference equality, so its laws run on
+  * the optic seen through [[AvroPrismLawsSpec.contentEquality]] (sources as `ArraySeq[Byte]`).
+  *
+  * forAll properties separately exercise the member write surface.
   */
 class AvroPrismLawsSpec extends Specification with Discipline with ScalaCheck:
 
@@ -64,54 +73,73 @@ class AvroPrismLawsSpec extends Specification with Discipline with ScalaCheck:
   import AvroPrismLawsSpec.*
   import AvroPrismLawsSpec.given
 
-  // ---- discipline OptionalLaws ------------------------------------
+  // ---- discipline ConditionalWriteLaws --------------------------------
   //
-  // The record face is now `Affine`-carried (an Optional, not a Prism): a drilled focus lives
-  // inside a record, so rebuilding needs the siblings, which a Prism's reverseGet can't see. The
-  // honest discipline ruleset is therefore `OptionalTests`, not `PrismTests`. It runs against the
-  // full-cover identity prism `codecPrism[Pair].record` (focus = Pair): `modify(identity)`
-  // re-encodes through the same codec under the same schema, so universal `==` holds (same reason
-  // the old PrismTests passed on this fixture; see class doc for the smoke-test numbers on why
-  // `.fields(_.a, _.b)` does NOT survive `==`).
+  // The record face is `Affine`-carried (an Optional, not a Prism): a drilled focus lives inside a
+  // record, so rebuilding needs the siblings, which a Prism's reverseGet can't see. Its writes can
+  // be refused, so the honest discipline ruleset is `ConditionalWriteTests`, once per
+  // `ConditionalMode`: on the full-cover identity prism `codecPrism[Pair].record` (focus = Pair):
+  // `modify(identity)` re-encodes through the same codec under the same schema, so universal `==`
+  // holds (see class doc for the smoke-test numbers on why `.fields(_.a, _.b)` does NOT survive
+  // `==`); and on a drilled union branch read through [[AvroPrismLawsSpec.Even]], whose sources
+  // hold hits, absent branches (`None`) and readings that do not decode, on both faces.
   //
   // Migrating Prism→Optional drops the two reverseGet round-trip laws — but those were only ever
   // honest for the ROOT full-cover prism anyway, and we RE-ADD them explicitly below (root
-  // reverseGet round-trips) PLUS gain new drilled-seam Optional coverage (the drilled generic
-  // extension, which the old Either carrier got structurally wrong). Net: more laws, not fewer.
+  // reverseGet round-trips) PLUS gain new drilled-seam coverage (the drilled generic extension,
+  // which the old Either carrier got structurally wrong). Net: more laws, not fewer.
 
   val pairRecordPrism: AvroRecordPrism[Pair] = codecPrism[Pair].record
 
-  checkAll(
-    "AvroRecordPrism — codecPrism[Pair].record (full-cover identity, Optional)",
-    new OptionalTests[IndexedRecord, Pair]:
-      val laws: OptionalLaws[IndexedRecord, Pair] = new OptionalLaws[IndexedRecord, Pair]:
-        val optional
-            : Optic[IndexedRecord, IndexedRecord, Pair, Pair, dev.constructive.eo.data.Affine] =
-          pairRecordPrism
-    .optional,
-  )
+  for m <- ConditionalMode.values do
+    checkAll(
+      s"AvroRecordPrism — codecPrism[Pair].record (full cover, ConditionalWrite, $m)",
+      new ConditionalWriteTests[IndexedRecord, Pair, AvroFailure]:
+        val laws = recordLaws(codecPrism[Pair](m).record, m)
+      .fallibleWrite,
+    )
+    checkAll(
+      s"AvroRecordPrism — Meter.reading.union[Long] through a refusing codec (ConditionalWrite, $m)",
+      new ConditionalWriteTests[IndexedRecord, Long, AvroFailure]:
+        val laws = recordLaws(readingPrism(m).record, m)
+      .fallibleWrite(using arbMeterRecord),
+    )
+    checkAll(
+      s"AvroPrism bytes — Meter.reading.union[Long] through a refusing codec (ConditionalWrite, $m)",
+      new ConditionalWriteTests[Bytes, Long, AvroFailure]:
+        val laws = bytesLaws(readingPrism(m), m)
+      .fallibleWrite(using arbMeterBytes),
+    )
+    checkAll(
+      s"AvroTraversal bytes — codecPrism[Basket].items.each.name (ConditionalTraversal, $m)",
+      new ConditionalTraversalTests[Bytes, String, AvroFailure]:
+        val laws = new ConditionalTraversalLaws[Bytes, String, AvroFailure]:
+          val traversal = contentEquality(codecPrism[AvroSpecFixtures.Basket](m).items.each.name)
+      .fallibleTraversal(using arbBasketBytes),
+    )
 
   // Retain the two Prism round-trip laws the discipline migration drops — still honest for the
   // ROOT full-cover prism, whose `reverseGet` re-encodes the whole record. `reverseGet` remains a
   // member exactly so these hold; proving them keeps the root's Prism-strength coverage.
   "root full-cover reverseGet round-trips (getOption∘reverseGet and reverseGet∘getOption)" >> forAll {
     (p: Pair) =>
-      val record = summon[AvroCodec[Pair]].encode(p).asInstanceOf[IndexedRecord]
+      val record = summon[AvroCodec[Pair]].encode(p).accepted.asInstanceOf[IndexedRecord]
       // getOption ∘ reverseGet == id
-      val otherWay = pairRecordPrism.get(pairRecordPrism.reverseGet(p)) match
+      val otherWay = pairRecordPrism.get(pairRecordPrism.reverseGet(p).accepted) match
         case Ior.Right(read) => read == p
         case _               => false
       // reverseGet ∘ getOption == id (structurally, on the record)
       val oneWay = pairRecordPrism.get(record) match
-        case Ior.Right(read) => recordsEqual(pairRecordPrism.reverseGet(read), record)
+        case Ior.Right(read) => recordsEqual(pairRecordPrism.reverseGet(read).accepted, record)
         case _               => false
       otherWay && oneWay
   }
 
   // The regression that would have caught the sibling-drop FIRST — the shared [[SeamLaws]] run on
-  // a DRILLED optic through the generic `.modify` / `.replace` seam. The old `Either` carrier's
-  // `from(Right) = reverseGet` fails `seam modify identity` / `seam replace overwrite` here
-  // (drops `age`); the full-cover-only OptionalTests above could never reach it. Uses the
+  // a DRILLED optic through the generic `.modify` / `.replace` seam, read back through
+  // [[AvroPrismLawsSpec.settled]]. The old `Either` carrier's `from(Right) = reverseGet` fails
+  // `seam modify identity` / `seam replace overwrite` here (drops `age`); the full-cover laws above
+  // could never reach it. Uses the
   // structural record Eq because `IndexedRecord` `==` is schema-instance-sensitive, and a
   // Person-record Arbitrary so the `.field(_.name)` walk actually Hits (a Pair record would Miss
   // and the law would pass vacuously).
@@ -122,7 +150,7 @@ class AvroPrismLawsSpec extends Specification with Discipline with ScalaCheck:
     "AvroRecordPrism drilled seam — codecPrism[Person].field(_.name).record",
     new SeamTests[IndexedRecord, String]:
       val laws: SeamLaws[IndexedRecord, String] = new SeamLaws[IndexedRecord, String]:
-        val optic = codecPrism[Person].field(_.name).record
+        val optic = settled(codecPrism[Person](ConditionalMode.Lenient).field(_.name).record)
         val eqv = recordsEqual
     .seam(using arbPersonRecord, summon[Arbitrary[String]], summon[Cogen[String]]),
   )
@@ -138,7 +166,9 @@ class AvroPrismLawsSpec extends Specification with Discipline with ScalaCheck:
     new SeamTests[IndexedRecord, AvroSpecFixtures.Order]:
       val laws: SeamLaws[IndexedRecord, AvroSpecFixtures.Order] =
         new SeamLaws[IndexedRecord, AvroSpecFixtures.Order]:
-          val optic = codecPrism[AvroSpecFixtures.Basket].field(_.items).at(1).record
+          val optic = settled(
+            codecPrism[AvroSpecFixtures.Basket](ConditionalMode.Lenient).field(_.items).at(1).record
+          )
           val eqv = recordsEqual
     .seam(using
       arbBasketRecord,
@@ -147,49 +177,45 @@ class AvroPrismLawsSpec extends Specification with Discipline with ScalaCheck:
     ),
   )
 
-  // ---- forAll properties on the default Ior surface ---------------
+  // ---- forAll properties on the member write surface ---------------
   //
   // 2026-04-29 consolidation: 11 forAll blocks across 3 should{}'s → 3 composite forAll
-  // properties (one per surface). The discipline `checkAll` PrismTests block above stays 1:1.
+  // properties (one per surface).
 
-  // covers: AvroFieldsPrism modify(identity) on valid Person === Ior.Right(record),
-  //   modify(f) on valid record returns Ior.Right with updated fields,
+  // covers: AvroFieldsPrism modify(identity) on valid Person writes the record back,
+  //   modify(f) on valid record writes the updated fields,
   //   get(valid record) decodes to a NameAge whose name/age match the Person,
   //   place-then-getOption round-trips the focus,
   //   two-step modify on disjoint fields == composed single .fields modify
-  "AvroFieldsPrism .fields default-Ior forAll: modify-id / modify / get / round-trip / compose" >> forAll {
+  "AvroFieldsPrism .fields member-write forAll: modify-id / modify / get / round-trip / compose" >> forAll {
     (p: Person, suffix: String, newName: String, newAge: Int) =>
       val record = personRecord(p)
       val L = codecPrism[Person].fields(_.name, _.age).record
       val f: NameAge => NameAge = nt => (name = nt.name + suffix, age = nt.age)
 
-      val modIdOk = L.modify(identity[NameAge])(record) match
-        case Ior.Right(out) => recordsEqual(out, record)
-        case _              => false
+      val modIdOk =
+        sameWrite(L.modify(identity[NameAge])(record), record)
 
       val expectedMod = personRecord(p.copy(name = p.name + suffix))
-      val modOk = L.modify(f)(record) match
-        case Ior.Right(out) => recordsEqual(out, expectedMod)
-        case _              => false
+      val modOk = sameWrite(L.modify(f)(record), expectedMod)
 
       val getOk = L.get(record) match
         case Ior.Right(nt) => nt.name == p.name && nt.age == p.age
         case _             => false
 
       val nt: NameAge = (name = newName, age = newAge): NameAge
-      val roundTripOk = L.place(nt)(record).toOption.flatMap(L.getOption) match
+      val roundTripOk = L.place(nt)(record).toEither.toOption.flatMap(L.getOption) match
         case Some(read) => read.name == newName && read.age == newAge
         case None       => false
 
       val nameL = codecPrism[Person].field(_.name).record
       val ageL = codecPrism[Person].field(_.age).record
-      val stepByStep =
-        nameL.modify((s: String) => s.toUpperCase)(record).flatMap(ageL.modify((i: Int) => i + 1))
+      val stepByStep = Conditional.rebuildWith(nameL.modify((s: String) => s.toUpperCase)(record))(
+        ageL.modify((i: Int) => i + 1)
+      )
       val both =
         L.modify((nt: NameAge) => (name = nt.name.toUpperCase, age = nt.age + 1): NameAge)(record)
-      val composeOk = (stepByStep, both) match
-        case (Ior.Right(a), Ior.Right(b)) => recordsEqual(a, b)
-        case _                            => false
+      val composeOk = sameWrite(stepByStep, both)
 
       modIdOk && modOk && getOk && roundTripOk && composeOk
   }
@@ -209,77 +235,176 @@ class AvroPrismLawsSpec extends Specification with Discipline with ScalaCheck:
         case Ior.Right(read) => read == n
         case _               => false
 
-      val modIdOk = U.modify(identity[Long])(record) match
-        case Ior.Right(out) => recordsEqual(out, record)
-        case _              => false
+      val modIdOk =
+        sameWrite(U.modify(identity[Long])(record), record)
 
       val f: Long => Long = _ + 1L
       val g: Long => Long = _ * 2L
-      val twoStep = U.modify(g)(U.modify(f)(record) match
-        case Ior.Right(r)   => r
-        case Ior.Both(_, r) => r
-        case Ior.Left(_)    => record)
-      val composed = U.modify(f.andThen(g))(record)
-      val composeOk = (twoStep, composed) match
-        case (Ior.Right(a), Ior.Right(b)) => recordsEqual(a, b)
-        case _                            => false
+      val composeOk =
+        sameWrite(
+          Conditional.rebuildWith(U.modify(f)(record))(U.modify(g)),
+          U.modify(f.andThen(g))(record)
+        )
 
       getOk && modIdOk && composeOk
   }
 
   // covers: AvroTraversal's record face (`.record`) modify(identity) on a valid Basket record
-  //   === Ior.Right(record),
+  //   writes the record back,
   //   compose-modify: T.modify(f).andThen(T.modify(g)) == T.modify(g.compose(f)),
   //   replaceIdempotent: T.replace(a).andThen(T.replace(a)) == T.replace(a)
   //
-  // EO's `TraversalTests` parameterises on `T[_]` + `Forget[T]` carrier — the record-carried face
-  // exercised here (`AvroRecordTraversal`, via `.record`) isn't an Optic at all (source is a flat
-  // IndexedRecord; the multi-focus shape lives entirely inside the surface).
-  // The two universal Traversal laws + the replace-idempotence behaviour are witnessed by hand.
-  "AvroTraversal default-Ior forAll: modify-id / compose-modify / replace-idempotent" >> forAll {
+  // The record-carried face exercised here (`AvroRecordTraversal`, via `.record`) isn't an Optic at
+  // all (source is a flat IndexedRecord; the multi-focus shape lives entirely inside the surface),
+  // so the discipline `ConditionalTraversalTests` run on the byte traversal above; the two
+  // universal Traversal laws + the replace-idempotence behaviour are witnessed here by hand.
+  "AvroTraversal record-face forAll: modify-id / compose-modify / replace-idempotent" >> forAll {
     (b: AvroSpecFixtures.Basket, suffix: String, name: String) =>
       val record = AvroSpecFixtures.basketRecord(b)
       val T = codecPrism[AvroSpecFixtures.Basket].items.each.name.record
 
-      val modIdOk = T.modify(identity[String])(record) match
-        case Ior.Right(out) => recordsEqual(out, record)
-        case _              => false
+      val modIdOk =
+        sameWrite(T.modify(identity[String])(record), record)
 
       val f: String => String = _.toUpperCase
       val g: String => String = _ + suffix
-      val twoStep = (T.modify(f)(record), T) match
-        case (Ior.Right(r), tr) => tr.modify(g)(r)
-        case _                  => Ior.left(cats.data.Chain.empty[AvroFailure])
-      val composed = T.modify(f.andThen(g))(record)
-      val composeOk = (twoStep, composed) match
-        case (Ior.Right(a), Ior.Right(c)) => recordsEqual(a, c)
-        case _                            => false
+      val composeOk =
+        sameWrite(
+          Conditional.rebuildWith(T.modify(f)(record))(T.modify(g)),
+          T.modify(f.andThen(g))(record)
+        )
 
       val once = T.modify(_ => name)(record)
-      val twice = once match
-        case Ior.Right(r)   => T.modify(_ => name)(r)
-        case Ior.Both(_, r) => T.modify(_ => name)(r)
-        case Ior.Left(_)    => once
-      val idemOk = (once, twice) match
-        case (Ior.Right(a), Ior.Right(c)) => recordsEqual(a, c)
-        case _                            => false
+      val idemOk = sameWrite(once, Conditional.rebuildWith(once)(T.modify(_ => name)))
 
       modIdOk && composeOk && idemOk
   }
 
   // ---- Helpers -----------------------------------------------------
 
-  /** Compare two records via apache-avro's structural compare. Uses the lhs's schema as the
-    * comparison schema so two records under different schema instances but identical declared
-    * shapes compare equal positionally.
-    */
-  private def recordsEqual(a: IndexedRecord, b: IndexedRecord): Boolean =
-    a.getSchema == b.getSchema &&
-      GenericData.get().compare(a, b, a.getSchema) == 0
-
 end AvroPrismLawsSpec
 
 object AvroPrismLawsSpec:
+
+  // ---- Law plumbing -------------------------------------------------
+
+  /** A byte payload compared by content: the byte face's laws run on its sources as `ArraySeq`. */
+  type Bytes = ArraySeq[Byte]
+
+  /** A byte-face optic over [[Bytes]]: reads see the array, what a write returns is wrapped back.
+    */
+  def contentEquality[A, F[_, _]](
+      o: AvroBytesOptic[AvroBytes, A, F]
+  ): Optic[Bytes, Conditional[AvroFailure, Bytes], A, Conditional[AvroFailure, A], F] =
+    Optic
+      .outerProfunctor[A, Conditional[AvroFailure, A], F]
+      .dimap(o)((b: Bytes) => b.unsafeArray.asInstanceOf[Array[Byte]])(
+        _.map(ArraySeq.unsafeWrapArray)
+      )
+
+  /** Whether a miss refuses whatever the mode — the focus is there but does not read. */
+  private def unreadable[T](miss: Conditional[AvroFailure, T]): Boolean =
+    miss.refusals.exists(AvroFocus.refuses(_, ConditionalMode.Lenient))
+
+  /** [[ConditionalWriteLaws]] for a record face, through its own fused writes. */
+  def recordLaws[A](
+      p: AvroRecordPrism[A],
+      m: ConditionalMode
+  ): ConditionalWriteLaws[IndexedRecord, A, AvroFailure] =
+    new ConditionalWriteLaws[IndexedRecord, A, AvroFailure]:
+      val optic = p
+      val mode = m
+      override def write(f: A => Conditional[AvroFailure, A])(s: IndexedRecord) = p.modify(f)(s)
+      override def place(a: A)(s: IndexedRecord) = p.place(a)(s)
+      override def readFails(s: IndexedRecord) = p.to(s).fold(unreadable, (_, _) => false)
+
+  /** [[ConditionalWriteLaws]] for a byte face, through the carrier seam. */
+  def bytesLaws[A](
+      p: AvroPrism[A],
+      m: ConditionalMode
+  ): ConditionalWriteLaws[Bytes, A, AvroFailure] =
+    new ConditionalWriteLaws[Bytes, A, AvroFailure]:
+      val optic = contentEquality(p)
+      val mode = m
+      override def readFails(s: Bytes) = optic.to(s).fold(unreadable, (_, _) => false)
+
+  /** A record prism read back as a total `Optic[IndexedRecord, IndexedRecord, A, A, Affine]` for
+    * the `T = S` seam laws: a write that lands is its record, and a rejection becomes [[Refused]],
+    * which no generated source equals — so any refusal fails those laws.
+    */
+  def settled[A](p: AvroRecordPrism[A]): Optic[IndexedRecord, IndexedRecord, A, A, Affine] =
+    settled(p, Refused)
+
+  /** [[settled]] over any source: a rejection becomes `refused`, a value no source may equal. */
+  def settled[S, A](
+      p: Optic[S, Conditional[AvroFailure, S], A, Conditional[AvroFailure, A], Affine],
+      refused: S,
+  ): Optic[S, S, A, A, Affine] =
+    new Optic[S, S, A, A, Affine]:
+      type X = p.X
+      def to(s: S): Affine[X, A] = p.to(s)
+      def from(x: Affine[X, A]): S = p.from(x).getOrElse(refused)
+
+  private val Refused: IndexedRecord = new GenericData.Record(
+    Schema.createRecord("Refused", null, "eo.avro.test", false, new ArrayList[Schema.Field]())
+  )
+
+  given Arbitrary[AvroFailure] = Arbitrary(
+    Gen.alphaStr.map(s => AvroFailure.PathMissing(PathStep.Field(s.take(5))))
+  )
+
+  // ---- A drilled union branch read through a refusing codec ----------
+
+  case class Meter(id: String, reading: Option[Long])
+
+  object Meter:
+    given AvroEncoder[Meter] = AvroEncoder.derived
+    given AvroDecoder[Meter] = AvroDecoder.derived
+    given AvroSchemaFor[Meter] = AvroSchemaFor.derived
+
+  /** A `long` codec for even numbers only: an odd value neither decodes nor encodes. */
+  val Even: AvroCodec[Long] = new AvroCodec[Long]:
+    val schema: Schema = Schema.create(Schema.Type.LONG)
+    def encode(n: Long): Conditional[Throwable, Any] =
+      if n % 2 == 0 then java.lang.Long.valueOf(n)
+      else Conditional.reject(new IllegalArgumentException("odd"))
+    def decodeEither(any: Any): Either[Throwable, Long] = any match
+      case n: java.lang.Long if n % 2 == 0 => Right(n.longValue)
+      case _                               => Left(new IllegalArgumentException("odd"))
+
+  /** `Meter.reading`'s long branch, read and written through [[Even]]. */
+  def readingPrism(m: ConditionalMode): AvroPrism[Long] =
+    given AvroCodec[Long] = Even
+    codecPrism[Meter](m).field(_.reading).union[Long]
+
+  private val meterGen: Gen[Meter] = for
+    id <- Gen.alphaStr.map(_.take(6))
+    reading <- Gen.frequency(
+      1 -> Gen.const(None),
+      3 -> Gen.choose(-500L, 500L).map(n => Some(n * 2)),
+      1 -> Gen.choose(-500L, 500L).map(n => Some(n * 2 + 1)),
+    )
+  yield Meter(id, reading)
+
+  private def meterRecord(meter: Meter): IndexedRecord =
+    summon[AvroCodec[Meter]].encode(meter).accepted.asInstanceOf[IndexedRecord]
+
+  /** Meters with an even reading (a hit), an odd one (does not read) or none (an absent branch). */
+  val arbMeterRecord: Arbitrary[IndexedRecord] = Arbitrary(meterGen.map(meterRecord))
+
+  /** [[arbMeterRecord]]'s payloads, sometimes cut short (bytes that do not parse). */
+  val arbMeterBytes: Arbitrary[Bytes] = Arbitrary(
+    for
+      bytes <- meterGen.map(m => AvroCodec.encodeValue(m).toOption.get)
+      cut <- Gen.frequency(5 -> Gen.const(0), 1 -> Gen.const(1))
+    yield ArraySeq.unsafeWrapArray(bytes.dropRight(cut))
+  )
+
+  val arbBasketBytes: Arbitrary[Bytes] = Arbitrary(
+    arbBasket
+      .arbitrary
+      .map(b => ArraySeq.unsafeWrapArray(AvroCodec.encodeValue(b).toOption.get))
+  )
 
   // ---- Full-cover identity fixture for the discipline Prism laws ----
   //
@@ -310,7 +435,9 @@ object AvroPrismLawsSpec:
     * full-cover identity prism can round-trip cleanly.
     */
   given arbIndexedRecord: Arbitrary[IndexedRecord] = Arbitrary(
-    arbPair.arbitrary.map(p => summon[AvroCodec[Pair]].encode(p).asInstanceOf[IndexedRecord])
+    arbPair
+      .arbitrary
+      .map(p => summon[AvroCodec[Pair]].encode(p).accepted.asInstanceOf[IndexedRecord])
   )
 
   given cogenPair: Cogen[Pair] = Cogen[(Int, String)].contramap(p => (p.a, p.b))

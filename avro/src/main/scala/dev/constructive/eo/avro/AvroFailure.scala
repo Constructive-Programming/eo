@@ -2,7 +2,8 @@ package dev.constructive.eo.avro
 
 import cats.Eq
 
-/** Structured failure surfaced by the default Ior-bearing surface of [[AvroPrism]].
+/** Structured failure reported by the Avro optics: in the `Ior` of a read (`get` / `getAll`) and in
+  * the [[dev.constructive.eo.data.Rejection]] of a refused write.
   *
   * Every case carries a [[PathStep]] so the walk that produced the failure can point at the
   * specific cursor position that refused. The default enum `toString` keeps the structural
@@ -41,11 +42,13 @@ enum AvroFailure:
     */
   case BinaryParseFailed(cause: Throwable)
 
-  /** Input `String` didn't parse as Avro JSON wire format under the supplied schema. Surfaced only
-    * by the `Avro | Array[Byte] | String` overloads; record / bytes input cannot trigger this case.
-    * The wrapped [[Throwable]] is whatever apache-avro's `JsonDecoder` / `GenericDatumReader` threw
-    * — typically an `AvroTypeException` for shape mismatches, an `IOException` for malformed JSON,
-    * or an `org.apache.avro.AvroRuntimeException` for misc apache-avro complaints.
+  /** Input `String` didn't parse as Avro JSON wire format under the supplied schema. Surfaced by
+    * the `IndexedRecord | Array[Byte] | String` overloads (record / bytes input cannot trigger this
+    * case), and by the `.avro` faces of `JsonPrism` / `JsoniterPrism` when the focused JSON is not
+    * a value of the Avro schema (a focus that does not read: every write refuses with it). The
+    * wrapped [[Throwable]] is whatever apache-avro's `JsonDecoder` / `GenericDatumReader` threw —
+    * typically an `AvroTypeException` for shape mismatches, an `IOException` for malformed JSON, or
+    * an `org.apache.avro.AvroRuntimeException` for misc apache-avro complaints.
     */
   case JsonParseFailed(cause: Throwable)
 
@@ -76,9 +79,9 @@ enum AvroFailure:
     */
   case NotConfluentFramed(reason: String)
 
-  /** The [[ConfluentWire.SchemaById]] hook threw while resolving `schemaId` to a writer schema — a
-    * registry miss, a network error, whatever the injected lookup raised. Surfaced only by
-    * [[ConfluentWire.resolve]] / [[ConfluentWire.confluent]].
+  /** The [[ConfluentWire.SchemaById]] hook failed (returned a `Left`) while resolving `schemaId` to
+    * a writer schema — a registry miss, a network error, whatever the injected lookup raised.
+    * Surfaced only by [[ConfluentWire.resolve]] / [[ConfluentWire.confluent]].
     */
   case SchemaResolutionFailed(schemaId: Int, cause: Throwable)
 
@@ -97,6 +100,13 @@ enum AvroFailure:
     * schema. The wrapped [[Throwable]] is whatever apache-avro's `GenericDatumWriter` threw.
     */
   case EncodeFailed(cause: Throwable)
+
+  /** The codec refused to encode the value being written at `step` — [[AvroCodec.encode]] returned
+    * a rejection, or apache-avro's `GenericDatumWriter` refused the encoded datum under the focus's
+    * schema. Reported by the optics' writes in either `ConditionalMode`; the step-less
+    * [[EncodeFailed]] is the standalone binary helpers' counterpart.
+    */
+  case EncodeRefused(step: PathStep, cause: Throwable)
 
   /** Avro schema resolution refused — the read schema (what the bytes were written under) and the
     * write schema (the resolve target) aren't compatible, so `ResolvingDecoder` can't translate the
@@ -128,18 +138,30 @@ enum AvroFailure:
     case SchemaMismatch(id, w, r) =>
       s"writer schema (id $id, fingerprint $w) differs from reader schema (fingerprint $r);"
         + " a resolving writer→reader decode is required"
-    case EncodeFailed(c)  => s"value didn't encode to Avro binary: ${c.getMessage}"
-    case ResolveFailed(c) => s"writer→reader schema resolution failed: ${c.getMessage}"
+    case EncodeFailed(c)     => s"value didn't encode to Avro binary: ${c.getMessage}"
+    case EncodeRefused(s, c) => s"encode refused at $s: ${c.getMessage}"
+    case ResolveFailed(c)    => s"writer→reader schema resolution failed: ${c.getMessage}"
+
+  /** Structural equality: the same case with the same arguments. A [[Throwable]] cause compares by
+    * class and message — a codec or apache-avro throws a fresh exception per call, so two writes
+    * refused for the same reason report equal failures (and equal rejections).
+    */
+  override def equals(other: Any): Boolean = other match
+    case that: AvroFailure =>
+      ordinal == that.ordinal && productIterator.corresponds(that.productIterator) {
+        case (c: Throwable, d: Throwable) =>
+          c.getClass == d.getClass && c.getMessage == d.getMessage
+        case (x, y) => x == y
+      }
+    case _ => false
+
+  override def hashCode: Int =
+    (ordinal, productIterator.filterNot(_.isInstanceOf[Throwable]).toList).##
 
 object AvroFailure:
 
-  /** Structural equality — two [[AvroFailure]] values are equal iff they are the same case with the
-    * same arguments. [[Throwable]]-bearing cases ([[DecodeFailed]], [[BinaryParseFailed]],
-    * [[JsonParseFailed]], [[SchemaResolutionFailed]], [[EncodeFailed]], [[ResolveFailed]]) fall
-    * back to reference equality; tests that need to assert on the failure shape pattern-match the
-    * case instead of comparing whole values.
-    *
-    * Required for `Eq[Chain[AvroFailure]]` to be summonable at specs2-`===` call sites.
+  /** [[AvroFailure]]'s own structural equality (causes compared by class and message). Required for
+    * `Eq[Chain[AvroFailure]]` to be summonable at specs2-`===` call sites.
     */
   given Eq[AvroFailure] = Eq.fromUniversalEquals
 

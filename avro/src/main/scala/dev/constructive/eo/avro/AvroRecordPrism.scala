@@ -1,17 +1,19 @@
-package dev.constructive.eo.avro
+package dev.constructive.eo
+package avro
 
 import cats.data.{Chain, Ior}
-import dev.constructive.eo.data.Affine
-import dev.constructive.eo.optics.Optic
-import org.apache.avro.Schema
 import org.apache.avro.generic.IndexedRecord
 
-/** The `org.apache.avro.generic.IndexedRecord`-carried face of an [[AvroPrism]] — reachable ONLY
-  * through [[AvroPrism.record]], never constructed directly:
+import data.{Affine, Conditional, ConditionalMode}
+import optics.Optic
+
+/** The `org.apache.avro.generic.IndexedRecord`-carried face of an [[AvroPrism]], whose writes can
+  * be refused — reachable ONLY through [[AvroPrism.record]], never constructed directly:
   *
   * {{{
-  *   AvroRecordPrism[A] <: Optic[IndexedRecord, IndexedRecord, A, A, Affine]
-  *   type X = (IndexedRecord, A => IndexedRecord)  // Fst = source (miss); Snd = single-walk writer
+  *   AvroRecordPrism[A] <: Optic[IndexedRecord, Conditional[AvroFailure, IndexedRecord], A,
+  *                               Conditional[AvroFailure, A], Affine]
+  *   type X = (Conditional[AvroFailure, IndexedRecord], A => Conditional[AvroFailure, IndexedRecord])
   * }}}
   *
   * '''An Optional, not a Prism.''' A drilled record focus lives INSIDE a record, so rebuilding the
@@ -22,45 +24,58 @@ import org.apache.avro.generic.IndexedRecord
   * `andThen` (the composite threads the writer end-to-end). Same carrier and law story as the byte
   * face; only the root full-cover prism is also a lawful Prism, and [[reverseGet]] stays for it.
   *
-  * Ior-bearing diagnostic surface (via `AvroOpticOps`): `modify` / `transform` / `place` /
-  * `transfer` / `get` accumulate `Chain[AvroFailure]` on failure over `IndexedRecord | Array[Byte]
-  * | String` (where `String` is the Avro JSON wire format); partial success surfaces as
-  * `Ior.Both(chain, inputRecord)`. For an already-parsed `IndexedRecord`, the inherited
-  * `Optic[IndexedRecord, IndexedRecord, A, A, Affine]` seam also provides `.getOption` / `.replace`
-  * and capability-driven composition.
+  * '''When a write is refused.''' A write returns the rewritten record itself on success (no
+  * wrapper), or a [[dev.constructive.eo.data.Rejection]] listing [[AvroFailure]]s: the path does
+  * not resolve (under `ConditionalMode.Strict`, the default; `ConditionalMode.Lenient` returns the
+  * input instead), the focus is there but does not decode (`DecodeFailed`, in either mode), the
+  * codec refuses the new value (`EncodeRefused`, in either mode), the caller's function refuses, or
+  * a byte / `String` input does not parse. The mode is inherited from the [[AvroPrism]] this face
+  * came from; [[withConditionalMode]] picks the other.
+  *
+  * The member surface (via `AvroOpticOps`) — `modify` / `transform` / `place` / `transfer` /
+  * `create` — accepts `IndexedRecord | Array[Byte] | String` (where `String` is the Avro JSON wire
+  * format). `place` is a partial put (it writes where the focus decodes); `create` writes at the
+  * path whatever is there. Reads stay `Ior`-bearing: [[get]] accumulates `Chain[AvroFailure]`.
   *
   * Drilling (`.field` / `.fields` / `.union` / `.at` / `.each` / Dynamic selection) lives on
   * [[AvroPrism]] alone — drill there, then flip with `.record` at the end. One drilling mechanism,
   * two carriers.
+  *
+  * '''Laws & preconditions.''' A lawful fallible optic (`ConditionalWriteLaws`, through its own
+  * `modify` / `place`) in either mode, with no round trip assumed: the codec may be lossy or
+  * asymmetric. A `Rejection` is never a legitimate record or focus: success and refusal are told
+  * apart by one type test.
   */
-final class AvroRecordPrism[A] private[avro] (
-    private[avro] val focus: AvroFocus[A],
-    private[avro] val rootSchemaCached: Schema,
-) extends Optic[IndexedRecord, IndexedRecord, A, A, Affine],
-      AvroOpticOps[A]:
+final class AvroRecordPrism[A] private[avro] (parent: AvroPrism[A])
+    extends Optic[
+      IndexedRecord,
+      Conditional[AvroFailure, IndexedRecord],
+      A,
+      Conditional[AvroFailure, A],
+      Affine,
+    ],
+      AvroOpticOps[A](parent.focus, parent.conditionalMode, parent.rootSchemaCached):
 
-  /** Structural leftover: `Fst[X]` is the source record (Miss pass-through), `Snd[X]` the
-    * single-walk writer captured by [[to]].
+  /** Structural leftover: `Fst[X]` is the miss's pass-through (the source when lenient, a rejection
+    * when strict or when the focus does not decode), `Snd[X]` the single-walk writer captured by
+    * [[to]].
     */
-  type X = (IndexedRecord, A => IndexedRecord)
-
-  override protected def rootSchema: Schema = rootSchemaCached
+  type X = AvroFocus.Seam[A]
 
   // ---- Abstract Optic members ---------------------------------------
 
   /** Navigate + decode the focus in one walk; a `Hit` carries the writer that walk captured. */
-  def to(record: IndexedRecord): Affine[X, A] =
-    focus.navigateForWrite(record) match
-      case Left(_)            => new Affine.Miss[X](record)
-      case Right((a, writer)) => new Affine.Hit[X, A](writer, a)
+  def to(record: IndexedRecord): Affine[X, A] = focus.navigateForWrite(record, conditionalMode)
 
-  /** Apply the captured writer to the (possibly modified) focus — sibling-preserving; a `Miss`
-    * passes the source record through unchanged.
+  /** Apply the captured writer to the new focus, unless it is already a rejection, which is
+    * returned as is; a `Miss` returns its pass-through.
     */
-  def from(aff: Affine[X, A]): IndexedRecord =
-    aff match
-      case m: Affine.Miss[X]   => m.fst
-      case h: Affine.Hit[X, A] => h.snd(h.b)
+  def from(aff: Affine[X, Conditional[AvroFailure, A]]): Conditional[AvroFailure, IndexedRecord] =
+    AvroFocus.rebuild(aff)
+
+  /** This face with another [[dev.constructive.eo.data.ConditionalMode]]; same path and codec. */
+  def withConditionalMode(mode: ConditionalMode): AvroRecordPrism[A] =
+    parent.withConditionalMode(mode).record
 
   // ---- Read surface --------------------------------------------------
 
@@ -68,38 +83,18 @@ final class AvroRecordPrism[A] private[avro] (
     * through the Ior channel.
     */
   def get(input: IndexedRecord | Array[Byte] | String): Ior[Chain[AvroFailure], A] =
-    AvroCodec.parseInputIor(input, rootSchemaCached).flatMap(focus.readIor)
+    AvroCodec.parseInputIor(input, rootSchema).flatMap(focus.readIor)
 
-  /** Encode `a` standalone, returning the codec's `IndexedRecord` payload (or a synthesised empty
-    * record when the encoded value isn't record-shaped). Lawful only for the ROOT full-cover prism
-    * (a real `Prism.reverseGet`); on a drilled prism it cannot restore siblings, which is exactly
-    * why the Optic seam carries the source instead of calling this. Kept for root full-cover users
-    * and the reverseGet round-trip law checks.
+  /** Encode `a` standalone into the codec's `IndexedRecord` payload — [[AvroFailure.EncodeRefused]]
+    * when the codec refuses, [[AvroFailure.NotARecord]] when its encoding is not a record. Lawful
+    * only for the ROOT full-cover prism (a real `Prism.reverseGet`); on a drilled prism it cannot
+    * restore siblings, which is exactly why the Optic seam carries the source instead of calling
+    * this.
     */
-  def reverseGet(a: A): IndexedRecord =
-    focus.codec.encode(a) match
-      case any: IndexedRecord => any
-      case _                  =>
-        new org.apache.avro.generic.GenericData.Record(rootSchemaCached)
-
-  // ---- Per-record Ior-bearing hooks (delegate to focus) -------------
-
-  override protected def modifyIor(
-      record: IndexedRecord,
-      f: A => A,
-  ): Ior[Chain[AvroFailure], IndexedRecord] =
-    focus.modifyIor(record, f)
-
-  override protected def transformIor(
-      record: IndexedRecord,
-      f: IndexedRecord => IndexedRecord,
-  ): Ior[Chain[AvroFailure], IndexedRecord] =
-    focus.transformIor(record, f)
-
-  override protected def placeIor(
-      record: IndexedRecord,
-      a: A,
-  ): Ior[Chain[AvroFailure], IndexedRecord] =
-    focus.placeIor(record, a)
+  def reverseGet(a: A): Conditional[AvroFailure, IndexedRecord] =
+    Conditional.rebuildWith(focus.encode(a)) {
+      case rec: IndexedRecord => rec
+      case _                  => Conditional.reject(AvroFailure.NotARecord(focus.terminalStep))
+    }
 
 end AvroRecordPrism

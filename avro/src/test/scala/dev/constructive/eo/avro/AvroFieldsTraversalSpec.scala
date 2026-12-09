@@ -20,23 +20,23 @@ class AvroFieldsTraversalSpec extends Specification:
   private def runFieldsModify(
       elems: Seq[AnyRef],
       f: NamePrice => NamePrice = identity,
+      mode: ConditionalMode = ConditionalMode.Strict,
   ) =
-    codecPrism[Basket]
+    codecPrism[Basket](mode)
       .items
       .each
       .fields(_.name, _.price)
       .record
       .modify(f)(basketRoot(elems))
 
-  /** Compare two records via apache-avro's structural compare. */
-  private def recordsEqual(a: IndexedRecord, b: IndexedRecord): Boolean =
-    a.getSchema == b.getSchema &&
-      GenericData.get().compare(a, b, a.getSchema) == 0
+  /** Upper-cases the name and doubles the price. */
+  private val upper: NamePrice => NamePrice =
+    nt => (name = nt.name.toUpperCase, price = nt.price * 2)
 
   // ---- Happy path --------------------------------------------------
 
   // covers: modify (default) upper-cases name + doubles price on every element,
-  // returns Ior.Right on happy path, leaves non-focused fields byte-identical (qty),
+  // writes the record on the happy path, leaves non-focused fields byte-identical (qty),
   // getAll returns every element's NamedTuple
   "AvroFieldsTraversal happy path: modify+getAll, qty preserved" >> {
     val basket = Basket(
@@ -48,8 +48,6 @@ class AvroFieldsTraversalSpec extends Specification:
       ),
     )
     val record = basketRecord(basket)
-    val f: NamePrice => NamePrice =
-      nt => (name = nt.name.toUpperCase, price = nt.price * 2)
 
     val expected = basketRecord(
       basket.copy(items =
@@ -61,10 +59,8 @@ class AvroFieldsTraversalSpec extends Specification:
       )
     )
 
-    val ior = codecPrism[Basket].items.each.fields(_.name, _.price).record.modify(f)(record)
-    val correct = ior match
-      case Ior.Right(out) => recordsEqual(out, expected)
-      case _              => false
+    val written = codecPrism[Basket].items.each.fields(_.name, _.price).record.modify(upper)(record)
+    val correct = sameWrite(written, expected)
     val getAll = codecPrism[Basket].items.each.fields(_.name, _.price).record.getAll(record)
     val getAllOk = getAll.toOption must beSome.which { vec =>
       (vec.length === 3)
@@ -75,7 +71,7 @@ class AvroFieldsTraversalSpec extends Specification:
     }
 
     // Sibling field qty preserved.
-    val items = ior.toOption.get.asInstanceOf[org.apache.avro.generic.GenericRecord].get("items")
+    val items = written.accepted.asInstanceOf[org.apache.avro.generic.GenericRecord].get("items")
     val firstItem =
       items.asInstanceOf[JList[?]].get(0).asInstanceOf[IndexedRecord]
     val qtyOk = firstItem.get(firstItem.getSchema.getField("qty").pos) === 7
@@ -85,11 +81,11 @@ class AvroFieldsTraversalSpec extends Specification:
 
   // ---- Per-element atomicity (D4) ---------------------------------
 
-  // covers: element with ONE focused field missing — chain-of-one PathMissing(price); the
-  //   broken element's slots are NOT atomically touched (modify produces no partial NT) but
-  //   the surviving good elements still apply the modify;
+  // covers: element with ONE focused field missing — a Strict write refuses with exactly
+  //   PathMissing(price) and writes nothing (all-or-nothing); a Lenient write leaves that element
+  //   as is and still rewrites the others;
   //   element with BOTH focused fields missing contributes TWO PathMissing entries to the
-  //   chain (one per missing field), confirming per-element accumulation
+  //   rejection (one per missing field), confirming per-element accumulation
   "atomicity: per-element failures (single-field miss + both-missing accumulation)" >> {
     val good = orderRecord(Order("x", 1.0, qty = 1))
     val brokenElem =
@@ -117,48 +113,32 @@ class AvroFieldsTraversalSpec extends Specification:
       r
 
     val third = orderRecord(Order("z", 3.0, qty = 3))
-    val singleOk = runFieldsModify(
-      Seq(good, brokenElem, third),
-      nt => (name = nt.name.toUpperCase, price = nt.price * 2),
-    ) match
-      case Ior.Both(chain, _) =>
-        (chain.length === 1L)
-          .and(chain.headOption.get === AvroFailure.PathMissing(PathStep.Field("price")))
-      case other =>
-        org.specs2.execute.Failure(s"expected Ior.Both, got $other"): org.specs2.execute.Result
+    val singleOk = runFieldsModify(Seq(good, brokenElem, third), upper).refusals ===
+      List(AvroFailure.PathMissing(PathStep.Field("price")))
+    val lenientOk =
+      val out =
+        runFieldsModify(Seq(good, brokenElem, third), upper, ConditionalMode.Lenient).accepted
+      val items = out.get(out.getSchema.getField("items").pos).asInstanceOf[JList[IndexedRecord]]
+      (items.get(0).get(0).toString === "X")
+        .and((items.get(1) eq brokenElem) === true)
+        .and(items.get(2).get(0).toString === "Z")
 
-    def emptyOrder =
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "qty",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.INT),
-          null,
-          null,
-        )
+    def emptyOrder = oneFieldRecord("Order", "qty", Schema.Type.INT, Integer.valueOf(2))
+
+    val bothOk = runFieldsModify(Seq(good, emptyOrder)).refusals must containTheSameElementsAs(
+      List(
+        AvroFailure.PathMissing(PathStep.Field("name")),
+        AvroFailure.PathMissing(PathStep.Field("price")),
       )
-      val s = org.apache.avro.Schema.createRecord("Order", null, "eo.avro.test", false, fields)
-      val r = new GenericData.Record(s)
-      r.put(0, Integer.valueOf(2))
-      r
+    )
 
-    val bothOk = runFieldsModify(Seq(good, emptyOrder)) match
-      case Ior.Both(chain, _) =>
-        (chain.length === 2L)
-          .and(chain.toList.contains(AvroFailure.PathMissing(PathStep.Field("name"))) === true)
-          .and(chain.toList.contains(AvroFailure.PathMissing(PathStep.Field("price"))) === true)
-      case other =>
-        org.specs2.execute.Failure(s"expected Ior.Both, got $other"): org.specs2.execute.Result
-
-    singleOk.and(bothOk)
+    singleOk.and(lenientOk).and(bothOk)
   }
 
   // ---- Empty array / missing prefix --------------------------------
 
-  // covers: empty array — modify returns Ior.Right(input), missing prefix —
-  // modify returns Ior.Left (nothing to iterate)
-  // covers: empty array — modify returns Ior.Right(record),
-  //   missing prefix — modify returns Ior.Left (nothing to iterate);
+  // covers: empty array — modify writes the record back,
+  //   missing prefix — a Strict modify refuses (nothing to iterate);
   //   place overwrites every element's focused fields with a constant
   "empty / missing prefix + place overwrites" >> {
     val emptyB = Basket("Alice", List.empty)
@@ -168,30 +148,19 @@ class AvroFieldsTraversalSpec extends Specification:
       .each
       .fields(_.name, _.price)
       .record
-      .modify(nt => (name = nt.name, price = nt.price))(emptyRec) match
-      case Ior.Right(out) => recordsEqual(out, emptyRec)
-      case _              => false
+      .modify(nt => (name = nt.name, price = nt.price))(emptyRec)
+      .toEither match
+      case Right(out) => recordsEqual(out, emptyRec)
+      case _          => false
 
-    val stumpSchema =
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "owner",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.STRING),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Basket", null, "eo.avro.test", false, fields)
-    val stump = new GenericData.Record(stumpSchema)
-    stump.put(0, "Alice")
+    val stump = ownerOnlyBasket
     val missingOk = codecPrism[Basket]
       .items
       .each
       .fields(_.name, _.price)
       .record
-      .modify(nt => (name = nt.name, price = nt.price))(stump)
-      .isLeft === true
+      .modify(identity)(stump)
+      .isRejected === true
 
     val basket = Basket("Alice", List(Order("a", 0.5, qty = 1), Order("b", 0.6, qty = 2)))
     val nt: NamePrice = (name = "Z", price = 99.0)
@@ -200,9 +169,7 @@ class AvroFieldsTraversalSpec extends Specification:
     )
     val place =
       codecPrism[Basket].items.each.fields(_.name, _.price).record.place(nt)(basketRecord(basket))
-    val placeOk = place match
-      case Ior.Right(out) => recordsEqual(out, expectedZ)
-      case _              => false
+    val placeOk = sameWrite(place, expectedZ)
 
     (emptyOk === true)
       .and(missingOk)

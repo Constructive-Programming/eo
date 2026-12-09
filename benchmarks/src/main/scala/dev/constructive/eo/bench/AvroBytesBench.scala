@@ -68,7 +68,7 @@ class AvroBytesBench extends JmhDefaults:
     val e = decodeEnvelope(envelopeBytes)
     encodeEnvelope(e.copy(partnerId = e.partnerId.toUpperCase))
 
-  @Benchmark def eoModifyPartner: Array[Byte] =
+  @Benchmark def eoModifyPartner: data.Conditional[avro.AvroFailure, Array[Byte]] =
     partnerPrism.modify(_.toUpperCase)(envelopeBytes)
 
   // ---- wide record: read country (field 11 of 18) --------------------
@@ -88,7 +88,7 @@ class AvroBytesBench extends JmhDefaults:
     val w = decodeWide(wideBytes)
     encodeWide(w.copy(country = w.country.toUpperCase))
 
-  @Benchmark def eoModifyCountry: Array[Byte] =
+  @Benchmark def eoModifyCountry: data.Conditional[avro.AvroFailure, Array[Byte]] =
     countryPrism.modify(_.toUpperCase)(wideBytes)
 
   // ---- graft: splice the payload fragment into the output envelope ---

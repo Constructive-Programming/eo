@@ -22,6 +22,12 @@ class AvroBytesSpec extends Specification with ScalaCheck:
 
   import AvroSpecFixtures.*
 
+  /** Grafting a slice back where it was cut reproduces the original bytes. */
+  private def selfGrafts(bytes: Array[Byte], slice: Array[Byte])(
+      graft: (Array[Byte], Array[Byte]) => Either[AvroFailure, Array[Byte]]
+  ): org.specs2.execute.Result =
+    graft(bytes, slice).map(Arrays.equals(_, bytes)) === Right(true)
+
   private given Arbitrary[Person] = Arbitrary(
     for
       n <- Gen.alphaStr.map(_.take(10)).suchThat(_.nonEmpty)
@@ -47,38 +53,42 @@ class AvroBytesSpec extends Specification with ScalaCheck:
         case h: Affine.Hit[nameL.X, String] => h.b == p.name
         case _: Affine.Miss[nameL.X]        => false
 
-      val modifyOk = Arrays.equals(nameL.modify(_.toUpperCase)(bytes), expectedModify)
-      val replaceOk = Arrays.equals(nameL.replace("Carol")(bytes), expectedPlace)
-      val identityOk = Arrays.equals(nameL.modify(identity[String])(bytes), bytes)
+      val modifyOk = Arrays.equals(nameL.modify(_.toUpperCase)(bytes).accepted, expectedModify)
+      val replaceOk = Arrays.equals(nameL.replace("Carol")(bytes).accepted, expectedPlace)
+      val identityOk = Arrays.equals(nameL.modify(identity[String])(bytes).accepted, bytes)
       val decodesOk = codecPrism[Person]
-        .getOption(nameL.modify(_.toUpperCase)(bytes))
+        .getOption(nameL.modify(_.toUpperCase)(bytes).accepted)
         .contains(p.copy(name = p.name.toUpperCase))
 
       readOk && modifyOk && replaceOk && identityOk && decodesOk
   }
 
-  // covers: Miss pass-through — unparseable bytes flow through `.modify` untouched (reference
-  //   equality: from(Miss) returns the original array); unsupported index paths Miss the same
-  //   way; the .record face keeps the Ior diagnostics for the same bad input (BinaryParseFailed)
-  "AvroPrism Miss pass-through on bad bytes / index paths; .record keeps Ior diagnostics" >> {
+  // covers: bytes that do not parse and index paths the byte face cannot locate refuse every
+  //   write in EITHER mode (ConditionalMode governs absence only): BinaryParseFailed /
+  //   UnsupportedSpanStep; the .record face refuses the same bad input with BinaryParseFailed
+  "AvroPrism refuses bad bytes / index paths in either mode; .record refuses bad bytes too" >> {
     // A single 0x00 is a VALID prefix for the name field (empty string), so the truncation must
     // bite past it: focus age, whose walk hits EOF after skipping name.
-    val ageL = codecPrism[Person].field(_.age)
     val badBytes: Array[Byte] = Array(0.toByte)
-    val badOk = (ageL.modify(identity[Int])(badBytes) eq badBytes) === true
-
     val basket = Basket("ann", List(Order("tea", 2.5, 1)))
     val basketBytes = toBinary(basketRecord(basket), basketSchema)
-    val itemL = codecPrism[Basket].field(_.items).at(0)
-    val indexOk = (itemL.modify(identity[Order])(basketBytes) eq basketBytes) === true
 
-    val diagOk = ageL.record.modify(identity[Int])(badBytes) match
-      case Ior.Left(chain) =>
-        chain.headOption.exists(_.isInstanceOf[AvroFailure.BinaryParseFailed]) === true
-      case other =>
-        org.specs2.execute.Failure(s"expected Ior.Left, got $other"): org.specs2.execute.Result
-
-    badOk.and(indexOk).and(diagOk)
+    inEveryMode { mode =>
+      val ageL = codecPrism[Person](mode).field(_.age)
+      val badOk =
+        ageL.modify(identity[Int])(badBytes).refusals.refusedAs[AvroFailure.BinaryParseFailed]
+      val itemL = codecPrism[Basket](mode).field(_.items).at(0)
+      val indexOk = itemL
+        .modify(identity[Order])(basketBytes)
+        .refusals
+        .refusedAs[AvroFailure.UnsupportedSpanStep]
+      val diagOk = ageL
+        .record
+        .modify(identity[Int])(badBytes)
+        .refusals
+        .refusedAs[AvroFailure.BinaryParseFailed]
+      badOk.and(indexOk).and(diagOk)
+    }
   }
 
   // ---- sliceBytes -----------------------------------------------------
@@ -104,13 +114,9 @@ class AvroBytesSpec extends Specification with ScalaCheck:
             .util
             .Arrays
             .equals(frag.bytes, toBinaryValue(java.lang.Long.valueOf(7L), frag.schema)) === true
-        val selfGraft = seqL.graftBytes(bytes, frag.bytes) match
-          case Right(out) => Arrays.equals(out, bytes) === true
-          case other      =>
-            org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
-        schemaOk.and(ordinalOk).and(fidelity).and(selfGraft)
+        schemaOk.and(ordinalOk).and(fidelity).and(selfGrafts(bytes, frag.bytes)(seqL.graftBytes))
       case other =>
-        org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
+        unexpected("Right", other)
 
     // ---- union-branch focus: payment.union[Cash] ----
     val cashL = codecPrism[WireEnvelope].field(_.payment).union[Cash]
@@ -128,13 +134,13 @@ class AvroBytesSpec extends Specification with ScalaCheck:
           Arrays.equals(frag.bytes, toBinaryValue(decoded, frag.schema)) === true
         val decodedOk =
           decoded.asInstanceOf[GenericRecord].get("amount").asInstanceOf[Long] === 100L
-        val selfGraft = cashL.graftBytes(bytes, frag.bytes) match
-          case Right(out) => Arrays.equals(out, bytes) === true
-          case other      =>
-            org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
-        schemaOk.and(ordinalOk).and(fidelity).and(decodedOk).and(selfGraft)
+        schemaOk
+          .and(ordinalOk)
+          .and(fidelity)
+          .and(decodedOk)
+          .and(selfGrafts(bytes, frag.bytes)(cashL.graftBytes))
       case other =>
-        org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
+        unexpected("Right", other)
 
     // ---- union-TYPED field focused WITHOUT .union[Branch]: index bytes are part of the span ----
     val paymentL = codecPrism[WireEnvelope].field(_.payment)
@@ -149,7 +155,7 @@ class AvroBytesSpec extends Specification with ScalaCheck:
               .equals(frag.bytes, toBinaryValue(cashRecordOf(100L), frag.schema)) === true
           )
       case other =>
-        org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
+        unexpected("Right", other)
 
     seqOk.and(cashOk).and(unionFieldOk)
   }
@@ -176,27 +182,24 @@ class AvroBytesSpec extends Specification with ScalaCheck:
     // Output currently sits on the Card branch; grafting through .union[Cash] must synthesize
     // Cash's index — byte-identical to routing the decoded value through the union-typed field's
     // own `.replace` (which re-encodes index + value under the union schema).
-    val expected = paymentL.replace(Cash(100L))(outputBytes)
+    val expected = paymentL.replace(Cash(100L))(outputBytes).accepted
 
     val grafted = cashL.graftBytes(outputBytes, frag.bytes)
     val graftOk = grafted match
       case Right(out) => Arrays.equals(out, expected) === true
       case other      =>
-        org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
+        unexpected("Right", other)
 
     // Decode the grafted payload: payload switched, every other field (incl. the suffix field
     // `note`, AFTER the focused union) carries the OUTPUT's values.
     val decodedOk =
       grafted.fold(
-        err => org.specs2.execute.Failure(s"expected Right, got $err"): org.specs2.execute.Result,
+        err => unexpected("Right", err),
         out =>
           codecPrism[WireEnvelope].record.get(out) match
             case Ior.Right(env) => env === WireEnvelope("out", 2L, Cash(100L), "out-note")
             case other          =>
-              org
-                .specs2
-                .execute
-                .Failure(s"expected Ior.Right, got $other"): org.specs2.execute.Result,
+              unexpected("Ior.Right", other),
       )
 
     graftOk.and(decodedOk)
@@ -213,16 +216,9 @@ class AvroBytesSpec extends Specification with ScalaCheck:
     val basketBytes = toBinary(basketRecord(basket), basketSchema)
     val itemL = codecPrism[Basket].field(_.items).at(0)
 
-    val indexSliceOk = itemL.sliceBytes(basketBytes) match
-      case Left(failure) =>
-        failure === AvroFailure.UnsupportedSpanStep(PathStep.Index(0))
-      case other =>
-        org.specs2.execute.Failure(s"expected Left, got $other"): org.specs2.execute.Result
-    val indexGraftOk = itemL.graftBytes(basketBytes, Array(0.toByte)) match
-      case Left(failure) =>
-        failure === AvroFailure.UnsupportedSpanStep(PathStep.Index(0))
-      case other =>
-        org.specs2.execute.Failure(s"expected Left, got $other"): org.specs2.execute.Result
+    val atIndex = Some(AvroFailure.UnsupportedSpanStep(PathStep.Index(0)))
+    val indexSliceOk = itemL.sliceBytes(basketBytes).left.toOption === atIndex
+    val indexGraftOk = itemL.graftBytes(basketBytes, Array(0.toByte)).left.toOption === atIndex
 
     val personBytes = toBinary(personRecord(Person("Alice", 30)), personSchema)
     val truncated = Arrays.copyOf(personBytes, personBytes.length - 1)
@@ -230,7 +226,7 @@ class AvroBytesSpec extends Specification with ScalaCheck:
       case Left(failure) =>
         failure.isInstanceOf[AvroFailure.BinaryParseFailed] === true
       case other =>
-        org.specs2.execute.Failure(s"expected Left, got $other"): org.specs2.execute.Result
+        unexpected("Left", other)
 
     val noneTx = transactionRecord(Transaction("t-1", None))
     val noneBytes = toBinary(noneTx, transactionSchema)
@@ -239,10 +235,7 @@ class AvroBytesSpec extends Specification with ScalaCheck:
         case Left(AvroFailure.UnionResolutionFailed(branches, PathStep.UnionBranch("long"))) =>
           branches === List("null", "long")
         case other =>
-          org
-            .specs2
-            .execute
-            .Failure(s"expected UnionResolutionFailed, got $other"): org.specs2.execute.Result
+          unexpected("UnionResolutionFailed", other)
 
     // Sibling strictTerminalUnion=true call site (AvroPrism.to) must refuse
     // the same wrong-branch payload as sliceBytes above, not just the sliceBytes call site.
@@ -257,16 +250,7 @@ class AvroBytesSpec extends Specification with ScalaCheck:
     // 0th schema field ("age"); to assert a genuine name-miss we navigate by explicit schema name
     // via the `.fieldNamed` escape hatch, which bypasses position resolution.
     val ageOnlySchema =
-      val fields = new ArrayList[Schema.Field]()
-      fields.add(
-        new Schema.Field(
-          "age",
-          org.apache.avro.Schema.create(org.apache.avro.Schema.Type.INT),
-          null,
-          null,
-        )
-      )
-      org.apache.avro.Schema.createRecord("Person", null, "eo.avro.test", false, fields)
+      oneFieldSchema("Person", "age", Schema.Type.INT)
     val ageOnlyBytes =
       toBinary(buildRecord(ageOnlySchema)("age" -> Integer.valueOf(30)), ageOnlySchema)
     // `codecPrism` no longer takes an explicit schema (the reader schema always matches the
@@ -281,13 +265,14 @@ class AvroBytesSpec extends Specification with ScalaCheck:
           summon[AvroCodec[String]],
         ),
         ageOnlySchema,
+        ConditionalMode.Strict,
       )
     val missingOk =
       namePathPrism.sliceBytes(ageOnlyBytes) match
         case Left(failure) =>
           failure === AvroFailure.PathMissing(PathStep.Field("name"))
         case other =>
-          org.specs2.execute.Failure(s"expected Left, got $other"): org.specs2.execute.Result
+          unexpected("Left", other)
 
     indexSliceOk
       .and(indexGraftOk)
@@ -303,9 +288,9 @@ class AvroBytesSpec extends Specification with ScalaCheck:
   //   fold every element's focus straight off the wire; `.modify` splices every element
   //   byte-for-byte vs the record-rebuild + re-encode path (sibling fields preserved by full
   //   byte equality); `.modify(identity)` is the identity on the wire form; whole-walk failure
-  //   passes the input through by reference; empty arrays read as empty and write as identity
+  //   (bytes that do not parse) refuses in either mode; empty arrays read as empty and write as identity
   "AvroTraversal default surface: per-element read/modify on the wire form ≡ record rebuild" >> {
-    val basket = Basket("ann", List(Order("tea", 2.5, 1), Order("mate", 4.0, 2)))
+    val basket = annBasket
     val bytes = toBinary(basketRecord(basket), basketSchema)
     val namesT = codecPrism[Basket].items.each.name
 
@@ -315,18 +300,25 @@ class AvroBytesSpec extends Specification with ScalaCheck:
       basketRecord(basket.copy(items = basket.items.map(o => o.copy(name = o.name.toUpperCase)))),
       basketSchema,
     )
-    val modifyOk = Arrays.equals(namesT.modify(_.toUpperCase)(bytes), expected) === true
+    val modifyOk = Arrays.equals(namesT.modify(_.toUpperCase)(bytes).accepted, expected) === true
     val identityOk =
-      Arrays.equals(namesT.modify(identity[String])(bytes), bytes) === true
+      Arrays.equals(namesT.modify(identity[String])(bytes).accepted, bytes) === true
 
+    // Bytes that do not parse refuse the write whatever the mode.
     val badBytes: Array[Byte] = Array(2.toByte)
-    val missOk = (namesT.modify(identity[String])(badBytes) eq badBytes) === true
+    val missOk =
+      namesT
+        .withConditionalMode(ConditionalMode.Lenient)
+        .modify(identity[String])(badBytes)
+        .refusals must beLike {
+        case List(_: AvroFailure.BinaryParseFailed) => ok
+      }
 
     val emptyBasket = Basket("bo", Nil)
     val emptyBytes = toBinary(basketRecord(emptyBasket), basketSchema)
     val emptyReadOk = namesT.foldMap(List(_))(emptyBytes) === Nil
     val emptyWriteOk =
-      Arrays.equals(namesT.modify(_.toUpperCase)(emptyBytes), emptyBytes) === true
+      Arrays.equals(namesT.modify(_.toUpperCase)(emptyBytes).accepted, emptyBytes) === true
 
     readOk.and(modifyOk).and(identityOk).and(missOk).and(emptyReadOk).and(emptyWriteOk)
   }
@@ -335,7 +327,7 @@ class AvroBytesSpec extends Specification with ScalaCheck:
     * it when encoding the union-typed field.
     */
   private def cashRecordOf(amount: Long): IndexedRecord =
-    summon[AvroCodec[Cash]].encode(Cash(amount)).asInstanceOf[IndexedRecord]
+    summon[AvroCodec[Cash]].encode(Cash(amount)).accepted.asInstanceOf[IndexedRecord]
 
   // ---- Map-field skip (byte walker must skip a leading Map before a trailing sibling) --------
 
@@ -350,7 +342,7 @@ class AvroBytesSpec extends Specification with ScalaCheck:
       codecPrism[TaggedCounts].field(_.total).getOption(populatedBytes) === Some(42)
     val populatedWriteOk =
       codecPrism[TaggedCounts].getOption(
-        codecPrism[TaggedCounts].field(_.total).replace(99)(populatedBytes)
+        codecPrism[TaggedCounts].field(_.total).replace(99)(populatedBytes).accepted
       ) === Some(populated.copy(total = 99))
 
     val empty = TaggedCounts(Map.empty, 7)
@@ -488,7 +480,12 @@ class AvroBytesSpec extends Specification with ScalaCheck:
   //   is exactly what a future drilling entry point would do.
   "AvroTraversal: drilling through a non-array prefix throws IllegalArgumentException" >> {
     val leaf = new AvroFocus.Leaf[String](Array.empty[PathStep], summon[AvroCodec[String]])
-    val bogus = new AvroTraversal[String](Array(PathStep.Field("name")), leaf, personSchema)
+    val bogus = new AvroTraversal[String](
+      Array(PathStep.Field("name")),
+      leaf,
+      ConditionalMode.Strict,
+      personSchema,
+    )
 
     val thrown =
       try

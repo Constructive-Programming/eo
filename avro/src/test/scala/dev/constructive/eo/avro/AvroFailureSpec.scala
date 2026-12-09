@@ -17,6 +17,19 @@ class AvroFailureSpec extends Specification:
 
   import AvroSpecFixtures.*
 
+  private type Parsed = Ior[Chain[AvroFailure], IndexedRecord]
+
+  /** The parse succeeded and the record decodes back to `p`. */
+  private def parsedAs(parsed: Parsed, p: Person): org.specs2.execute.Result = parsed match
+    case Ior.Right(r) => nameAndAge(r) === (p.name, p.age)
+    case other        => unexpected("Ior.Right", other)
+
+  /** The parse failed with exactly one `F`. */
+  private def parseRefusedAs[F: scala.reflect.ClassTag](parsed: Parsed): org.specs2.execute.Result =
+    parsed match
+      case Ior.Left(chain) => chain.toList.refusedAs[F]
+      case other           => unexpected("Ior.Left", other)
+
   // ---- Per-case constructibility + message format -----------------
 
   // covers: PathMissing constructible w/ "path missing" + step identifier in message,
@@ -121,29 +134,11 @@ class AvroFailureSpec extends Specification:
     val iorRecordOk = iorRecord match
       case Ior.Right(r) => (r eq record) === true
       case other        =>
-        org.specs2.execute.Failure(s"expected Ior.Right, got $other"): org.specs2.execute.Result
+        unexpected("Ior.Right", other)
 
-    val iorGoodOk = iorGood match
-      case Ior.Right(r) =>
-        // Round-trip: decoded fields match. Cast to GenericRecord (the runtime type) so we
-        // can read by name; IndexedRecord only exposes positional `get(i: Int)`.
-        val gr = r.asInstanceOf[GenericRecord]
-        (gr.get("name").toString === p.name)
-          .and(gr.get("age").asInstanceOf[Int] === p.age)
-      case other =>
-        org.specs2.execute.Failure(s"expected Ior.Right, got $other"): org.specs2.execute.Result
-
-    val iorBadOk = iorBad match
-      case Ior.Left(chain) =>
-        (chain.length === 1L)
-          .and(chain.headOption.get.isInstanceOf[AvroFailure.BinaryParseFailed] === true)
-      case other =>
-        org.specs2.execute.Failure(s"expected Ior.Left, got $other"): org.specs2.execute.Result
-
-    iorRecordOk.and(iorGoodOk).and(iorBadOk)
-
-    // Suppress "unused chain helper" warnings.
-    val _ = Chain.empty[AvroFailure]
+    iorRecordOk
+      .and(parsedAs(iorGood, p))
+      .and(parseRefusedAs[AvroFailure.BinaryParseFailed](iorBad))
   }
 
   // covers: parseInputIor decodes a well-formed Avro JSON String, parseInputIor surfaces
@@ -158,22 +153,7 @@ class AvroFailureSpec extends Specification:
     val iorGood = AvroCodec.parseInputIor(goodJson, schema)
     val iorBad = AvroCodec.parseInputIor(badJson, schema)
 
-    val iorGoodOk = iorGood match
-      case Ior.Right(r) =>
-        val gr = r.asInstanceOf[GenericRecord]
-        (gr.get("name").toString === p.name)
-          .and(gr.get("age").asInstanceOf[Int] === p.age)
-      case other =>
-        org.specs2.execute.Failure(s"expected Ior.Right, got $other"): org.specs2.execute.Result
-
-    val iorBadOk = iorBad match
-      case Ior.Left(chain) =>
-        (chain.length === 1L)
-          .and(chain.headOption.get.isInstanceOf[AvroFailure.JsonParseFailed] === true)
-      case other =>
-        org.specs2.execute.Failure(s"expected Ior.Left, got $other"): org.specs2.execute.Result
-
-    iorGoodOk.and(iorBadOk)
+    parsedAs(iorGood, p).and(parseRefusedAs[AvroFailure.JsonParseFailed](iorBad))
   }
 
 end AvroFailureSpec

@@ -38,3 +38,10 @@ object DomainAvro:
 
   /** array write traversal `lines[*].name`. */
   val namesTraversal = codecPrism[Order].lines.each.name.record
+
+  /** `lines[2^20].name`: an index no generated order reaches, so every write misses (Strict). */
+  val missingNamePrism = codecPrism[Order].lines.at(1 << 20).name.record
+
+  /** [[missingNamePrism]] under `ConditionalMode.Lenient`: the miss passes the record through. */
+  val lenientMissingNamePrism =
+    codecPrism[Order](data.ConditionalMode.Lenient).lines.at(1 << 20).name.record

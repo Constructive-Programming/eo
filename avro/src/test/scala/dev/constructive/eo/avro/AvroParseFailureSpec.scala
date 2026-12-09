@@ -1,7 +1,7 @@
 package dev.constructive.eo.avro
 
 import cats.data.{Chain, Ior}
-import java.util.Arrays
+import dev.constructive.eo.data.{Conditional, ConditionalMode}
 import org.apache.avro.generic.IndexedRecord
 import org.specs2.mutable.Specification
 
@@ -11,7 +11,8 @@ import org.specs2.mutable.Specification
   * a fresh empty `GenericData.Record` built from the reader schema, so `*Unsafe` writes on the
   * record face returned a structurally valid empty record with every field erased. The entire
   * `*Unsafe` surface is gone; every record-face operation accepting `Array[Byte]` / `String` routes
-  * through `AvroCodec.parseInputIor` and returns the structured parse failure as `Ior.Left`.
+  * through `AvroCodec.parseInput` and returns the structured parse failure: a read as `Ior.Left`, a
+  * write as a rejection.
   */
 class AvroParseFailureSpec extends Specification:
 
@@ -45,6 +46,9 @@ class AvroParseFailureSpec extends Specification:
       case Ior.Left(chain) => chain.headOption
       case _               => None
 
+  private def reported[T](written: Conditional[AvroFailure, T]): Option[AvroFailure] =
+    written.fold(es => Some(es.head), _ => None)
+
   private def recordWriteAndReadOps(
       prism: AvroRecordPrism[String],
       traversal: AvroRecordTraversal[String],
@@ -64,9 +68,9 @@ class AvroParseFailureSpec extends Specification:
     )
 
   // covers: every triple-input record-face op on both AvroRecordPrism and AvroRecordTraversal
-  //   surfaces Ior.Left(BinaryParseFailed | JsonParseFailed) on junk input — never fabricates
-  //   an empty GenericData.Record
-  "record-face ops surface Ior.Left(BinaryParseFailed | JsonParseFailed) on junk input" >> {
+  //   reports BinaryParseFailed | JsonParseFailed on junk input (reads as Ior.Left, writes as a
+  //   rejection) — never fabricates an empty GenericData.Record
+  "record-face ops report BinaryParseFailed | JsonParseFailed on junk input" >> {
     val unmatched = List(
       "bytes" -> recordWriteAndReadOps(namePrism, namesTraversal, junkBytes)
         .filterNot(_._2.exists(binaryParse))
@@ -80,7 +84,8 @@ class AvroParseFailureSpec extends Specification:
   }
 
   // covers: byte-face sliceBytes / graftBytes return Left(BinaryParseFailed) on junk bytes,
-  //   and Optic.modify / getOption do not fabricate data
+  //   getOption does not fabricate data, and Optic.modify refuses with BinaryParseFailed (in the
+  //   lenient mode too — ConditionalMode governs absence only)
   "byte-face sliceBytes / graftBytes return Left(BinaryParseFailed) on junk bytes" >> {
     val nameP = codecPrism[Person].field(_.name)
     val namesT = codecPrism[Basket].items.each.name
@@ -88,8 +93,14 @@ class AvroParseFailureSpec extends Specification:
     (nameP.sliceBytes(junkBytes).left.exists(binaryParse) === true)
       .and(nameP.graftBytes(junkBytes, Array[Byte](1, 2)).left.exists(binaryParse) === true)
       .and(nameP.getOption(junkBytes) === None)
-      .and(Arrays.equals(nameP.modify(_.toUpperCase)(junkBytes), junkBytes) === true)
-      .and(Arrays.equals(namesT.modify(_.toUpperCase)(junkBytes), junkBytes) === true)
+      .and(reported(nameP.modify(_.toUpperCase)(junkBytes)).exists(binaryParse) === true)
+      .and(reported(namesT.modify(_.toUpperCase)(junkBytes)).exists(binaryParse) === true)
+      .and(
+        reported(
+          nameP.withConditionalMode(ConditionalMode.Lenient).modify(_.toUpperCase)(junkBytes)
+        )
+          .exists(binaryParse) === true
+      )
   }
 
 end AvroParseFailureSpec

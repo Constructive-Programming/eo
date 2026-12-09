@@ -5,9 +5,9 @@ package avro
   * scenarios per `docs/plans/2026-04-25-009-feat-eo-avro-module-plan.md` Unit 8:
   *
   *   - Round-trip modify on a `union<null, long>` field whose runtime value is the long branch →
-  *     `Ior.Right(updated)` with the long incremented.
-  *   - Branch mismatch: same prism on a record where the runtime value is `null` →
-  *     `Ior.Both(chain-of-UnionResolutionFailed, originalRecord)`.
+  *     the updated record, with the long incremented.
+  *   - Branch mismatch: same prism on a record where the runtime value is `null` → a
+  *     `UnionResolutionFailed` rejection (Strict) / the original record (Lenient).
   *   - Sealed-trait union via `Payment` — happy path on the `Cash` branch.
   *   - Compile-error coverage on `.union[NotInSchema]` and on calling `.union` against a non-union
   *     focus is tested through `FieldsMacroErrorSpec`-style negative compilation expectations.
@@ -16,33 +16,37 @@ class AvroUnionSpec extends Specification:
 
   import AvroSpecFixtures.*
 
+  private def cashRec: GenericRecord =
+    summon[AvroCodec[Cash]].encode(Cash(100L)).accepted.asInstanceOf[GenericRecord]
+
   // ---- Option[Long] branch via Transaction.amount -----------------
   //
   // 2026-04-29 consolidation: 4 Option[Long] branch tests → 1 composite.
 
-  // covers: Some(long) branch round-trip on .field(_.amount).union[Long].record.modify (Ior.Right + schema preserved),
+  // covers: Some(long) branch round-trip on .field(_.amount).union[Long].record.modify (written + schema preserved),
   //   .get on Some(long) returns Ior.Right(longValue),
   //   None / null-branch on .union[Long].record.get surfaces UnionResolutionFailed with schema-declared
   //     alternatives ["null", "long"],
-  //   None / null-branch on .modify yields Ior.Both(UnionResolutionFailed, originalRecord),
+  //   None / null-branch on .modify refuses with UnionResolutionFailed (Strict) or returns the
+  //     original record (Lenient),
   //   .getOption on the null-branch returns None silently
   "field(_.amount).union[Long]: Some round-trip + None branch surfaces UnionResolutionFailed" >> {
     val record1 = transactionRecord(Transaction("t-1", Some(42L)))
     val prism = codecPrism[Transaction].field(_.amount).union[Long].record
 
-    val modifyOk = prism.modify(_ + 1L)(record1) match
-      case Ior.Right(out) =>
+    val modifyOk = prism.modify(_ + 1L)(record1).toEither match
+      case Right(out) =>
         val rec = out.asInstanceOf[GenericRecord]
         val amount = rec.get(transactionSchema.getField("amount").pos)
         (amount.toString === "43").and(rec.getSchema === transactionSchema)
       case other =>
-        org.specs2.execute.Failure(s"expected Ior.Right, got $other"): org.specs2.execute.Result
+        unexpected("the write to land", other)
 
     val record2 = transactionRecord(Transaction("t-1", Some(99L)))
     val getSomeOk = prism.get(record2) match
       case Ior.Right(v) => v === 99L
       case other        =>
-        org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
+        unexpected("Right", other)
 
     val record3 = transactionRecord(Transaction("t-2", None))
     val getNoneOk = prism.get(record3) match
@@ -53,24 +57,16 @@ class AvroUnionSpec extends Specification:
             // record's `amount` field schema.
             branches === List("null", "long"): org.specs2.execute.Result
           case other =>
-            org
-              .specs2
-              .execute
-              .Failure(s"expected UnionResolutionFailed, got $other"): org.specs2.execute.Result
+            unexpected("UnionResolutionFailed", other)
       case other =>
-        org.specs2.execute.Failure(s"expected Ior.Left, got $other"): org.specs2.execute.Result
+        unexpected("Ior.Left", other)
 
-    val modifyNoneOk = prism.modify(_ + 1L)(record3) match
-      case Ior.Both(chain, out) =>
-        val isUnion = chain.headOption.get match
-          case AvroFailure.UnionResolutionFailed(_, _) => true
-          case _                                       => false
-        (isUnion === true).and((out eq record3) === true): org.specs2.execute.Result
-      case other =>
-        org
-          .specs2
-          .execute
-          .Failure(s"expected Ior.Both, got $other"): org.specs2.execute.Result
+    val modifyNoneOk = (prism.modify(_ + 1L)(record3).refusals must beLike {
+      case List(AvroFailure.UnionResolutionFailed(_, _)) => ok
+    }).and(
+      (prism.withConditionalMode(ConditionalMode.Lenient).modify(_ + 1L)(record3).accepted eq
+        record3) === true
+    )
 
     val record4 = transactionRecord(Transaction("t-3", None))
     val optNoneOk = prism.getOption(record4) === None
@@ -90,7 +86,6 @@ class AvroUnionSpec extends Specification:
     // Build a record-of-Payment by encoding through kindlings: the encoded value is a
     // GenericData.Record under the `Cash` schema (per the kindlings probe).
     val paymentSchema: Schema = summon[AvroCodec[Payment]].schema
-    val cashRec = summon[AvroCodec[Cash]].encode(Cash(100L)).asInstanceOf[GenericRecord]
 
     // Wrap the alternative inside a synthetic `record { Payment payment; }` envelope so the path
     // walker has a Field step to land on before the UnionBranch.
@@ -111,13 +106,14 @@ class AvroUnionSpec extends Specification:
       .union[Cash]
       .record
 
-    val cashHappy = cashL.modify((c: Cash) => c.copy(amount = c.amount + 5L))(cashRec) match
-      case Ior.Right(rec) =>
-        val updated = rec.asInstanceOf[GenericRecord]
-        val amount = updated.get(updated.getSchema.getField("amount").pos)
-        amount.toString === "105": org.specs2.execute.Result
-      case other =>
-        org.specs2.execute.Failure(s"expected Right, got $other"): org.specs2.execute.Result
+    val cashHappy =
+      cashL.modify((c: Cash) => c.copy(amount = c.amount + 5L))(cashRec).toEither match
+        case Right(rec) =>
+          val updated = rec.asInstanceOf[GenericRecord]
+          val amount = updated.get(updated.getSchema.getField("amount").pos)
+          amount.toString === "105": org.specs2.execute.Result
+        case other =>
+          unexpected("Right", other)
 
     val cardL = AvroPrism.codecPrism[Payment].union[Card].record
     // Branch id is the codec schema's full name (kindlings namespaces records by enclosing path).
@@ -128,14 +124,9 @@ class AvroUnionSpec extends Specification:
           case AvroFailure.UnionResolutionFailed(_, PathStep.UnionBranch(`cardName`)) =>
             org.specs2.execute.Success(): org.specs2.execute.Result
           case other =>
-            org
-              .specs2
-              .execute
-              .Failure(
-                s"expected UnionResolutionFailed(_, UnionBranch(Card)), got $other"
-              ): org.specs2.execute.Result
+            unexpected("UnionResolutionFailed(_, UnionBranch(Card))", other)
       case other =>
-        org.specs2.execute.Failure(s"expected Left, got $other"): org.specs2.execute.Result
+        unexpected("Left", other)
 
     // Macro identifier: "long" (lowercase primitive, un-namespaced) for Long; the record schema's
     // full name (namespaced by kindlings) for Cash.
@@ -225,19 +216,16 @@ class AvroUnionSpec extends Specification:
     val getPingOk = pingPrism.get(pingRec) match
       case Ior.Right(Ping(seq)) => seq === 7L
       case other                =>
-        org.specs2.execute.Failure(s"expected Right(Ping), got $other"): org.specs2.execute.Result
+        unexpected("Right(Ping)", other)
 
-    val modifyPingOk = pingPrism.modify(p => Ping(p.seq + 1L))(pingRec) match
-      case Ior.Right(out) =>
+    val modifyPingOk = pingPrism.modify(p => Ping(p.seq + 1L))(pingRec).toEither match
+      case Right(out) =>
         codecPrism[Beacon].record.getOption(out.asInstanceOf[GenericRecord]) match
           case Some(Beacon(_, Ping(seq))) => seq === 8L
           case other                      =>
-            org
-              .specs2
-              .execute
-              .Failure(s"expected Beacon(Ping(8)), got $other"): org.specs2.execute.Result
+            unexpected("Beacon(Ping(8))", other)
       case other =>
-        org.specs2.execute.Failure(s"expected Ior.Right, got $other"): org.specs2.execute.Result
+        unexpected("the write to land", other)
 
     val pongRec = beaconRecord(Beacon("b-2", Pong("hi")))
     val pingName = summon[AvroCodec[Ping]].schema.getFullName
@@ -247,14 +235,9 @@ class AvroUnionSpec extends Specification:
           case AvroFailure.UnionResolutionFailed(_, PathStep.UnionBranch(`pingName`)) =>
             true === true: org.specs2.execute.Result
           case other =>
-            org
-              .specs2
-              .execute
-              .Failure(
-                s"expected UnionResolutionFailed(Ping), got $other"
-              ): org.specs2.execute.Result
+            unexpected("UnionResolutionFailed(Ping)", other)
       case other =>
-        org.specs2.execute.Failure(s"expected Ior.Left, got $other"): org.specs2.execute.Result
+        unexpected("Ior.Left", other)
 
     getPingOk.and(modifyPingOk).and(mismatchOk)
   }
@@ -266,21 +249,15 @@ class AvroUnionSpec extends Specification:
   //   path immediately) can't recover the schema's declared alternatives; the mismatch must report
   //   an EMPTY branch list rather than silently misattributing some other field's alternatives
   "root-level .union mismatch: UnionResolutionFailed reports an EMPTY branch list (no preceding Field step)" >> {
-    val cashRec = summon[AvroCodec[Cash]].encode(Cash(100L)).asInstanceOf[GenericRecord]
     val cardL = AvroPrism.codecPrism[Payment].union[Card].record
     cardL.get(cashRec) match
       case Ior.Left(chain) =>
         chain.headOption.get match
           case AvroFailure.UnionResolutionFailed(branches, _) => branches === Nil
           case other                                          =>
-            org
-              .specs2
-              .execute
-              .Failure(
-                s"expected UnionResolutionFailed(Nil, _), got $other"
-              ): org.specs2.execute.Result
+            unexpected("UnionResolutionFailed(Nil, _)", other)
       case other =>
-        org.specs2.execute.Failure(s"expected Ior.Left, got $other"): org.specs2.execute.Result
+        unexpected("Ior.Left", other)
   }
 
 end AvroUnionSpec

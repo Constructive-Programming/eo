@@ -15,7 +15,7 @@ import io.circe.Json
   * [[AvroJson.record]] prism's two round-trip laws are property-pinned (record equality via binary
   * encoding — `Utf8` vs `String` field values are wire-identical but not `equals`).
   */
-class AvroJsonSpec extends Specification with ScalaCheck:
+class AvroJsonSpec extends Specification with ScalaCheck with BridgeFacesKit:
 
   // ---- Schema + sub-schemas -----------------------------------------
 
@@ -363,49 +363,23 @@ class AvroJsonSpec extends Specification with ScalaCheck:
 
   // ---- valuePrism and its torn/mended diagonal family ----
 
-  private val comboCodec = summon[dev.constructive.eo.avro.AvroCodec[Combo]]
-  private val combo = Combo("x", 9L, active = true)
-  private val comboRec = comboCodec.encode(combo).asInstanceOf[IndexedRecord]
-
   private def binary(rec: IndexedRecord, schema: Schema): Array[Byte] =
     AvroBinaryCursor.writeDatum(rec, schema)
 
-  // covers: the fundamental diagonal — typed tear off a generic value, Json mend of any generic
-  //   value; a codec-level decode miss surrenders the structural Json view, not the input
-  "valuePrism: typed tear, Json mend, decode-miss falls back to structural Json" >> {
-    val rejecting = new dev.constructive.eo.avro.AvroCodec[Combo]:
-      def schema = comboCodec.schema
-      def encode(c: Combo) = comboCodec.encode(c)
-      def decodeEither(any: Any) = Left(new RuntimeException("rejected"))
+  diagonalExamples[Json](AvroJson, _.noSpaces)
 
-    val p = AvroJson.valuePrism[Combo]
-    (p.getOption(comboRec) === Some(combo))
-      .and(p.reverseGet(comboRec) === AvroJson.avroToJson(comboRec))
-      .and(
-        AvroJson.valuePrism[Combo](using rejecting).tear(comboRec) ===
-          Left(AvroJson.avroToJson(comboRec))
-      )
-  }
-
-  // covers: each tearFrom/mendFrom variant of valuePrism — pPrism (bytes tear, record mend), bytesPrism
-  //   (bytes tear, typed mend via encode), recordPrism (record tear, typed mend), pRecord
+  // covers: the other tearFrom/mendFrom variants of valuePrism (bytesPrism is the kit's) —
+  //   pPrism (bytes tear, record mend), recordPrism (record tear, typed mend), pRecord
   //   (bytes tear, untyped record focus, no codec)
-  "torn/mended diagonals: pPrism, bytesPrism, recordPrism, pRecord" >> {
-    val bytes = binary(comboRec, comboCodec.schema)
-    val upper = comboCodec.encode(combo.copy(name = "X")).asInstanceOf[IndexedRecord]
+  "torn/mended diagonals: pPrism, recordPrism, pRecord" >> {
+    val bytes = toAvroBinary(comboRec)
 
     (AvroJson.pPrism[Combo].getOption(bytes) === Some(combo))
       .and(AvroJson.pPrism[Combo].modify(_ => comboRec)(bytes) === AvroJson.avroToJson(comboRec))
-      .and(
-        AvroJson.bytesPrism[Combo].modify(c => c.copy(name = c.name.toUpperCase))(bytes) ===
-          AvroJson.avroToJson(upper)
-      )
       .and(AvroJson.recordPrism[Combo].getOption(comboRec) === Some(combo))
       .and(
         AvroJson.recordPrism[Combo].modify(c => c.copy(size = 10L))(comboRec) ===
-          AvroJson.avroToJson(
-            comboCodec.encode(combo.copy(size = 10L)).asInstanceOf[IndexedRecord]
-          )
+          AvroJson.avroToJson(encoded(comboCodec, combo.copy(size = 10L)))
       )
       .and(
         AvroJson.pRecord(comboCodec.schema).getOption(bytes).map(AvroJson.avroToJson) ===
@@ -433,13 +407,3 @@ class AvroJsonSpec extends Specification with ScalaCheck:
   }
 
 end AvroJsonSpec
-
-/** Top-level so kindlings derivation needs no outer accessor (same reason the fixture ADTs in
-  * `AvroSpecFixtures` live in an object, not the spec class).
-  */
-case class Combo(name: String, size: Long, active: Boolean)
-
-object Combo:
-  given AvroEncoder[Combo] = AvroEncoder.derived
-  given AvroDecoder[Combo] = AvroDecoder.derived
-  given AvroSchemaFor[Combo] = AvroSchemaFor.derived

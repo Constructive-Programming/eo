@@ -3,6 +3,8 @@ package dev.constructive.eo.avro
 import scala.util.control.NonFatal
 
 import cats.data.{Chain, Ior}
+import dev.constructive.eo.data.Conditional
+import dev.constructive.eo.optics.{MendTearPrism, Prism}
 import hearth.kindlings.avroderivation.{AvroConfig, AvroDecoder, AvroEncoder, AvroSchemaFor}
 import org.apache.avro.Schema
 import org.apache.avro.generic.{GenericDatumReader, GenericRecord, IndexedRecord}
@@ -40,10 +42,15 @@ trait AvroCodec[A]:
 
   /** Encode an `A` to an Avro-shaped runtime value (an `org.apache.avro.generic.IndexedRecord`, a
     * primitive box, an `org.apache.avro.util.Utf8`, or an `org.apache.avro.generic.GenericArray` —
-    * varies by `A`). The kindlings encoder is a pure (no-`Either`) shape; the optic layer never
-    * needs to recover here.
+    * varies by `A`), or refuse: a [[dev.constructive.eo.data.Rejection]] carrying why (kindlings'
+    * encoder throwing on a value its schema cannot carry, a vulcan codec's `AvroError`). Success is
+    * the value itself, unwrapped, so a codec that cannot refuse just returns it.
+    *
+    * '''SPI contract.''' Report a refusal as a rejection, never by throwing: the optics turn it
+    * into [[AvroFailure.EncodeRefused]] and refuse the write. A `Rejection` is never a legitimate
+    * encoded value.
     */
-  def encode(a: A): Any
+  def encode(a: A): Conditional[Throwable, Any]
 
   /** Decode an Avro-shaped runtime value to an `A`, or surface the kindlings decoder's exception
     * via [[Left]]. The decoder itself throws on bad input; this method wraps the throw to match the
@@ -73,7 +80,10 @@ object AvroCodec:
   ): AvroCodec[A] =
     new AvroCodec[A]:
       val schema: Schema = sf.schema
-      def encode(a: A): Any = enc.encode(a)
+      // The boundary with kindlings' throwing encoder: its one catch.
+      def encode(a: A): Conditional[Throwable, Any] =
+        try enc.encode(a)
+        catch case NonFatal(t) => Conditional.reject(t)
       def decodeEither(any: Any): Either[Throwable, A] =
         try Right(dec.decode(any))
         catch case NonFatal(t) => Left(t)
@@ -167,9 +177,38 @@ object AvroCodec:
     try Right(AvroBinaryCursor.writeDatum(datum, schema))
     catch case NonFatal(t) => Left(AvroFailure.EncodeFailed(t))
 
-  /** The codec's `A ⇒ Any` side, then [[encodeRecord]] under `codec`'s schema. */
+  /** The codec's `A ⇒ Any` side, then [[encodeRecord]] under `codec`'s schema. A refusal of the
+    * codec's own is [[AvroFailure.EncodeFailed]] too (its first cause).
+    */
   def encodeValue[A](value: A)(using codec: AvroCodec[A]): Either[AvroFailure, Array[Byte]] =
-    encodeRecord(codec.encode(value), codec.schema)
+    codec
+      .encode(value)
+      .fold(es => Left(AvroFailure.EncodeFailed(es.head)), encodeRecord(_, codec.schema))
+
+  /** The codec's encode for a standalone value (no path to name): a refusal is
+    * [[AvroFailure.EncodeFailed]], one per cause.
+    */
+  private[avro] def encodeOrReject[A](value: A)(using codec: AvroCodec[A]): Written[Any] =
+    codec
+      .encode(value)
+      .fold(es => Conditional.rejectAll(es.map(AvroFailure.EncodeFailed(_))), identity)
+
+  /** The typed codec diagonal shared by the JSON bridges: tear `S` (parsed by `parse`) into a typed
+    * `A`, surrendering the rendered value on a decode miss; mend `A` through the codec's encode
+    * into the rendered value, or the encode's refusal.
+    */
+  private[avro] def diagonal[S, J, A](parse: S => Any, render: Any => J)(using
+      codec: AvroCodec[A]
+  ): MendTearPrism[S, Written[J], A, A] =
+    Prism.pPrism[S, Written[J], A, A](
+      s =>
+        val value = parse(s)
+        codec.decodeEither(value) match
+          case Right(a) => Right(a)
+          case Left(_)  => Left(render(value))
+      ,
+      a => encodeOrReject(a).map(render),
+    )
 
   /** Resolve an `IndexedRecord | Array[Byte] | String` input to a parsed `IndexedRecord`, threading
     * parse failures through the Ior channel. Used by every dual-/triple-input-accepting overload on
@@ -196,6 +235,22 @@ object AvroCodec:
         decodeJsonString(s, schema) match
           case Right(r) => Ior.Right(r)
           case Left(t)  => Ior.Left(Chain.one(AvroFailure.JsonParseFailed(t)))
+
+  /** [[parseInputIor]] for a write: the parsed record, or the parse failure as a rejection. A
+    * record input is returned as is (no allocation).
+    */
+  private[avro] def parseInput(
+      input: IndexedRecord | Array[Byte] | String,
+      schema: Schema,
+  ): Conditional[AvroFailure, IndexedRecord] =
+    input match
+      case r: IndexedRecord => r
+      case bs: Array[Byte]  => decodeRecord(bs, schema).fold(Conditional.reject(_), identity)
+      case s: String        =>
+        decodeJsonString(s, schema).fold(
+          t => Conditional.reject(AvroFailure.JsonParseFailed(t)),
+          identity
+        )
 
   /** Avro-JSON wire-format decode (Jackson-backed under the hood). Kept private — the public parse
     * surface is [[parseInputIor]]; there's no bare JSON-record caller yet.

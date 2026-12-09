@@ -174,9 +174,13 @@ class ResolutionFalsePositiveSpec extends Specification:
   /** Which top-level schema slots a write actually touched. Never `copy(...)`, which cannot
     * distinguish a wrong slot from a stale derived one.
     */
-  private def changed(before: Array[Byte], after: Array[Byte], schema: Schema): String =
+  private def changed(
+      before: Array[Byte],
+      written: Conditional[AvroFailure, Array[Byte]],
+      schema: Schema,
+  ): String =
     val b = slots(before, schema)
-    val a = slots(after, schema)
+    val a = slots(written.accepted, schema)
     val d = b.keySet.filter(k => b(k) != a.getOrElse(k, "<absent>")).toList.sorted
     if d.isEmpty then "<none>" else d.mkString(",")
 
@@ -209,7 +213,7 @@ class ResolutionFalsePositiveSpec extends Specification:
       changed(b, codecPrism[FpClick].field(_.landingPageId).replace(99L)(b), c.schema)
     )
     cell("fp1-record-read-clickId", "Some(C0)") {
-      val rec = c.encode(v).asInstanceOf[GenericRecord]
+      val rec = c.encode(v).accepted.asInstanceOf[GenericRecord]
       codecPrism[FpClick].field(_.clickId).record.getOption(rec).toString
     }
   }
@@ -234,7 +238,9 @@ class ResolutionFalsePositiveSpec extends Specification:
     val b = bytesOf(FpRow("I0", "N0", 5L))
     cell("fp3-read-id", "Some(I0)")(codecPrism[FpRow].field(_.id).getOption(b).toString)
     cell("fp3-read-name", "Some(N0)")(codecPrism[FpRow].field(_.name).getOption(b).toString)
-    cell("fp3-write-id", "i")(changed(b, codecPrism[FpRow].field(_.id).replace("I1")(b), c.schema))
+    cell("fp3-write-id", "i")(
+      changed(b, codecPrism[FpRow].field(_.id).replace("I1")(b), c.schema)
+    )
     cell("fp3-write-name", "n")(
       changed(b, codecPrism[FpRow].field(_.name).replace("N1")(b), c.schema)
     )
@@ -256,11 +262,15 @@ class ResolutionFalsePositiveSpec extends Specification:
     val v = FpCart("ada", List(FpItem("S0", 1L), FpItem("S1", 2L)))
     val b = bytesOf(v)
     cell("fp5-each-read-sku", "Some(Vector(S0, S1))") {
-      val rec = c.encode(v).asInstanceOf[GenericRecord]
+      val rec = c.encode(v).accepted.asInstanceOf[GenericRecord]
       codecPrism[FpCart].field(_.items).each.field(_.sku).record.getAll(rec).toOption.toString
     }
     cell("fp5-each-write-sku", "items") {
-      changed(b, codecPrism[FpCart].field(_.items).each.field(_.sku).modify(_ + "!")(b), c.schema)
+      changed(
+        b,
+        codecPrism[FpCart].field(_.items).each.field(_.sku).modify(_ + "!")(b),
+        c.schema
+      )
     }
   }
 
@@ -306,7 +316,7 @@ class ResolutionFalsePositiveSpec extends Specification:
     import FpPlain.*
     val v = Bag(Map("t1" -> 1L, "t2" -> 2L), 9)
     val b = bytesOf(v)
-    val bagRec = summon[AvroCodec[Bag]].encode(v).asInstanceOf[GenericRecord]
+    val bagRec = summon[AvroCodec[Bag]].encode(v).accepted.asInstanceOf[GenericRecord]
     // Map KEYS are data, not schema fields — `.fieldNamed` is the only way to address one, and the
     // existence check must carve them out entirely.
     cell("hatch-map-key-present", "Some(1)")(

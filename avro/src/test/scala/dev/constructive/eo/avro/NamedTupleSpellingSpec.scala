@@ -52,7 +52,7 @@ class NamedTupleSpellingSpec extends Specification:
     val record = skuRecord(Sku("AB-1", "widget", "shelf 4"))
     val L = codecPrism[Sku].fields(_.code, _.label).record
 
-    val out = L.place((code = "CD-2", label = "gadget"))(record).toOption.get
+    val out = L.place((code = "CD-2", label = "gadget"))(record).accepted
 
     val codePos = skuSchema.getField("code").pos
     val labelPos = skuSchema.getField("label").pos
@@ -71,7 +71,7 @@ class NamedTupleSpellingSpec extends Specification:
     val record = skuRecord(Sku("AB-1", "widget", "shelf 4"))
     val L = codecPrism[Sku].fields(_.code, _.label, _.note).record
 
-    val out = L.place((code = "CD-2", label = "gadget", note = "shelf 9"))(record).toOption.get
+    val out = L.place((code = "CD-2", label = "gadget", note = "shelf 9"))(record).accepted
 
     (out.get(skuSchema.getField("code").pos).toString === "CD-2")
       .and(out.get(skuSchema.getField("label").pos).toString === "gadget")
@@ -232,7 +232,7 @@ object NamedTupleSpellingSpec:
   lazy val skuSchema: org.apache.avro.Schema = summon[AvroCodec[Sku]].schema
 
   def skuRecord(s: Sku): GenericRecord =
-    summon[AvroCodec[Sku]].encode(s).asInstanceOf[GenericRecord]
+    summon[AvroCodec[Sku]].encode(s).accepted.asInstanceOf[GenericRecord]
 
   /** 23 fields — one past the last arity that has a `TupleN` spelling, so `.fields` over all of
     * them is spelled as a `*:` cons chain and built by hearth's `Tuple.fromArray` branch.
