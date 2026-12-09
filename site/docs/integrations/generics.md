@@ -8,7 +8,7 @@ macros — `lens`, `prism`, and `plate` — inspect your case classes and enums 
 typeclass to summon, no per-field wiring to keep in sync as the type evolves.
 What they generate is the same `new S(...)` construction and pattern match you'd
 have typed yourself, so a derived optic runs as fast as a hand-written one (it
-matches Monocle's specialised classes — see the [benchmarks](benchmarks.md))
+matches Monocle's specialised classes — see the [benchmarks](../benchmarks.md))
 while collapsing to a single readable line.
 
 And because each macro returns an ordinary `Optic` value, the payoff goes beyond
@@ -183,7 +183,7 @@ hand-written optic — across carriers, so you build a deep accessor out of smal
 derived pieces rather than spelling the traversal by hand:
 `prism[Event, Event.Purchase].andThen(lens[Purchase](_.amount))`. The
 cross-carrier bridging is automatic; see
-[Concepts → Cross-family](concepts.md#cross-family-andthen-across-carriers).
+[Composition → Cross-family](../decisions/composition.md#cross-family-andthen-across-carriers).
 
 **Your own functions.** The focus is an ordinary value, so `.modify`,
 `.foldMap`, and friends take *your* domain functions directly — a pricing rule,
@@ -194,11 +194,11 @@ left-to-right pipeline instead of nested `copy` calls.
 **The wire.** Pair a derived optic with a serialization codec and the same
 `.get` / `.replace` / `.modify` vocabulary spans the gap between your domain
 types and their on-the-wire form: decode once, transform through optics,
-re-encode — or, with [eo-circe](integrations/circe.md) / [eo-avro](integrations/avro.md), edit the encoded
+re-encode — or, with [eo-circe](circe.md) / [eo-avro](avro.md), edit the encoded
 form in place and never fully decode at all.
 
 Put together, that turns a request handler into a short pipeline. The
-**persist-and-stamp** recipe ([Cookbook → Effect threading](cookbook/effect-threading.md#persist-and-stamp-decode-free)) is the
+**persist-and-stamp** recipe ([Cookbook → Effect threading](../cookbook/effect-threading.md#persist-and-stamp-decode-free)) is the
 canonical shape — decode a PUT body into a domain object, store it effectfully,
 stamp the database-assigned id back on with a derived id-lens, and re-encode the
 result: the whole handler reads as `decode → store → stamp → encode`.
@@ -358,8 +358,8 @@ The derived instance backs `Plated.everywhere[S]` (and `Plated.everywhereIn[S, T
 to keep a specific root sort `T <: S` on a union plate) — a composable `Modify`
 that lifts any downstream optic to *every* depth, so
 `everywhere[S].andThen(prism).modify(f)` rewrites that focus across the whole
-tree. See [Optics → Modify](optics.md#modify) and the
-[Cookbook recipe](cookbook/navigating-structures.md#visit-across-whole-trees).
+tree. See [Optics → Modify](../optics/modify.md) and the
+[Cookbook recipe](../cookbook/navigating-structures.md#visit-across-whole-trees).
 
 ```scala
 import dev.constructive.eo.generics.plate
@@ -433,8 +433,8 @@ renameVarsInStm(block)
 ```
 
 Works on enums, sealed hierarchies, recursive case classes, and union types. See
-the [cookbook Plated recipe](cookbook/navigating-structures.md#visit-across-whole-trees) for a worked, runnable
-example, and the [Spark integration](integrations/spark.md)
+the [cookbook Plated recipe](../cookbook/navigating-structures.md#visit-across-whole-trees) for a worked, runnable
+example, and the [Spark integration](spark.md)
 for a Multiplate over an existing carrier (`DataType | StructField`).
 
 ## Macro errors

@@ -55,7 +55,7 @@ optic composes across the seam through the same `.andThen` as
 everything else on this page. When you need a Prism the macro can't
 express — a validating match, a normalising re-build — the
 hand-rolled `Prism[S, A](sel, emb)` constructor takes the match
-explicitly; see [Generics → `prism[S, A]`](../generics.md) for what
+explicitly; see [Generics → `prism[S, A]`](../integrations/generics.md) for what
 the derivation covers (enums, sealed traits, union types) and the
 full story on the NamedTuple focus.
 
@@ -115,10 +115,10 @@ to a fixpoint. `plate[S]` descends into direct `S` fields, containers
 (`Option[S]`, `List[S]`, `Vector[S]`, `ArraySeq[S]`, `Seq[S]`, `Array[S]`,
 or any `F[S]: Traverse`), and Scala 3 union types — `plate[Stm | Expr | Var]`,
 O'Connor's *Multiplate* (see
-[Generics → Multiplate families](../generics.md#multiplate-families)),
+[Generics → Multiplate families](../integrations/generics.md#multiplate-families)),
 rewritten at one root sort via `Plated.everywhereIn` — leaving non-`S`
 fields like `Lam`'s `bind: String` as skeleton. See
-[Generics → `plate[S]`](../generics.md).
+[Generics → `plate[S]`](../integrations/generics.md).
 
 **Source:** Mitchell & Runciman — *Uniform Boilerplate and List
 Processing* (Uniplate),
@@ -206,7 +206,7 @@ The focus arrives in selector order, so `nt.quantity` and
 `nt.price` are named — the lambda reads like the business rule it
 encodes. The same `lineValue` optic also writes (`.modify` to
 re-price every line); the fold is just the read-side escape. See
-[Generics → Multi-field Lens](../generics.md) for the full treatment
+[Generics → Multi-field Lens](../integrations/generics.md) for the full treatment
 of the NamedTuple focus.
 
 **Source:** eo internal; fold framing from Penner — *Optics
@@ -217,7 +217,7 @@ By Example* ch. 7, <https://leanpub.com/optics-by-example/>.
 A `Lens` sees one value; a `Traversal` visits a container's elements.
 `Indexed` addresses a fixed index space, while `MultiFocus[F]`
 supports container traversal and aggregation. The two recipes below
-show that distinction; see the [MultiFocus reference](../multifocus.md).
+show that distinction; see the [MultiFocus reference](../optics/multifocus.md).
 
 ### Recipe A — Adjust a fixed-index configuration
 
@@ -272,7 +272,7 @@ open. For effectful per-element rewrites, use container traversal.
 
 For nested environment/channel settings, type-changing writes, and
 labelled sensor grids that retain per-row metadata, continue with
-[Indexed: Grates and Glasses](../indexed.md).
+[Indexed: Grates and Glasses](../optics/indexed.md).
 
 **Source:** Penner — *Grate: yet another optic*,
 <https://chrispenner.ca/posts/grate>.
@@ -349,7 +349,7 @@ val stdDev   = math.sqrt(variance)
   can express.
 
 Why distinct flavours, rather than one derived automatically? The
-[MultiFocus reference](../multifocus.md#why-two-collect-variants) has
+[MultiFocus reference](../optics/multifocus.md#why-two-collect-variants) has
 the answer.
 
 **Sources:** Penner — *Kaleidoscopes: lenses that never die*,

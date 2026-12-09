@@ -523,7 +523,7 @@ Two usage modes — pick deliberately:
   the `Json` and read/write individual fields through
   `codecPrism`, and let the consuming code follow the standard
   doctrine —
-  [consume via capability, construct via optic](../capabilities.md).
+  [consume via capability, construct via optic](../decisions/capabilities.md).
 
 Signatures demand the weakest capability that covers what they do;
 the prism *is* the evidence, so the `Json` holder slots into
@@ -553,7 +553,7 @@ json.write[String, JsonFailure](_.toUpperCase).map(_.noSpacesSortKeys)
 ```
 
 The same consumer serves the mode-1 materialised model unchanged —
-an [eo-generics lens](../generics.md) on the case class, lifted with
+an [eo-generics lens](generics.md) on the case class, lifted with
 `.conditional[E]`, is equally valid evidence, which is also the natural
 way to unit-test it.
 

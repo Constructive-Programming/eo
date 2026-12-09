@@ -247,7 +247,7 @@ new String(planP.replace("pro")(userBytes), "UTF-8") // write it back, siblings 
 ```
 
 The consuming code then follows the standard doctrine —
-[consume via capability, construct via optic](../capabilities.md).
+[consume via capability, construct via optic](../decisions/capabilities.md).
 Signatures demand the weakest capability that covers what they do;
 the prism *is* the evidence, so the byte holder slots into functions
 that never name the optic or the wire format:
@@ -282,7 +282,7 @@ new String(upgradePlan(userBytes), "UTF-8")
 ```
 
 And the same consumers serve the mode-1 materialised model unchanged —
-an [eo-generics lens](../generics.md) on the case class is equally
+an [eo-generics lens](generics.md) on the case class is equally
 valid evidence, which is also the natural way to unit-test them:
 
 ```scala mdoc:silent

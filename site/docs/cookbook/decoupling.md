@@ -135,7 +135,7 @@ prefer that form on hot paths.
 traversals only, and the optic travels as an explicit argument.
 Most functions need even less: "something I can fold `Double`s out
 of", "something I can rewrite `Double`s through". The
-[capability traits](../capabilities.md) — `CanGet`, `CanGetOption`,
+[capability traits](../decisions/capabilities.md) — `CanGet`, `CanGetOption`,
 `CanModify`, `CanFold`, … — are exactly those contracts as proper
 types, so the optic arrives as **`using` evidence** and the subject
 type stays fully generic. This is the article's
@@ -198,7 +198,7 @@ matching typeclass on the carrier (`ForgetfulFold[F]`,
 `PartialAccessor[F]`, `ForgetfulFunctor[F]`, `Accessor[F]`,
 `ReverseAccessor[F]`) — a signature can still take `Optic[…, F]`
 plus the gate directly when it genuinely needs the carrier; see
-[Capabilities](../capabilities.md) for the full matrix, the coherence
+[Capabilities](../decisions/capabilities.md) for the full matrix, the coherence
 rules, and the using-clause ordering footgun that page documents
 for hand-written gate signatures.
 

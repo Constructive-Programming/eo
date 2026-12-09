@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the isometric 3-axis optic-family taxonomy SVG for site/docs/optics.md.
+"""Generate the isometric 3-axis optic-family taxonomy SVG for site/docs/optics/README.md.
 
 Axes:
   u (lower-right)  : FOCUS nature   — total, fallible, multiple   (the ReadCompose join lattice)

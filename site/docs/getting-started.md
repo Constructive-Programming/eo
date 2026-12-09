@@ -118,22 +118,22 @@ locally {
 (An optic known only at the generic `Optic[…, F]` type — a
 cross-carrier composition, a `Traversal` — is bound as a `given`
 instead, and the capability derives from it on the spot; see
-[Capabilities](capabilities.md).)
+[Capabilities](decisions/capabilities.md).)
 
 This is the library's core habit: use capabilities to write truly
 modular, de-coupled code by passing optics along as proof of
 capability contracts across modules. Deep dive:
-[Capabilities](capabilities.md).
+[Capabilities](decisions/capabilities.md).
 
 ## Learn More
 
 - If you want to understand what a *carrier* is and why one trait
-  backs every optic family, read [Concepts](concepts.md).
+  backs every optic family, read [Library Decisions](decisions/README.md).
 - If the capability contract above is the part that hooked you,
-  [Capabilities](capabilities.md) has the full matrix and the
+  [Capabilities](decisions/capabilities.md) has the full matrix and the
   coherence rules.
 - If you want the per-family tour with the kind of optic you'd
-  reach for in each situation, read [Optics reference](optics.md).
+  reach for in each situation, read [Optics reference](optics/README.md).
 - If you'd rather start from a task — "edit one branch",
   "batch-load nested IDs" — the [Cookbook](cookbook/README.md) opens with
   a task index that maps straight to runnable recipes.

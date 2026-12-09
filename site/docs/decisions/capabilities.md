@@ -109,7 +109,7 @@ reschedule("retro", Duration.ofMinutes(30))(standup)
 
 Every concrete optic class **implements** its capabilities directly, so a capability call on
 a Lens, Prism, Getter, … dispatches straight into the same fused method a direct call uses —
-no wrapper, no allocation (see [Benchmarks](benchmarks.md#capability-dispatch)). Optics that
+no wrapper, no allocation (see [Benchmarks](../benchmarks.md#capability-dispatch)). Optics that
 implement no capability directly — results of generic composition, and the concrete
 `Traversal` class, which declares no capability mixins yet — are served by a **derived
 given** in each capability's companion instead — a thin wrapper delegating to the same
@@ -171,7 +171,7 @@ with a `ForgetfulFold` instance.
 ### Writes that can fail: `CanWrite`
 
 `CanWrite[S, E, A]` is the capability of a fallible optic (see
-[Writes that can fail](concepts.md#writes-that-can-fail)): an alias of
+[Writes that can fail](../optics/fallible.md)): an alias of
 `CanModifyP[S, Conditional[E, S], A, Conditional[E, A]]`, so any fallible optic in scope provides it.
 `s.write[A, E](f)` returns the new `S`, or the `Rejection` saying why the write was refused;
 `f` may itself refuse by returning `Conditional.reject(e)`.
@@ -289,4 +289,4 @@ In a hot inner loop where the optic is statically known, call the concrete optic
 the fused members and `inline` composition are the fastest path, and a capability bound
 through the *derived given* pays a per-summon wrapper. On concrete optics the capability
 methods **are** the fused members, so ordinary API seams lose nothing. Numbers:
-[capability dispatch benchmarks](benchmarks.md#capability-dispatch).
+[capability dispatch benchmarks](../benchmarks.md#capability-dispatch).

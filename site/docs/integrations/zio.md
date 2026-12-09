@@ -233,7 +233,7 @@ zio-json arrays, and `BinaryCodec` payloads all speak `Chunk`). zio
 ships no cats instances — the orphan `Traverse[Chunk]` given belongs
 to zio-interop-cats — so these are **constructors** over private
 adapters, per the
-[constructor-not-given doctrine](../capabilities.md#cats-containers-as-capability-evidence):
+[constructor-not-given doctrine](../decisions/capabilities.md#cats-containers-as-capability-evidence):
 
 ```scala mdoc
 import dev.constructive.eo.zio.Chunks
@@ -336,7 +336,7 @@ text.andThen(JsonValues.field("name")).andThen(JsonValues.str)
 `JsonCodec[A].stringPrism` is the typed wire face — the same shape as
 [`AvroJson`](avro.md) and the kyo byte faces.
 
-Both kits also ship `atField(name)`, the [`At`](../optics.md)-shaped
+Both kits also ship `atField(name)`, the [`At`](../optics/README.md)-shaped
 sibling of `field`: its focus is the `Option` at that name, so a write
 can **create or delete** the field, which `field` structurally cannot
 (its focus is the value, so an absent field is a miss and misses pass
