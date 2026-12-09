@@ -45,8 +45,8 @@ class AvroJsonBridgeSpec extends Specification:
     val clickAvro = codecPrism[Envelope].field(_.click)
     val clickJson = JsoniterPrism.path[Click]("$.click")
 
-    // The click placeholder must be a VALID Click encoding — the Affine write decodes the
-    // current focus before splicing (a Hit carries the span AND the decoded value).
+    // `create` writes the click at the path whatever is there (it decodes nothing), so the
+    // placeholder need not be a valid Click; a write that cannot land keeps the template.
     val template: Array[Byte] =
       """{"schema":"click-v1","click":{"url":"","ts":0},"note":"static"}""".getBytes("UTF-8")
 
@@ -54,7 +54,7 @@ class AvroJsonBridgeSpec extends Specification:
 
     // ---- the bridge: Avro slice-decode → JSON splice-encode ----
     val out: Array[Byte] = clickAvro.getOption(avroBytes) match
-      case Some(click) => clickJson.replace(click)(template)
+      case Some(click) => clickJson.create(click)(template).getOrElse(template)
       case None        => template
 
     val bridgedOk = str(out) ===
@@ -82,7 +82,7 @@ class AvroJsonBridgeSpec extends Specification:
 
     BridgeFixtures.rootDecodes.set(0)
     val out = idAvro.getOption(avroBytes) match
-      case Some(id) => idJson.replace(id)(template)
+      case Some(id) => idJson.create(id)(template).getOrElse(template)
       case None     => template
 
     (str(out) === """{"envelopeId":"env-9","v":1}""")

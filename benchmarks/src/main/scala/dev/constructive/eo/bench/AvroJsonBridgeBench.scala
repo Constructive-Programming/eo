@@ -91,11 +91,15 @@ class AvroJsonBridgeBench extends JmhDefaults:
   @Benchmark def eoClickToJson: Array[Byte] =
     val withClick = clickPrism.getOption(envelopeBytes) match
       case Some(click) =>
-        AvroJsonBridgeBench.clickJson.replace(click)(AvroJsonBridgeBench.clickTemplate)
+        AvroJsonBridgeBench
+          .clickJson
+          .create(click)(AvroJsonBridgeBench.clickTemplate)
+          .getOrElse(AvroJsonBridgeBench.clickTemplate)
       case None => AvroJsonBridgeBench.clickTemplate
     partnerPrism.getOption(envelopeBytes) match
-      case Some(partner) => AvroJsonBridgeBench.partnerJson.replace(partner)(withClick)
-      case None          => withClick
+      case Some(partner) =>
+        AvroJsonBridgeBench.partnerJson.create(partner)(withClick).getOrElse(withClick)
+      case None => withClick
 
   // ---- wide record → 2-scalar summary (branch ≪ object) ---------------
 
@@ -112,11 +116,15 @@ class AvroJsonBridgeBench extends JmhDefaults:
   @Benchmark def eoWideToJson: Array[Byte] =
     val withId = AvroJsonBridgeBench.conversionIdPrism.getOption(wideBytes) match
       case Some(id) =>
-        AvroJsonBridgeBench.conversionIdJson.replace(id)(AvroJsonBridgeBench.wideTemplate)
+        AvroJsonBridgeBench
+          .conversionIdJson
+          .create(id)(AvroJsonBridgeBench.wideTemplate)
+          .getOrElse(AvroJsonBridgeBench.wideTemplate)
       case None => AvroJsonBridgeBench.wideTemplate
     countryPrism.getOption(wideBytes) match
-      case Some(country) => AvroJsonBridgeBench.countryJson.replace(country)(withId)
-      case None          => withId
+      case Some(country) =>
+        AvroJsonBridgeBench.countryJson.create(country)(withId).getOrElse(withId)
+      case None => withId
 
   // ---- reverse: JSON click message → envelope (branch ≈ object) -------
 
@@ -174,9 +182,9 @@ object AvroJsonBridgeBench:
   val conversionIdJson = JsoniterPrism.path[String]("$.conversionId")
   val countryJson = JsoniterPrism.path[String]("$.country")
 
-  /** Static output templates. Placeholders are VALID encodings of their branch types (the Affine
-    * write decodes the current focus before splicing), built once from the naive codecs so the
-    * field order matches the `writeToArray` output byte-for-byte.
+  /** Static output templates, built once from the naive codecs so the field order matches the
+    * `writeToArray` output byte-for-byte. The `eo*` rows fill them with `create`, which writes at
+    * the path without decoding the placeholder; every path is present, so it never refuses.
     */
   val clickTemplate: Array[Byte] =
     writeToArray(

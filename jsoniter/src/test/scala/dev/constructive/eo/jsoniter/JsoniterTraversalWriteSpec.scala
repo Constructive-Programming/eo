@@ -2,20 +2,22 @@ package dev.constructive.eo
 package jsoniter
 
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, JsonWriter}
+import dev.constructive.eo.data.{Conditional, ConditionalMode}
 
+import JsoniterFixtures.{refusals, written}
 import SpecCodecs.given
 
-/** Phase-2 write spec for `JsoniterTraversal`. Exercises:
+/** Write spec for `JsoniterTraversal`. Exercises:
   *
   *   - `.modify` over a wildcard path splices EVERY element in one pass, siblings preserved
   *   - length-changing encodings (longer and shorter) shift the following spans correctly
   *   - `.modify(identity)` is byte-equivalent for canonical encodings
-  *   - empty / missing arrays pass the input through by reference
-  *   - elements whose decode refuses are dropped from the focus set and stay byte-untouched, while
-  *     the decodable elements around them still splice (span↔foci alignment)
+  *   - an empty array writes nothing (the input itself); a missing one is refused (`Strict`) or
+  *     passed through by reference (`Lenient`)
+  *   - writes are all-or-nothing: an element whose decode, encode or the caller's function refuses
+  *     refuses the whole write with every element's failure, never a partially written document
   *   - nested wildcard paths (`\$.outer[*].inner`) write each element's sub-field
-  *
-  * `.modify` lights up via `mfFunctor[PSVec]` — the splice lives in the optic's `from`.
+  *   - `create` overwrites every element, decodable or not
   */
 
 class JsoniterTraversalWriteSpec extends Specification:
@@ -24,65 +26,82 @@ class JsoniterTraversalWriteSpec extends Specification:
   private def str(b: Array[Byte]): String = new String(b, "UTF-8")
 
   private val sample = bytes("""{"items":[1,2,3,4,5],"empty":[],"name":"alice"}""")
+  private val itemsT = JsoniterTraversal.path[Long]("$.items[*]")
+  private val items = List(PathStep.Field("items"), PathStep.Wildcard)
 
   "JsoniterTraversal .modify: every wildcard element spliced, siblings preserved" >> {
-    val itemsT = JsoniterTraversal.path[Long]("$.items[*]")
-    str(itemsT.modify(_ * 10)(sample)) ===
+    str(itemsT.modify(_ * 10)(sample).written) ===
       """{"items":[10,20,30,40,50],"empty":[],"name":"alice"}"""
   }
 
   "JsoniterTraversal .modify: longer and shorter encodings shift subsequent spans" >> {
-    val itemsT = JsoniterTraversal.path[Long]("$.items[*]")
-    val longer = str(itemsT.modify(_ + 1000)(sample)) ===
+    val longer = str(itemsT.modify(_ + 1000)(sample).written) ===
       """{"items":[1001,1002,1003,1004,1005],"empty":[],"name":"alice"}"""
     val wide = bytes("""{"items":[100,200,300],"name":"bob"}""")
-    val shorter = str(itemsT.modify(_ / 100)(wide)) === """{"items":[1,2,3],"name":"bob"}"""
+    val shorter = str(itemsT.modify(_ / 100)(wide).written) === """{"items":[1,2,3],"name":"bob"}"""
     longer.and(shorter)
   }
 
   "JsoniterTraversal .modify(identity): byte-equivalent for canonical encodings" >> {
-    val itemsT = JsoniterTraversal.path[Long]("$.items[*]")
-    itemsT.modify(identity[Long])(sample).toSeq === sample.toSeq
+    itemsT.modify(identity[Long])(sample).written.toSeq === sample.toSeq
   }
 
-  "JsoniterTraversal .modify: empty / missing arrays pass through by reference" >> {
+  "JsoniterTraversal .modify: an empty array writes nothing; a missing one follows the mode" >> {
     val emptyT = JsoniterTraversal.path[Long]("$.empty[*]")
     val missingT = JsoniterTraversal.path[Long]("$.absent[*]")
-    ((emptyT.modify(_ * 10)(sample) eq sample) === true)
-      .and((missingT.modify(_ * 10)(sample) eq sample) === true)
+    val lenient = missingT.withConditionalMode(ConditionalMode.Lenient)
+    ((emptyT.modify(_ * 10)(sample) == sample) === true)
+      .and((lenient.modify(_ * 10)(sample) == sample) === true)
+      .and(
+        missingT.modify(_ * 10)(sample).refusals ===
+          List(JsoniterFailure.PathMissing(List(PathStep.Field("absent"))))
+      )
   }
 
-  "JsoniterTraversal .modify: undecodable elements stay untouched, the rest splice" >> {
+  // covers: the lenient-decode bug class of #117 on the traversal — an element that does not
+  //   decode is a read failure in BOTH modes: the whole write is refused, not written around
+  "JsoniterTraversal .modify: an undecodable element refuses the whole write, in both modes" >> {
     val mixed = bytes("""{"items":[1,"x",3],"name":"carol"}""")
-    val itemsT = JsoniterTraversal.path[Long]("$.items[*]")
-    str(itemsT.modify(_ * 2)(mixed)) === """{"items":[2,"x",6],"name":"carol"}"""
+    forall(ConditionalMode.values.toList) { m =>
+      itemsT.withConditionalMode(m).modify(_ * 2)(mixed).refusals must beLike {
+        case List(JsoniterFailure.DecodeFailed(`items`, _)) => ok
+      }
+    }
+  }
+
+  "JsoniterTraversal .modify: an element without the focus — Strict refuses, Lenient keeps it" >> {
+    val ragged = bytes("""{"outer":[{"inner":"a"},{"keep":2},{"inner":"c"}]}""")
+    val innerT = JsoniterTraversal.path[String]("$.outer[*].inner")
+    val inner = List(PathStep.Field("outer"), PathStep.Wildcard, PathStep.Field("inner"))
+    (innerT.modify(_.toUpperCase)(ragged).refusals === List(JsoniterFailure.PathMissing(inner)))
+      .and(
+        str(
+          innerT.withConditionalMode(ConditionalMode.Lenient).modify(_.toUpperCase)(ragged).written
+        ) ===
+          """{"outer":[{"inner":"A"},{"keep":2},{"inner":"C"}]}"""
+      )
   }
 
   "JsoniterTraversal .modify: nested wildcard path writes each element's sub-field" >> {
     val nested = bytes("""{"outer":[{"inner":"a","keep":1},{"inner":"b","keep":2}]}""")
     val innerT = JsoniterTraversal.path[String]("$.outer[*].inner")
-    str(innerT.modify(_.toUpperCase)(nested)) ===
+    str(innerT.modify(_.toUpperCase)(nested).written) ===
       """{"outer":[{"inner":"A","keep":1},{"inner":"B","keep":2}]}"""
   }
 
   "JsoniterTraversal round-trip: read after write yields the new values" >> {
     import cats.instances.list.given
-    val itemsT = JsoniterTraversal.path[Long]("$.items[*]")
-    val written = itemsT.modify(_ * 10)(sample)
+    val written = itemsT.modify(_ * 10)(sample).written
     itemsT.foldMap(List(_))(written) === List(10L, 20L, 30L, 40L, 50L)
   }
 
-  // covers: JsoniterTraversal.from's `catch NonFatal(_) => ()` write arm — pinned as INTENDED by
-  //   docs/research/2026-09-22-exception-audit.md (class C), until the failure-typed write carrier
-  //   lands (issue #117; `Optic.from` is total by type). An element whose ENCODE refuses keeps its
-  //   ORIGINAL bytes while its siblings are written, so a PARTIALLY applied write still reports
-  //   success;
-  //   when every element refuses, the payload comes back byte-identical. Note the asymmetry with
-  //   the decode-failure example above: a decode failure DROPS the element from the focus set, an
-  //   encode failure does not.
-  "JsoniterTraversal .modify: an element that fails to ENCODE keeps its original bytes" >> {
-    // Local given shadows JsonCodecMaker's Long codec at this call site: decodes everything,
-    // refuses to encode odd values.
+  // covers: the #117 flip of the old pin (an element whose ENCODE refused kept its original bytes
+  //   while its siblings were written, and the partial write reported success). Writes are now
+  //   all-or-nothing: every refusal — the codec's EncodeRefused and the caller's own — is collected
+  //   in focus order into ONE rejection, and no partially written document is returned.
+  "JsoniterTraversal .modify: every refusal is collected, nothing is written" >> {
+    // Local given shadows the spec's Long codec at this call site: decodes everything, refuses to
+    // encode odd values.
     given oddCodec: JsonValueCodec[Long] = new JsonValueCodec[Long]:
       def decodeValue(in: JsonReader, default: Long): Long = in.readLong()
       def encodeValue(value: Long, out: JsonWriter): Unit =
@@ -90,14 +109,28 @@ class JsoniterTraversalWriteSpec extends Specification:
         else throw new IllegalArgumentException(s"refuses to encode $value")
       def nullValue: Long = 0L
 
-    val itemsT = JsoniterTraversal.path[Long]("$.items[*]")
-    // 1->_2_ encodes, 2->_3_ REFUSES (element 2 keeps the bytes of its ORIGINAL 2), 3->_4_ encodes.
-    val partial = str(itemsT.modify(_ + 1)(bytes("""{"items":[1,2,3]}""")))
-    // Every new value is odd => each splice refuses => the payload is untouched.
-    val allRefused = str(itemsT.modify(_ * 2 - 1)(bytes("""{"items":[1,2,3]}""")))
+    val oddT = JsoniterTraversal.path[Long]("$.items[*]")
+    val doc = bytes("""{"items":[1,2,3]}""")
+    def refused(n: Long) = JsoniterFailure.EncodeRefused(
+      items,
+      new IllegalArgumentException(s"refuses to encode $n"),
+    )
+    val veto = JsoniterFailure.PathMissing(List(PathStep.Field("veto")))
+    // 1->2 encodes, 2->3 refuses, 3->4 encodes: one refusal, nothing written.
+    (oddT.modify(_ + 1)(doc).refusals === List(refused(3)))
+      // Every new value is odd: every element's refusal, in element order.
+      .and(oddT.modify(_ * 2 - 1)(doc).refusals === List(refused(1), refused(3), refused(5)))
+      // The caller's own refusal joins the codec's, in focus order.
+      .and(
+        oddT.modify(n => if n == 1 then Conditional.reject(veto) else n + 1)(doc).refusals ===
+          List(veto, refused(3))
+      )
+  }
 
-    (partial === """{"items":[2,2,4]}""")
-      .and(allRefused === """{"items":[1,2,3]}""")
+  "JsoniterTraversal .create: overwrites every element, decodable or not" >> {
+    val mixed = bytes("""{"items":[1,"x",3]}""")
+    (str(itemsT.create(7L)(mixed).written) === """{"items":[7,7,7]}""")
+      .and(itemsT.create(7L)(bytes("""{"other":1}""")).refusals.nonEmpty === true)
   }
 
 end JsoniterTraversalWriteSpec

@@ -5,6 +5,7 @@ import dev.constructive.eo.optics.Optic.*
 import dev.constructive.eo.optics.Traversal
 import java.util.Arrays
 
+import JsoniterFixtures.{refusals, written}
 import SpecCodecs.given
 
 /** Write-semantics pins for the JSON byte optics — born from the 2026-07-04 expert review. These
@@ -16,8 +17,8 @@ import SpecCodecs.given
   *     not on raw bytes. Bytes OUTSIDE the focused span (whitespace, sibling formatting) are never
   *     touched.
   *   - the Affine write decodes the current focus before splicing — `.replace` onto a span whose
-  *     current value doesn't decode as `A` is a Miss pass-through, so templates must carry VALID
-  *     placeholder encodings.
+  *     current value doesn't decode as `A` is refused (`DecodeFailed`, in either mode); `create`
+  *     writes over it.
   *   - same-carrier composition (`JsoniterTraversal[List[A]].andThen(Traversal.each)`) is
   *     write-capable end to end — the review flagged it as advertised-but-untested.
   */
@@ -35,19 +36,22 @@ class JsoniterWriteSemanticsSpec extends Specification:
   "modify(identity) canonicalises the focused slice; bytes outside the span are untouched" >> {
     val nonCanonical = bytes("""{"id":1e0,  "name":"x"}""")
     val idP = JsoniterPrism.path[Double]("$.id")
-    val out = idP.modify(identity[Double])(nonCanonical)
+    val out = idP.modify(identity[Double])(nonCanonical).written
     (str(out) === """{"id":1.0,  "name":"x"}""")
       .and(Arrays.equals(out, nonCanonical) === false)
   }
 
-  // covers: replace requires a DECODABLE current focus — an invalid placeholder is a Miss and
-  //   the write passes through by reference (the documented template precondition)
-  "replace onto an undecodable current focus: Miss pass-through by reference" >> {
+  // covers: replace is a partial put — it writes where the focus reads. An invalid placeholder
+  //   is refused with DecodeFailed (no longer a silent pass-through, #117); create overwrites it
+  "replace onto an undecodable current focus is refused; create overwrites it" >> {
     val template = bytes("""{"id":{},"name":"x"}""")
     val idP = JsoniterPrism.path[Double]("$.id")
-    ((idP.replace(9.5)(template) eq template) === true)
+    (idP.replace(9.5)(template).refusals must beLike {
+      case List(JsoniterFailure.DecodeFailed(List(PathStep.Field("id")), _)) => ok
+    })
+      .and(str(idP.create(9.5)(template).written) === """{"id":9.5,"name":"x"}""")
       .and(
-        str(idP.replace(9.5)(bytes("""{"id":0.0,"name":"x"}"""))) ===
+        str(idP.replace(9.5)(bytes("""{"id":0.0,"name":"x"}""")).written) ===
           """{"id":9.5,"name":"x"}"""
       )
   }
@@ -55,14 +59,15 @@ class JsoniterWriteSemanticsSpec extends Specification:
   // covers: same-carrier andThen — byte traversal composed with the core each-traversal reads
   //   AND writes through both layers (the mfAssocPSVec composition the JsoniterTraversal doc
   //   advertises; previously untested for writes)
-  "JsoniterTraversal[List[A]].andThen(Traversal.each): composed read and write" >> {
+  "JsoniterTraversal[List[A]].andThen(Traversal.each.conditional): composed read and write" >> {
     import cats.instances.long.given
     val doc = bytes("""{"rows":[[1,2],[3]],"tag":"t"}""")
     val rowsT = JsoniterTraversal.path[List[Long]]("$.rows[*]")
-    val comp = rowsT.andThen(Traversal.each[List, Long])
+    val comp = rowsT.andThen(Traversal.each[List, Long].conditional[JsoniterFailure])
 
     val readOk = comp.foldMap(identity[Long])(doc) === 6L
-    val writeOk = str(comp.modify(_ * 10L)(doc)) === """{"rows":[[10,20],[30]],"tag":"t"}"""
+    val writeOk =
+      str(comp.modify(_ * 10L)(doc).written) === """{"rows":[[10,20],[30]],"tag":"t"}"""
     readOk.and(writeOk)
   }
 

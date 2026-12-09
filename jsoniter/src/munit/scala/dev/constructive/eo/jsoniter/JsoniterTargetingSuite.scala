@@ -2,7 +2,7 @@ package dev.constructive.eo.jsoniter
 
 import com.github.plokhotnyuk.jsoniter_scala.core.{readFromArray, writeToArray, JsonValueCodec}
 import com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker
-import dev.constructive.eo.data.Affine
+import dev.constructive.eo.data.{Affine, ConditionalMode}
 import dev.constructive.eo.laws.TargetingLaws
 import dev.constructive.eo.laws.discipline.TargetingTests
 import java.util.Arrays
@@ -38,7 +38,8 @@ class JsoniterTargetingSuite extends munit.DisciplineSuite:
     "Jsoniter targeting — JsoniterPrism[TargetUser].field(_.name) targets the codec's own name",
     new TargetingTests[Array[Byte], String, Affine]:
       val laws = new TargetingLaws[Array[Byte], String, Affine]:
-        val optic = JsoniterPrism[TargetUser].field(_.name)
+        val optic =
+          JsoniterFixtures.settled(JsoniterPrism[TargetUser](ConditionalMode.Lenient).field(_.name))
         def read(s: Array[Byte]) = optic.getOption(s)
         val refGet = (s: Array[Byte]) => Some(readFromArray[TargetUser](s).name)
         val refReplace = (s: Array[Byte], name: String) =>

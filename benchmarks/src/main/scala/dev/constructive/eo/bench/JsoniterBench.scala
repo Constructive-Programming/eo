@@ -7,6 +7,7 @@ import io.circe.Json
 import io.circe.parser.parse as circeParse
 
 import fixture.*
+import fixture.DomainJsoniter.Written
 
 /** `eo-jsoniter` vs `eo-circe` on the canonical [[Order]] — the cross-EO comparison the
   * `Order*Bench` baselines don't cover (those pit one backend against native/naive/monocle).
@@ -25,7 +26,13 @@ import fixture.*
   *     non-existent field, so there's no honest circe peer; this row is the byte-walker's own
   *     hit-vs-miss cost, not a cross-library comparison.
   *   - **`.replace` / `.modify` `$.id`** — jsoniter splices the byte span; eo-circe modifies the
-  *     AST and re-emits via `noSpaces`.
+  *     AST and re-emits via `noSpaces`. A jsoniter write returns `Conditional[JsoniterFailure,
+  *     Array[Byte]]`: the new document, or the `Rejection` saying why it was refused.
+  *   - **jsoniter write failures** (eo-jsoniter only): `jModifyAbsentLenient` (a miss passes the
+  *     document through, allocating nothing), `jModifyAbsentStrict` (a miss is a `Rejection` naming
+  *     the path) and `jModifyIdRejected` (a hit whose write function refuses).
+  *   - **`.modify` `$.lines[*].price`** (`jModifyPrices`) — the traversal write: every price
+  *     decoded, re-encoded and spliced in one pass, all-or-nothing.
   *
   * `@Param size` grows the surrounding document so the parse cost (circe) climbs while the
   * byte-walk (jsoniter) stays focus-local.
@@ -71,12 +78,26 @@ class JsoniterBench extends JmhDefaults:
 
   // ---- .replace / .modify $.id --------------------------------------
 
-  @Benchmark def jReplaceId: Array[Byte] = DomainJsoniter.idPrism.replace(99L)(bytes)
+  @Benchmark def jReplaceId: Written[Array[Byte]] = DomainJsoniter.idPrism.replace(99L)(bytes)
 
   @Benchmark def cReplaceId: String =
     DomainCirce.idPrism.create(99L)(json).getOrElse(Json.Null).noSpaces
 
-  @Benchmark def jModifyId: Array[Byte] = DomainJsoniter.idPrism.modify(_ * 10)(bytes)
+  @Benchmark def jModifyId: Written[Array[Byte]] = DomainJsoniter.idPrism.modify(_ * 10)(bytes)
 
   @Benchmark def cModifyId: String =
     DomainCirce.idPrism.modify(_ * 10)(json).getOrElse(Json.Null).noSpaces
+
+  // ---- jsoniter write failures and the traversal write --------------
+
+  @Benchmark def jModifyAbsentLenient: Written[Array[Byte]] =
+    DomainJsoniter.absentPrism.modify(_ + 1)(bytes)
+
+  @Benchmark def jModifyAbsentStrict: Written[Array[Byte]] =
+    DomainJsoniter.absentPrismStrict.modify(_ + 1)(bytes)
+
+  @Benchmark def jModifyIdRejected: Written[Array[Byte]] =
+    DomainJsoniter.idPrism.modify(DomainJsoniter.refuseId)(bytes)
+
+  @Benchmark def jModifyPrices: Written[Array[Byte]] =
+    DomainJsoniter.pricesTraversal.modify(_ * 2)(bytes)

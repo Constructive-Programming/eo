@@ -3,14 +3,17 @@ package dev.constructive.eo.jsoniter
 import scala.annotation.publicInBinary
 
 import com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec
+import dev.constructive.eo.data.ConditionalMode
 
 /** The string-path constructors of eo-jsoniter's optics, written once for [[JsoniterPrism]] and
   * [[JsoniterTraversal]]: `fromPath` for a path known only at runtime, `path` for a literal one.
   * Path syntax: `$`, dotted field names (`$.foo.bar`), array indices (`$[0]`) and — in a traversal
-  * only — the `[*]` wildcard. See [[PathParser]] for the full grammar.
+  * only — the `[*]` wildcard. See [[PathParser]] for the full grammar. Both take a trailing
+  * [[dev.constructive.eo.data.ConditionalMode]], `Strict` by default: what a write that finds no
+  * focus returns.
   */
 abstract class JsoniterPathConstructors[O[_]] private[jsoniter] (
-    build: [A] => (List[PathStep], JsonValueCodec[A]) => O[A],
+    build: [A] => (List[PathStep], JsonValueCodec[A], ConditionalMode) => O[A],
     accepts: (String, List[PathStep]) => Either[String, List[PathStep]],
 ):
 
@@ -20,10 +23,11 @@ abstract class JsoniterPathConstructors[O[_]] private[jsoniter] (
   private[jsoniter] def steps(path: String): Either[String, List[PathStep]] =
     PathParser.parse(path).left.map(e => s"invalid JSONPath '$path': $e").flatMap(accepts(path, _))
 
-  @publicInBinary private[jsoniter] def fromSteps[A](steps: List[PathStep])(using
-      codec: JsonValueCodec[A]
-  ): O[A] =
-    build[A](steps, codec)
+  @publicInBinary private[jsoniter] def fromSteps[A](
+      steps: List[PathStep],
+      mode: ConditionalMode = ConditionalMode.Strict,
+  )(using codec: JsonValueCodec[A]): O[A] =
+    build[A](steps, codec, mode)
 
   /** Build the optic at a JSONPath known only at runtime, keeping the failure in the type: a path
     * that does not parse, or a `[*]` wildcard given to a prism, comes back as `Left(message)`. A
@@ -39,8 +43,10 @@ abstract class JsoniterPathConstructors[O[_]] private[jsoniter] (
     *
     * @group Constructors
     */
-  def fromPath[A](path: String)(using JsonValueCodec[A]): Either[String, O[A]] =
-    steps(path).map(fromSteps[A])
+  def fromPath[A](path: String, mode: ConditionalMode = ConditionalMode.Strict)(using
+      JsonValueCodec[A]
+  ): Either[String, O[A]] =
+    steps(path).map(fromSteps[A](_, mode))
 
   /** [[fromPath]] for a LITERAL path, checked at compile time: every path `fromPath` would reject
     * is a compile error carrying the same message, and the parsed steps are emitted as a literal,
@@ -54,5 +60,7 @@ abstract class JsoniterPathConstructors[O[_]] private[jsoniter] (
     *
     * @group Constructors
     */
-  inline def path[A](inline path: String)(using codec: JsonValueCodec[A]): O[A] =
-    ${ JsoniterPrismMacro.path[A, O]('this, 'path, 'codec) }
+  inline def path[A](inline path: String, mode: ConditionalMode = ConditionalMode.Strict)(using
+      codec: JsonValueCodec[A]
+  ): O[A] =
+    ${ JsoniterPrismMacro.path[A, O]('this, 'path, 'mode, 'codec) }

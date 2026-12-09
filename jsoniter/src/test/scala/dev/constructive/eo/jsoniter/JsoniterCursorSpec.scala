@@ -1,8 +1,10 @@
 package dev.constructive.eo
 package jsoniter
 
+import dev.constructive.eo.data.ConditionalMode
 import dev.constructive.eo.optics.Optic.*
 
+import JsoniterFixtures.{refusals, written}
 import SpecCodecs.given
 
 // Fixture ADTs at top level (mirrors the eo-generics convention for macro-facing test types).
@@ -46,17 +48,19 @@ class JsoniterCursorSpec extends Specification:
   "codecPrism root: decodes the whole document, reverseGet encodes it" >> {
     val rootP = JsoniterPrism[CursorPerson]
     (rootP.headOption(personBytes) === Some(person))
-      .and(rootP.reverseGet(person).toSeq === personBytes.toSeq)
+      .and(rootP.reverseGet(person).written.toSeq === personBytes.toSeq)
   }
 
-  "codecPrism root: replace swaps the whole document, undecodable input passes through" >> {
+  "codecPrism root: replace swaps the whole document, undecodable input is refused" >> {
     val rootP = JsoniterPrism[CursorPerson]
     val other = person.copy(name = "bob")
-    val replaced = rootP.replace(other)(personBytes)
+    val replaced = rootP.replace(other)(personBytes).written
     val garbage = """{"unrelated":true}""".getBytes("UTF-8")
     (rootP.headOption(replaced) === Some(other))
       .and(rootP.headOption(garbage) === None)
-      .and(rootP.modify(_.copy(age = 1))(garbage) === garbage)
+      .and(rootP.modify(_.copy(age = 1))(garbage).refusals must beLike {
+        case List(JsoniterFailure.DecodeFailed(Nil, _)) => ok
+      })
   }
 
   // ----- field drilling -------------------------------------------------
@@ -66,12 +70,15 @@ class JsoniterCursorSpec extends Specification:
     val pathed = JsoniterPrism.path[String]("$.address.street")
     (typed.headOption(personBytes) === Some("main st"))
       .and(typed.headOption(personBytes) === pathed.headOption(personBytes))
-      .and(str(typed.replace("elm st")(personBytes)) === str(pathed.replace("elm st")(personBytes)))
+      .and(
+        str(typed.replace("elm st")(personBytes).written) ===
+          str(pathed.replace("elm st")(personBytes).written)
+      )
   }
 
   "field write splices in place: siblings preserved" >> {
     val ageP = JsoniterPrism[CursorPerson].field(_.age)
-    val out = ageP.modify(_ + 1)(personBytes)
+    val out = ageP.modify(_ + 1)(personBytes).written
     JsoniterPrism[CursorPerson].headOption(out) === Some(person.copy(age = 43))
   }
 
@@ -82,12 +89,20 @@ class JsoniterCursorSpec extends Specification:
       .and(sugared.headOption(personBytes) === Some("main st"))
   }
 
-  "field miss: absent-in-bytes path is a pass-through" >> {
+  "field miss: absent-in-bytes path is refused (Strict) or a pass-through (Lenient)" >> {
     val zipExtP = JsoniterPrism[CursorPerson].field(_.address).field(_.zip).field(_.ext)
     val noExt = """{"name":"x","age":1,"address":{"street":"s","zip":{"code":9}}}"""
       .getBytes("UTF-8")
+    val lenient = zipExtP.withConditionalMode(ConditionalMode.Lenient)
     (zipExtP.headOption(noExt) === None)
-      .and(zipExtP.replace("0")(noExt) === noExt)
+      .and(
+        zipExtP.replace("0")(noExt).refusals === List(
+          JsoniterFailure.PathMissing(
+            List(PathStep.Field("address"), PathStep.Field("zip"), PathStep.Field("ext"))
+          )
+        )
+      )
+      .and((lenient.replace("0")(noExt) == noExt) === true)
   }
 
   // ----- at / each ------------------------------------------------------
@@ -109,8 +124,8 @@ class JsoniterCursorSpec extends Specification:
     (pricesT.foldMap(identity[Double])(basketBytes) === 7.0)
       .and(pricesT.foldMap(_ => 1)(basketBytes) === 3)
       .and(
-        str(pricesT.modify(_ * 2)(basketBytes)) ===
-          str(JsoniterTraversal.path[Double]("$.items[*].price").modify(_ * 2)(basketBytes))
+        str(pricesT.modify(_ * 2)(basketBytes).written) ===
+          str(JsoniterTraversal.path[Double]("$.items[*].price").modify(_ * 2)(basketBytes).written)
       )
   }
 
@@ -123,15 +138,16 @@ class JsoniterCursorSpec extends Specification:
 
   // ----- capabilities ---------------------------------------------------
 
-  "capability consumption: a JsoniterPrism given serves CanGetOption / CanModify evidence" >> {
-    import dev.constructive.eo.{CanGetOption, CanModify}
+  "capability consumption: a JsoniterPrism given serves CanGetOption / CanWrite evidence" >> {
+    import dev.constructive.eo.{write, CanGetOption, CanWrite}
 
     // Consumer signatures know nothing about the wire format — only the evidence.
     def readName[T](t: T)(using cg: CanGetOption[T, String]): Option[String] = cg.getOption(t)
-    def upcaseName[T](t: T)(using cm: CanModify[T, String]): T = cm.modify(_.toUpperCase)(t)
+    def upcaseName[T](t: T)(using CanWrite[T, JsoniterFailure, String]) =
+      t.write[String, JsoniterFailure](_.toUpperCase)
 
     given JsoniterPrism[String] = JsoniterPrism[CursorPerson].field(_.name)
 
     (readName(personBytes) === Some("alice"))
-      .and(readName(upcaseName(personBytes)) === Some("ALICE"))
+      .and(readName(upcaseName(personBytes).written) === Some("ALICE"))
   }
