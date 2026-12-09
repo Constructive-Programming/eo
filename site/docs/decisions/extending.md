@@ -98,8 +98,8 @@ Look at what's picked here and what's not.
   [Writes that can fail](../optics/fallible.md).
 - **Composition.** JsonPrism composes with every other optic
   family through the existing `Affine` composers. A Lens chain over
-  native Scala values joins it with `.conditional[JsonFailure]` and
-  `.andThen`; the cross-carrier machinery handles the rest, without
+  native Scala values joins it with `.andThen` (which implies
+  `.conditional[JsonFailure]`); the cross-carrier machinery handles the rest, without
   a single line of new `Composer` code in `eo-circe`.
 - **Storage.** A `JsonFocus[A]` — either a `Leaf` (a flat
   `Array[PathStep]` root-to-leaf path) or a `Fields` (a parent

@@ -54,4 +54,5 @@ abstract class WriteComposeTests[S, A, C, E] extends org.typelevel.discipline.La
     new SimpleRuleSet(
       "WriteCompose",
       "lifted lens composes" -> forAll((s: S, c: C) => laws.composeReplace(s, c)),
+      "implied lift composes" -> forAll((s: S, c: C) => laws.impliedComposeReplace(s, c)),
     )

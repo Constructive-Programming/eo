@@ -129,6 +129,6 @@ evidence and calls `s.write[A, E](f)`; see
 |-------|------|
 | [Optional](optional.md) | `ConditionalOptional[S, A, E] = Optional[S, Conditional[E, S], A, Conditional[E, A]]`, built by `Optional.conditional` |
 | [Prism](prism.md) | `ConditionalPrism[S, A, E]`, built by `Prism.conditional`: a partial read and a build that can refuse |
-| `.conditional[E]` on `Iso`, `Lens`, `Prism`, `Optional` and [Traversal](traversal.md) | a total optic that keeps its reads and passes a rejection through on write |
+| `.conditional[E]` on `Iso`, `Lens`, `Prism`, `Optional` and [Traversal](traversal.md) | a total optic that keeps its reads and passes a rejection through on write; their `andThen` into a fallible optic implies it (`lens.andThen(fallible)`) |
 | [eo-circe](../integrations/circe.md) | `JsonPrism` / `JsonTraversal` writes return `JsonFocus.Conditional = Conditional[JsonFailure, Json]` |
 | eo-laws | `ConditionalWriteLaws` and `ConditionalTraversalLaws`, run by `ConditionalWriteTests` (rule sets `ConditionalWrite` and `ConditionalTraversal`) |

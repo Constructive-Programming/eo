@@ -84,7 +84,7 @@ class ConditionalWriteSpec extends Specification:
 
   // ---- Fallible build, and the three read outcomes through a chain -----------------------------
 
-  import ConditionalFixtures.{checkedHead, port}
+  import ConditionalFixtures.{checkedHead, eachCheckedHead, port}
 
   def no[T](e: String): Conditional[String, T] = Conditional.reject(e)
 
@@ -141,4 +141,100 @@ class ConditionalWriteSpec extends Specification:
           .and(fused.getOption(s) === generic.getOption(s))
       }
       .reduce(_ and _)
+  }
+
+  // ---- A total outer ∘ a fallible inner: `.conditional[E]` implied by `andThen` ---------------
+
+  // Each overload-built composite agrees with the explicit lift on every read and write, through
+  // its fused kernels (`modify`, `getOption`) and its carrier (`to` / `from`, as a generic Optic).
+  private def agrees[S](sources: List[S], lifted: Bi[S, Int])(
+      implied: ConditionalOptional[S, Int, String]*
+  ) =
+    val writes = List[Int => Conditional[String, Int]](_ + 1, _ => 7, _ => -1, _ => no("refused"))
+    def one(o: ConditionalOptional[S, Int, String], s: S) =
+      (o.getOption(s) === lifted.getOption(s)) :: writes.flatMap { f =>
+        val expected = lifted.modify(f)(s)
+        List(o.modify(f)(s) === expected, (o: Bi[S, Int]).modify(f)(s) === expected)
+      }
+    (for o <- implied.toList; s <- sources; r <- one(o, s) yield r).reduce(_ and _)
+
+  import ConditionalFixtures.listLens
+
+  val lists = List(Nil, List(-1, 2), List(3, 4))
+  val ports = List("8080", "65535", "junk")
+  val rightL = Prism[Either[String, List[Int]], List[Int]](_.left.map(Left(_)), Right(_))
+  val reversedL = Iso[List[Int], List[Int], List[Int], List[Int]](_.reverse, _.reverse)
+
+  val firstRow = Optional[List[List[Int]], List[List[Int]], List[Int], List[Int]](
+    g => g.headOption.toRight(g),
+    (g, r) => r :: g.drop(1),
+  )
+
+  "a total outer andThen a ConditionalOptional or Affine-carrier fallible optic" >> {
+    ConditionalMode
+      .values
+      .toList
+      .map { m =>
+        val inner = checkedHead(m)
+        val generic: Bi[List[Int], Int] = inner
+        val pairs = lists.map(("x", _))
+        val eithers = Left("l") :: lists.map(Right(_))
+        val grids = Nil :: lists.map(List(_))
+        agrees(pairs, listLens.conditional[String].andThen(inner))(
+          listLens.andThen(inner),
+          listLens.andThen(generic),
+        ).and(
+          agrees(eithers, rightL.conditional[String].andThen(inner))(
+            rightL.andThen(inner),
+            rightL.andThen(generic),
+          )
+        ).and(
+          agrees(lists, reversedL.conditional[String].andThen(inner))(
+            reversedL.andThen(inner),
+            reversedL.andThen(generic),
+          )
+        ).and(
+          agrees(grids, firstRow.conditional[String].andThen(inner))(
+            firstRow.andThen(inner),
+            firstRow.andThen(generic),
+          )
+        )
+      }
+      .reduce(_ and _)
+  }
+
+  "a total outer andThen a ConditionalPrism" >> {
+    val second = Lens[(Int, String), String](_._2, (p, s) => (p._1, s))
+    val right = Prism[Either[Int, String], String](_.left.map(Left(_)), Right(_))
+    val reversed = Iso[String, String, String, String](_.reverse, _.reverse)
+    val first = Optional[List[String], List[String], String, String](
+      l => l.headOption.toRight(l),
+      (l, x) => x :: l.drop(1),
+    )
+    agrees(ports.map((1, _)), second.conditional[String].andThen(port))(second.andThen(port))
+      .and(
+        agrees(Left(1) :: ports.map(Right(_)), right.conditional[String].andThen(port))(
+          right.andThen(port)
+        )
+      )
+      .and(agrees(ports, reversed.conditional[String].andThen(port))(reversed.andThen(port)))
+      .and(
+        agrees(Nil :: ports.map(List(_)), first.conditional[String].andThen(port))(
+          first.andThen(port)
+        )
+      )
+  }
+
+  "a traversal andThen a fallible inner is the all-or-nothing traversal" >> {
+    val writes = List[Int => Conditional[String, Int]](_ + 1, _ => -1)
+    val grids = List(Nil, List(List(1), List(2)), List(List(1), Nil), List(List(-1), List(2)))
+    val rows = List(List("80", "81"), List("80", "junk"), List("80", "65535"))
+    val each = Traversal.each[List, List[Int]]
+    val eachPort = Traversal.each[List, String].andThen(port)
+    val liftedPort = Traversal.each[List, String].conditional[String].andThen(port)
+    val heads = for m <- ConditionalMode.values.toList; g <- grids; f <- writes
+    yield each.andThen(checkedHead(m)).modify(f)(g) === eachCheckedHead(m).modify(f)(g)
+    val portRows = for r <- rows; f <- writes
+    yield eachPort.modify(f)(r) === liftedPort.modify(f)(r)
+    (heads ++ portRows).reduce(_ and _)
   }

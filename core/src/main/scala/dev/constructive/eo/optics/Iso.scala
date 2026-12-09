@@ -3,7 +3,7 @@ package optics
 
 import cats.{Functor, Invariant}
 
-import data.{Affine, Direct}
+import data.{Affine, Conditional, Direct}
 
 /** Monomorphic `Iso` — an alias for the CONCRETE [[BijectionIso]], not for the generic
   * `Optic[S, S, A, A, Direct]`. Because it names the concrete class, ascribing
@@ -53,6 +53,13 @@ final class BijectionIso[S, T, A, B](
       CanGet[S, A],
       CanReverseGet[T, B]:
   type X = Nothing
+
+  /** `.conditional[E]` implied (see [[SingleFocus]]): the fused `andThen(Optional)` below, on this
+    * iso writing `Conditional[E, T]` (a rejected focus is returned as is).
+    */
+  private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
+    new BijectionIso(get, Optional.refusing[E, B, T](reverseGet)).andThen(inner)
+
   def get(s: S): A = read(s)
   def reverseGet(b: B): T = build(b)
   def to(s: S): Direct[X, A] = Direct(read(s))

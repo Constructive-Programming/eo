@@ -117,8 +117,9 @@ How to read it:
   `lens ∘ modify` → Modify).
 - The **fallible-source row** is the tier where the rebuild itself
   can refuse: *fallible write* (a total read, a smart-constructor
-  replace that can reject — `lens.conditional[E]` composed with a
-  fallible optic), **Conditional** (fallible in both focus and source)
+  replace that can reject — a lens composed with a fallible optic,
+  `lens.andThen(fallible)`, which implies `lens.conditional[E]`),
+  **Conditional** (fallible in both focus and source)
   and *fallible each* (`Traversal#conditional[E]`: all-or-nothing, one
   rejection with every refusal). None of them is a new carrier. A
   carrier wraps the focus, never the rebuilt source, so a failing

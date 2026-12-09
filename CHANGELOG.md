@@ -44,6 +44,16 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `readFailureRefuses` requires every write on them to refuse in either mode, so `replace` is a
   partial put; writing over a focus that does not read is build-then-write,
   `path.replace(codec.reverseGet(a))`. `ConditionalTraversalLaws` gains `unreadableElementsRefuse`.
+- **core: `andThen` into a fallible optic implies `.conditional[E]` (#117).** Every single-focus
+  optic (`Iso`, `Lens`, both prism classes, `Optional`) and `Traversal` gains `andThen` overloads
+  whose inner writes `Conditional[E, _]` — a `ConditionalOptional`, a `ConditionalPrism`, or any
+  `Affine`-carrier fallible optic such as eo-circe's `JsonPrism` — so `lens.andThen(jsonPrism)` is
+  the fallible composite `lens.conditional[E].andThen(jsonPrism)` without writing the lift (it did
+  not compile before). The single-focus composite is a fused `Optional`; the traversal one is the
+  all-or-nothing `conditional[E].andThen(inner)`. On `CompositionBench` the implied and the explicit
+  lift allocate the same (a lens around eo-circe's `streetPrism`: 2 800 B/op each; around a core
+  `ConditionalOptional`: 40 B/op each, as the hand-written rebuild). `WriteComposeLaws` gains `impliedComposeReplace`; the QA composition matrix
+  gains a `fallible` column.
 
 - **eo-schemes: typed recursion schemes are `Schemes.*`.** Schemes over a pattern functor `F`
   with a `Basis[F, S]`: `cata`, `para`, `zygo`, `mutu`, `histo` (`Attr`), `ana`, `hylo`, `apo`,

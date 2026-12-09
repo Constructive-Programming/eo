@@ -125,6 +125,14 @@ object ConditionalFixtures:
   def composedHead(mode: ConditionalMode): ConditionalOptional[(String, List[Int]), Int, String] =
     listLens.conditional[String].andThen(head(mode))
 
+  /** [[composedHead]] through the `andThen` overload that implies `.conditional[String]`. */
+  def impliedHead(mode: ConditionalMode): ConditionalOptional[(String, List[Int]), Int, String] =
+    listLens.andThen(head(mode))
+
+  /** [[eachCheckedHead]] through the `andThen` overload that implies `.conditional[String]`. */
+  def eachCheckedHeadImplied(mode: ConditionalMode): ConditionalGrid =
+    Traversal.each[List, List[Int]].andThen(checkedHead(mode))
+
   /** Every element, all-or-nothing. */
   val eachFailing
       : Traversal[List[Int], Conditional[String, List[Int]], Int, Conditional[String, Int]] =

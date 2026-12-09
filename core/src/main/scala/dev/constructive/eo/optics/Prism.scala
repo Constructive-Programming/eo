@@ -123,6 +123,13 @@ final class MendTearPrism[S, T, A, B](
       CanGetOption[S, A],
       CanReverseGet[T, B]:
   type X = T
+
+  /** `.conditional[E]` implied (see [[SingleFocus]]): the fused `andThen(Optional)` below, on this
+    * prism writing `Conditional[E, T]` — same `tear`, a rejected focus is returned as is.
+    */
+  private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
+    new MendTearPrism(tear, Optional.refusing[E, B, T](mend)).andThen(inner)
+
   def to(s: S): Either[T, A] = tear(s)
 
   def from(e: Either[T, B]): T =
@@ -265,6 +272,12 @@ final class PickMendPrism[S, A, B](
       CanGetOption[S, A],
       CanReverseGet[S, B]:
   type X = S
+
+  /** `.conditional[E]` implied (see [[SingleFocus]]): this prism as a `MendTearPrism` writing
+    * `Conditional[E, S]`, then its fused `andThen(Optional)`.
+    */
+  private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
+    new MendTearPrism((s: S) => pick(s).toRight(s), Optional.refusing[E, B, S](mend)).andThen(inner)
 
   def to(s: S): Either[S, A] =
     pick(s) match
