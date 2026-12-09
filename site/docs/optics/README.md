@@ -143,7 +143,7 @@ Beyond the classical families:
 - [Recursion schemes](schemes.md) — folds and unfolds of recursive
   types as optics.
 
-### Composition matrix
+## Composition matrix
 
 The full 11-family grid. Every cell is pinned by
 [`CompositionMatrixSpec`](https://github.com/Constructive-Programming/eo/blob/main/tests/src/test/scala/dev/constructive/eo/CompositionMatrixSpec.scala):
