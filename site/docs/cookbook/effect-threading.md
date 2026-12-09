@@ -1,7 +1,7 @@
 # Effect threading
 
-Optics are great at turning a host language's control flow into
-just type definitions. The optic fixes *where* — which foci, at
+Optics turn a host language's control flow into type
+definitions. The optic fixes *where* — which foci, at
 what depth; the effect type `G` you thread through `.modifyF` /
 `.modifyF` decides *what the control flow is*: abort on first
 failure, accumulate every failure, log alongside the rewrite, defer
@@ -56,7 +56,7 @@ generalised.
 ## Structure orthogonal to effects
 
 **Why:** the article's `systemVerifier` insight — "what to do is
-decided by the effect type" — in its smallest honest form. Take the
+decided by the effect type" — in its smallest complete form. Take the
 `lineAmounts` traversal from
 [Depend only on what's needed](decoupling.md#depend-only-on-what-s-needed)
 and thread three different `G`s through the *same* `.modifyF`. The

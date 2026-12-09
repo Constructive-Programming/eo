@@ -21,7 +21,7 @@ morphing from one carrier to another, sometimes hand-rolling
 ## The decisions
 
 - [Existential vs. profunctor encoding](encoding.md)
-  — why an optic is a plain value with an exposed carrier, and why
+  — why an optic is a value with an exposed carrier, and why
   that suits an eager language.
 - [Carriers](carriers.md) — the shape in the middle of each optic, and
   the typeclasses that decide what each can do.

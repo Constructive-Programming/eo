@@ -30,7 +30,7 @@ someLen.reverseGet("hello")
 
 There are no `fromIso` / `fromPrism` factories: an `Iso` or `Prism` already
 carries its build direction, so wrap it directly — `Review(iso.reverseGet)`
-or `Review(prism.mend)` — or just compose: `iso.andThen(review)` and
+or `Review(prism.mend)` — or compose instead: `iso.andThen(review)` and
 `prism.andThen(review)` land a `Review` via the build-collapse. eo has no
 `Prism.fromIso` (and the like) for the same reason — a cross-optic conversion
 that merely re-exposes a sub-direction the source already has would be

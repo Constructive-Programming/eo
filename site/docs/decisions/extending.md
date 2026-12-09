@@ -237,7 +237,7 @@ the full tables.
 
 **No**, or **not yet**:
 
-- It's a one-off utility. Just write a function.
+- It's a one-off utility; write a function instead.
 - The hot path isn't measured. Profile first, or you'll
   over-specialise.
 - Your optic's shape doesn't match any existing carrier. That

@@ -174,7 +174,7 @@ ageNameIso.reverseGet(rev)
 
 ## Composing derived optics into pipelines
 
-A derived optic is just a value of type `Optic[…]`, and that's what makes the
+A derived optic is a value of type `Optic[…]`, and that's what makes the
 generics module more than a typing shortcut. Three things compose with it for
 free:
 
@@ -294,7 +294,7 @@ intP.to("hi": Int | String)
 
 ### Composition with Lens chains
 
-`prism ∘ lens` works naturally through `Composer` bridges — but note what the
+`prism ∘ lens` composes through `Composer` bridges — but note what the
 composite *is*: a lens drilled through a prism can miss (the shape might be a
 `Square`), so the result auto-upgrades to the `Affine` carrier. That's why the
 `import dev.constructive.eo.data.Affine` below is load-bearing — the composed
@@ -311,7 +311,7 @@ val circleCoordsX =
 ```
 
 An `Affine` optic has no total `.get` — read through `.getOption`, and writes
-(`.modify` / `.replace`) simply no-op on the miss branch:
+(`.modify` / `.replace`) return the source unchanged on the miss branch:
 
 ```scala mdoc
 circleCoordsX.getOption(Shape2.Circle(Coords(3, 4), 1.0))
@@ -395,7 +395,7 @@ root sort (`Stm` in, `Stm` out) while walking the whole `Lang` tree; writing one
 member sort is a `prism[Lang, Member]` composed after it, whose miss branch is
 exactly the paper's `purePlate` pass-through.
 
-One honesty note: writes rebuild each slot at the member type it was declared
+One caveat: writes rebuild each slot at the member type it was declared
 with, so a `Lang => Lang` rule that swaps sorts (a `Var` into an `Expr` slot)
 *keeps the original* rather than crashing. That holds for every slot kind —
 direct fields and each element of an `Option` / `List` / `Vector` / `ArraySeq`

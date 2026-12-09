@@ -78,7 +78,7 @@ How to read it:
 
 - The **top layer** is read-only: Getter (total), AffineFold
   (fallible), Fold (multiple), each drawn as a bar **spanning the
-  whole source axis**. That span is honest, not decorative: read-only
+  whole source axis**. That span is meaningful, not decorative: read-only
   optics pin their write side to `Unit` — the *terminal* type, not
   the bottom type `Nothing` — and a function into `Unit` exists
   uniformly for every input, so the vestigial `from` is vacuously
@@ -170,7 +170,7 @@ The structure of the voids is the taxonomy speaking:
 - The **Review / Unfold columns** are void for every outer that cannot
   build totally (Lens, Optional, Traversal — their write-back needs a
   leftover the build-only inner never produces; Getter / AffineFold /
-  Fold — their back-focus is honestly `Unit`, so there is nothing to
+  Fold — their back-focus is `Unit`, so there is nothing to
   build *with*). Only the reversible outers (Iso, Prism, Review,
   Unfold) reach them.
 - The **Review / Unfold rows** mirror the columns: a build-only outer

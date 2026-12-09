@@ -58,7 +58,7 @@ across sweeps, and the latest full table is generated into
 
 For a single operation the hand-written baseline is direct field access
 (`order.id`) or a `copy` — sub-nanosecond, the floor any optic adds overhead
-over. The honest question these tables answer is *how little* an optic costs over
+over. The question these tables answer is *how little* an optic costs over
 that floor. `eo` is this library's method; `Monocle` is the same operation in
 the other optics library, shown alongside as a reference point — the `ratio` column,
 where present, is the two libraries head to head.
@@ -205,7 +205,7 @@ construct via optic" — with four variants per operation on the canonical `Orde
   reused: the wrapper's per-call cost with the summon amortised.
 - `*DerivedPerCall` — the given re-summoned inside the measured call (a fresh SAM every
   invocation): what a generic method's use-site pays when its optic given is bound only at
-  the generic type. This is the honest worst case — the held variants structurally cannot
+  the generic type. This is the worst case — the held variants structurally cannot
   falsify "the ergonomics are free", so this one exists to try.
 
 Operations: `get` (shallow `order.id` + depth-3 `street`), `modify` (same two), and
@@ -229,7 +229,7 @@ overhead on the cheapest op (`get`: 0.81 → 1.77 held) and disappears entirely 
 real work (`modify` and `foldMap` land within noise across all four variants). The per-call
 summon — a fresh SAM per invocation — is *cheaper* than the held wrapper on `get`
 (1.15 vs 1.77): the freshly-allocated wrapper is escape-analysis-elided at its monomorphic
-use, while the held one is a real field load and double dispatch. So the honest worst case,
+use, while the held one is a real field load and double dispatch. So the worst case,
 re-deriving the capability on every call of a generic method, costs ~0.35 ns over direct.
 
 ## Integration: edit without decoding
@@ -238,7 +238,7 @@ The three integration benches share **one realistic `Order` document** — deep
 (`customer.address.street`, depth 3), wide (≥5 fields per level), and arrayed
 (`lines`) — so the JSON/Avro backends are directly comparable. Baselines per
 metric: `eo` (this library's optic), `naive` (`decode → copy → re-encode`), `monocle` (decode → Monocle
-optic → encode), and backend-specific honest comparators (circe's `hcursor` /
+optic → encode), and backend-specific like-for-like comparators (circe's `hcursor` /
 `direct` AST edits; jsoniter's hand-rolled partial-scan `native`).
 
 **The thesis, in one line:** a pinpoint read/edit through eo is *flat in
@@ -279,7 +279,7 @@ the rest of this page (2 forks × 5 iterations; the error is up to ±10% on the
 array rows): compare within a table, not with the Avro and jsoniter numbers
 below.
 
-Honest result: a whole-array rewrite is O(elements) for everyone, so the cursor
+Result: a whole-array rewrite is O(elements) for everyone, so the cursor
 walk has no *structural* edge — but EO's `JsonTraversal` now lands right on the
 hand-written cursor / AST forms (`eo` ≈ `hcursor` ≈ `direct`), after the
 per-element path stopped re-allocating its walk state (`JsonWalk` uses flat
@@ -347,7 +347,7 @@ vs circe 3 265 → 167 446 ns, a gap that grows from **~105× (size 8) to ~5 400
 ns (O(bytes) splice) vs circe ~7 200 → ~339 000 ns, **~90–165×**. The array
 `lines[*].price` fold narrows to **~4×** — both must visit every element. (A
 deliberately-absent `$.customer.absent` miss costs eo-jsoniter a flat ~148 ns and
-0 B/op; there is no honest circe peer, since a typed codec can't drill an absent
+0 B/op; there is no like-for-like circe peer, since a typed codec can't drill an absent
 field.)
 The
 [design spike](https://github.com/Constructive-Programming/eo/blob/main/docs/research/2026-04-29-eo-jsoniter-spike.md)
@@ -518,7 +518,7 @@ fold the `cata` tree, `elgot` runs from the `hylo` seed, `apo` / `futu` build th
 | `apo`   |  97 027 (458 713) | 290 272 (590 898) | 284 524 (590 914) | 499 368 (2 131 012) |
 | `futu`  |  96 940 (458 713) | 272 004 (459 842) | 268 719 (459 858) | 371 299 (951 507) |
 
-(— = no monadic variant benched.) The honest reading: typed eo allocates exactly
+(— = no monadic variant benched.) Reading the table: typed eo allocates exactly
 what droste does on all three schemes — one layer per node, the floor for an
 `F[A] => A` algebra (see [Recursion schemes](optics/schemes.md)) — but takes ~1.3–1.5×
 droste's time; the untyped form allocates ~40 % less than droste on `cata` yet is

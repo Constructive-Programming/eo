@@ -305,7 +305,7 @@ val docSize: Getter[Json, Int] = untyped.cata[Json, Int](sizeAlg)
 docSize.get(doc)
 ```
 
-One honesty note: a `PSVec` layer is **node-blind** — the children arrive positionally
+One caveat: a `PSVec` layer is **node-blind** — the children arrive positionally
 with the constructor erased — so a pure `PSVec`-algebra can only express
 constructor-independent folds (sizes, counts, child aggregations). Folds that dispatch
 on the node (like `sumNumbers` above) use the para-flavored `(S, PSVec[A]) => A`

@@ -181,7 +181,7 @@ survivors (in `laws`, 99 of 101 unfiltered survivors were rule-set name
 labels). They appear as *Ignored* in the HTML reports and are counted in no
 score.
 
-Caveats that keep the table honest:
+Caveats on the table:
 
 - **`core`** — its behavioural suite lives in the separate `tests/` module
   (which depends on `laws` and `generics`, so core can't `dependsOn` it back —

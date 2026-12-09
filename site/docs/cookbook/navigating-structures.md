@@ -205,7 +205,7 @@ lineValue.foldMap(nt => nt.quantity * nt.price)(inventory)
 The focus arrives in selector order, so `nt.quantity` and
 `nt.price` are named — the lambda reads like the business rule it
 encodes. The same `lineValue` optic also writes (`.modify` to
-re-price every line); the fold is just the read-side escape. See
+re-price every line); the fold is the read-side escape. See
 [Generics → Multi-field Lens](../integrations/generics.md) for the full treatment
 of the NamedTuple focus.
 

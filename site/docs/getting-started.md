@@ -1,6 +1,6 @@
 # Getting started
 
-Don't worry about an abstraction tax: eo turns deep, awkward read/modify code into a readable one-liner *and* runs at hand-written speed — matching or beating Monocle on the single-optic hot paths ([benchmarks](benchmarks.md)).
+eo turns deep, awkward read/modify code into a readable one-liner *and* runs at hand-written speed — matching or beating Monocle on the single-optic hot paths ([benchmarks](benchmarks.md)).
 
 Two ways in, depending on where your data lives. This page works on
 **in-memory values** — case classes and collections. If your data
@@ -49,7 +49,7 @@ val alice = Person("ms. alice liddell, esq.", Address("main st.", Zip(12345, "67
 nameL.get(alice)
 ```
 
-A rewrite goes through the same lens. The rule is a plain
+A rewrite goes through the same lens. The rule is a
 `String => String` — a text-utilities function that has never heard
 of `Person`: split into words, strip symbols other than `'.'`,
 shout the short words, title-case the rest:
