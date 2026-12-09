@@ -102,7 +102,8 @@ library's core habit: [Capabilities](decisions/capabilities.md).
 - [Optics reference](optics/README.md) — one page per family, with
   runnable examples and the compiler-pinned 11-family
   [composition matrix](optics/README.md#composition-matrix). Also there:
-  [fallible writes and builds](optics/fallible.md),
+  [fallible writes and builds](optics/fallible.md) and their result
+  type [Conditional](optics/conditional.md),
   [MultiFocus](optics/multifocus.md) (container traversal and
   aggregation), [Indexed: Grates and Glasses](optics/indexed.md)
   (fixed-index tabulations) and

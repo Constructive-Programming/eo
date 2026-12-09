@@ -6,7 +6,7 @@ the [taxonomy](#family-taxonomy), the
 [composition matrix](#composition-matrix), the
 [read-only and write-only collapse](#read-only-and-write-only-collapse)
 and the [composition limits](#composition-limits). For the per-method
-reference see the Scaladoc.
+reference see the [Scaladoc](https://eo.constructive.dev/api/).
 
 Everything here is the **construction side** of the library's core
 doctrine — *consume via capability, construct via optic*. The
@@ -47,8 +47,10 @@ side, but not the round trip:
 Beyond the classical families:
 
 - [Fallible writes and builds](fallible.md) —
-  optics whose write or build can refuse: `Conditional[E, T]`,
-  `ConditionalOptional`, `ConditionalPrism`.
+  optics whose write or build can refuse: `ConditionalOptional`,
+  `ConditionalPrism`, and `.conditional[E]` on the total families.
+- [Conditional](conditional.md) — their result type,
+  `Conditional[E, T]`: the written value itself or a `Rejection`.
 - [MultiFocus](multifocus.md) — the container carrier behind
   traversal, aggregation and algebraic lenses.
 - [Indexed: Grates and Glasses](indexed.md) — a focus with a fixed
@@ -131,7 +133,8 @@ How to read it:
   decode and encode may both fail; its `reverseGet` is the *fallible
   build* of the bottom layer. `Optional.conditional` gives a
   `ConditionalOptional`, whose refusing write needs the source. See
-  [Writes that can fail](fallible.md).
+  [Fallible writes and builds](fallible.md) and
+  [Conditional](conditional.md).
 
 `Affine` is the carrier shared by `Optional` (read and write) and
 `AffineFold` (read-only). `MultiFocus[F]` is the container multi-focus

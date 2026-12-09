@@ -16,6 +16,7 @@ type ConditionalOptional[S, A, E] = Optional[S, Conditional[E, S], A, Conditiona
 carrying one or more failures `E`. A successful write returns its
 value unboxed (`T` is a subtype of `Conditional[E, T]`), so a plain
 `A => A` is a valid write function and only a refusal allocates.
+[Conditional](conditional.md) is the reference for the type itself.
 
 The carrier stays `Affine`, and both of its arms already fit:
 
