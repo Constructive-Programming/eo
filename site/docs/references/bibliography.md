@@ -5,6 +5,12 @@ inform. Each entry says what eo takes from it.
 
 ## Optics
 
+- Marco Perone,
+  [Existential optics](https://www.tweag.io/blog/2022-05-05-existential-optics/)
+  (Tweag blog, 2022) — the key reference for eo's encoding: each optic as a
+  data type with an existentially quantified residual, generalised across
+  families by swapping the type constructor that pairs the residual with the
+  focus. eo's carrier `F[X, A]` is that constructor.
 - Mitchell Riley, [Categories of Optics](https://arxiv.org/abs/1809.00738)
   (arXiv, 2018) — an optic as a pair of maps through a hidden residual. eo's
   `Optic[S, T, A, B, F]`, with its existential `X`, is this presentation (see

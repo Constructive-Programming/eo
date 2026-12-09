@@ -19,6 +19,11 @@ of functions:
 (S => F[X, A], F[X, B] => T)
 ```
 
+Marco Perone's [Existential optics](https://www.tweag.io/blog/2022-05-05-existential-optics/)
+(Tweag, 2022) sets out this encoding; Mitchell Riley's
+[Categories of Optics](https://arxiv.org/abs/1809.00738) gives its theory.
+See the [bibliography](../references/bibliography.md) for the other sources.
+
 Written as a value — not a method. That one shift has three
 consequences:
 
