@@ -131,9 +131,9 @@ final class JsoniterPrism[A] private[jsoniter] (
   // encoding: `to (6 bytes) inline` at every site.
   def to(bytes: Array[Byte]): Affine[X, A] = scan(bytes)
 
-  def from(aff: Affine[X, Conditional[JsoniterFailure, A]]): Conditional[JsoniterFailure, Array[
-    Byte
-  ]] = splice(aff)
+  def from(
+      aff: Affine[X, Conditional[JsoniterFailure, A]]
+  ): Conditional[JsoniterFailure, Array[Byte]] = splice(aff)
 
   /** Encode `a` standalone, or `EncodeRefused`. Lawful only for the ROOT prism (a real
     * `Prism.reverseGet` — `Array[Byte] <-> A` whole-document); on a drilled prism it cannot restore
@@ -148,17 +148,8 @@ final class JsoniterPrism[A] private[jsoniter] (
     * `raw.replace(encode(a))`: build with the codec, write with the path.
     */
   def create(a: A): Array[Byte] => Conditional[JsoniterFailure, Array[Byte]] = bytes =>
-    JsoniterPrism.scanRange[Array[Byte], Unit, Conditional[JsoniterFailure, Array[Byte]]](
-      bytes,
-      bytes,
-      0,
-      bytes.length,
-      steps,
-      conditionalMode,
-    )(
-      (_, _) => (),
-      identity,
-      (start, end, _) => write(bytes, start, end, a),
+    splice(
+      JsoniterPrism.scanRange[Array[Byte], Written[A]](bytes, steps, conditionalMode)((_, _) => a)
     )
 
   /** This prism with another [[dev.constructive.eo.data.ConditionalMode]]; same path and codec. */
@@ -199,38 +190,17 @@ final class JsoniterPrism[A] private[jsoniter] (
 
   // The whole array is the `(0, length)` case of the ranged scan and splice the in-place face uses.
   private def scan(bytes: Array[Byte]): Affine[X, A] =
-    JsoniterPrism.scanRange[Array[Byte], A, Affine[X, A]](
-      bytes,
-      bytes,
-      0,
-      bytes.length,
-      steps,
-      conditionalMode,
-    )(
-      (start, end) => readFromSubArray(bytes, start, end)(using codec),
-      missed => new Affine.Miss[X](missed),
-      (start, end, a) => new Affine.Hit[X, A]((bytes, start, end), a),
+    JsoniterPrism.scanRange(bytes, steps, conditionalMode)(
+      readFromSubArray(bytes, _, _)(using codec)
     )
 
-  private def splice(
-      aff: Affine[X, Conditional[JsoniterFailure, A]]
-  ): Conditional[JsoniterFailure, Array[Byte]] =
-    aff match
-      case h: Affine.Hit[X, Conditional[JsoniterFailure, A]] =>
-        // h.snd carries (src, start, end); the user's `.modify` / `.replace` arrives baked into h.b.
-        val at = h.snd
-        write(at._1, at._2, at._3, h.b)
-      case m: Affine.Miss[X] => m.fst
+  private def splice(aff: Affine[X, Written[A]]): Written[Array[Byte]] =
+    JsoniterPrism.splice(aff)(write)
 
   /** `b` encoded via the codec and spliced over `src`'s `[start, end)` in a fresh buffer; a
-    * rejected focus, or a refused encode, is the result as is. Shared with [[create]].
+    * rejected focus, or a refused encode, is the result as is.
     */
-  private def write(
-      src: Array[Byte],
-      start: Int,
-      end: Int,
-      b: Conditional[JsoniterFailure, A],
-  ): Conditional[JsoniterFailure, Array[Byte]] =
+  private def write(src: Array[Byte], start: Int, end: Int, b: Written[A]): Written[Array[Byte]] =
     Conditional.rebuildWith(b) { a =>
       Conditional.rebuildWith(reverseGet(a)) { enc =>
         JsoniterPrism.spliceRange(src, 0, src.length, start, end, enc, 0, enc.length)
@@ -239,7 +209,7 @@ final class JsoniterPrism[A] private[jsoniter] (
 
   // ---- Path building (for the JsoniterPath macros) ----------------
 
-  private[jsoniter] def withSteps[B](steps: List[PathStep])(using
+  protected def withSteps[B](steps: List[PathStep])(using
       JsonValueCodec[B]
   ): JsoniterPrism[B] =
     new JsoniterPrism[B](steps, conditionalMode)
@@ -249,9 +219,7 @@ final class JsoniterPrism[A] private[jsoniter] (
 
 object JsoniterPrism
     extends JsoniterPathConstructors[JsoniterPrism](
-      [A] =>
-        (steps: List[PathStep], codec: JsonValueCodec[A], mode: ConditionalMode) =>
-          new JsoniterPrism[A](steps, mode)(using codec),
+      [A] => (steps: List[PathStep], mode: ConditionalMode) => new JsoniterPrism[A](steps, mode),
       (path, steps) =>
         if steps.contains(PathStep.Wildcard) then
           Left(
@@ -260,35 +228,41 @@ object JsoniterPrism
         else Right(steps),
     ):
 
-  /** Scan the document in `bytes[from, until)` for `steps` and read the focused span with `decode`
-    * (which may throw): `hit(start, end, value)` with the span's absolute positions, or
-    * `miss(passThrough)` — `source` on a lenient miss, else a rejection saying why (the scan's
-    * reason on a strict miss, `DecodeFailed` in either mode when the span does not decode). Inline,
-    * so the whole-array prism and its in-place face share one body (and the one decode `catch`)
-    * without a call or a closure between them. A lenient scan asks the scanner for no reason, so
-    * its miss allocates nothing.
+  /** Scan the document `source` for `steps` and read the focused span with `decode` (which may
+    * throw): a hit carries `source` and the span's absolute positions, a miss its result — `source`
+    * on a lenient miss, else a rejection saying why (the scan's reason on a strict miss,
+    * `DecodeFailed` in either mode when the span does not decode). Inline, so the whole-array prism
+    * and its in-place face share one body (and the one decode `catch`) without a call or a closure
+    * between them. A lenient scan asks the scanner for no reason, so its miss allocates nothing.
     */
-  private[jsoniter] inline def scanRange[S, A, R](
+  private[jsoniter] inline def scanRange[S, B](
       source: S,
-      bytes: Array[Byte],
-      from: Int,
-      until: Int,
       steps: List[PathStep],
-      mode: ConditionalMode,
-  )(
-      inline decode: (Int, Int) => A,
-      inline miss: Conditional[JsoniterFailure, S] => R,
-      inline hit: (Int, Int, A) => R,
-  ): R =
-    val span = JsonPathScanner.find(bytes, from, until, steps, mode eq ConditionalMode.Strict)
-    if !span.isHit then miss(missed(span, steps, source))
+      mode: ConditionalMode
+  )(using
+      doc: Doc[S]
+  )(inline decode: (Int, Int) => B): Affine[(Written[S], (S, Int, Int)), B] =
+    val span = doc.find(source, steps, mode)
+    if !span.isHit then new Affine.Miss(missed(span, steps, source))
     else
-      // The boundary with jsoniter-scala's throwing decode: its one catch. `hit` itself never
-      // throws (an encode has its own boundary, `encodeOrReject`).
+      // The boundary with jsoniter-scala's throwing decode: its one catch.
       try
-        val a = decode(span.start, span.end)
-        hit(span.start, span.end, a)
-      catch case e: Throwable => miss(decodeFailed(steps, e))
+        val b = decode(span.start, span.end)
+        new Affine.Hit((source, span.start, span.end), b)
+      catch case e: Throwable => new Affine.Miss(decodeFailed(steps, e))
+
+  /** A write through the seam [[scanRange]] left: `write` over the focus's span on a hit, the
+    * miss's result as is.
+    */
+  private[jsoniter] inline def splice[S, A](aff: Affine[(Written[S], (S, Int, Int)), Written[A]])(
+      inline write: (S, Int, Int, Written[A]) => Written[S]
+  ): Written[S] =
+    aff match
+      case h: Affine.Hit[(Written[S], (S, Int, Int)), Written[A]] =>
+        // h.snd carries (src, start, end); the `.modify` / `.replace` arrives baked into h.b.
+        val at = h.snd
+        write(at._1, at._2, at._3, h.b)
+      case m: Affine.Miss[(Written[S], (S, Int, Int))] => m.fst
 
   // The failure paths stay out of line: inlined into `scanRange`, they grew every scan past what
   // C2 inlines into its caller, and a lenient miss's `Affine.Miss` escaped (+16 B).
@@ -297,30 +271,28 @@ object JsoniterPrism
       span: JsonPathScanner.Span,
       steps: List[PathStep],
       source: S
-  ): Conditional[JsoniterFailure, S] =
+  ): Written[S] =
     if span eq JsonPathScanner.Miss then source
     else Conditional.reject(JsoniterFailure.ofMiss(span, steps))
 
-  /** `DecodeFailed`; a fatal throwable (`NonFatal` says no) is rethrown. */
-  private[jsoniter] def decodeFailed(
-      steps: List[PathStep],
-      e: Throwable
-  ): Conditional[JsoniterFailure, Nothing] =
-    if NonFatal(e) then Conditional.reject(JsoniterFailure.DecodeFailed(steps, e)) else throw e
+  /** `DecodeFailed`, or [[refuse]]'s rethrow. */
+  private[jsoniter] def decodeFailed(steps: List[PathStep], e: Throwable): Written[Nothing] =
+    refuse(e, JsoniterFailure.DecodeFailed(steps, e))
+
+  /** `failure`, rejected; a fatal throwable (`NonFatal` says no) is rethrown instead. */
+  private def refuse(e: Throwable, failure: JsoniterFailure): Written[Nothing] =
+    if NonFatal(e) then Conditional.reject(failure) else throw e
 
   /** The boundary with jsoniter-scala's throwing encode: `encode`'s value, or `EncodeRefused`. */
   private[jsoniter] inline def encodeOrReject[R](steps: List[PathStep])(
       inline encode: R
-  ): Conditional[JsoniterFailure, R] =
+  ): Written[R] =
     try encode
     catch case e: Throwable => encodeRefused(steps, e)
 
-  /** `EncodeRefused`; a fatal throwable is rethrown. Out of line, as [[decodeFailed]]. */
-  private[jsoniter] def encodeRefused(
-      steps: List[PathStep],
-      e: Throwable
-  ): Conditional[JsoniterFailure, Nothing] =
-    if NonFatal(e) then Conditional.reject(JsoniterFailure.EncodeRefused(steps, e)) else throw e
+  /** `EncodeRefused`, or [[refuse]]'s rethrow. Out of line, as [[decodeFailed]]. */
+  private[jsoniter] def encodeRefused(steps: List[PathStep], e: Throwable): Written[Nothing] =
+    refuse(e, JsoniterFailure.EncodeRefused(steps, e))
 
   /** `src[from, start) ++ enc[encFrom, encFrom + encLength) ++ src[end, until)` in a fresh array:
     * the document in `src[from, until)` with its `[start, end)` span replaced by the encoded focus.
@@ -438,8 +410,7 @@ final class JsoniterInPlacePrism[A] private[jsoniter] (
 
   def from(
       aff: Affine[X, Conditional[JsoniterFailure, A]]
-  ): Conditional[JsoniterFailure, JsonSlice] =
-    splice(aff)
+  ): Conditional[JsoniterFailure, JsonSlice] = splice(aff)
 
   /** Encode `a` standalone, as a slice over an array of its own, or `EncodeRefused`. Lawful only
     * for the ROOT prism, as [[JsoniterPrism.reverseGet]] is.
@@ -451,14 +422,9 @@ final class JsoniterInPlacePrism[A] private[jsoniter] (
     * [[JsoniterPrism.create]], into a fresh array.
     */
   def create(a: A): JsonSlice => Conditional[JsoniterFailure, JsonSlice] = slice =>
-    JsoniterPrism.scanRange[JsonSlice, Unit, Conditional[JsoniterFailure, JsonSlice]](
-      slice,
-      slice.array,
-      slice.offset,
-      slice.until,
-      steps,
-      conditionalMode,
-    )((_, _) => (), identity, (start, end, _) => write(slice, start, end, a))
+    splice(
+      JsoniterPrism.scanRange[JsonSlice, Written[A]](slice, steps, conditionalMode)((_, _) => a)
+    )
 
   /** This prism with another [[dev.constructive.eo.data.ConditionalMode]]; same path and focus. */
   def withConditionalMode(mode: ConditionalMode): JsoniterInPlacePrism[A] =
@@ -489,37 +455,12 @@ final class JsoniterInPlacePrism[A] private[jsoniter] (
 
   private def scan(slice: JsonSlice): Affine[X, A] =
     val bytes = slice.array
-    JsoniterPrism.scanRange[JsonSlice, A, Affine[X, A]](
-      slice,
-      bytes,
-      slice.offset,
-      slice.until,
-      steps,
-      conditionalMode,
-    )(
-      (start, end) => focus.read(bytes, start, end),
-      missed => new Affine.Miss[X](missed),
-      (start, end, a) => new Affine.Hit[X, A]((slice, start, end), a),
-    )
-
-  private def splice(
-      aff: Affine[X, Conditional[JsoniterFailure, A]]
-  ): Conditional[JsoniterFailure, JsonSlice] =
-    aff match
-      case h: Affine.Hit[X, Conditional[JsoniterFailure, A]] =>
-        val at = h.snd
-        write(at._1, at._2, at._3, h.b)
-      case m: Affine.Miss[X] => m.fst
+    JsoniterPrism.scanRange(slice, steps, conditionalMode)(focus.read(bytes, _, _))
 
   /** `b` encoded and spliced over `src`'s `[start, end)`, in a fresh array; a rejected focus, or a
     * refused encode (`EncodeRefused`), is the result as is.
     */
-  private def write(
-      src: JsonSlice,
-      start: Int,
-      end: Int,
-      b: Conditional[JsoniterFailure, A],
-  ): Conditional[JsoniterFailure, JsonSlice] =
+  private def write(src: JsonSlice, start: Int, end: Int, b: Written[A]): Written[JsonSlice] =
     Conditional.rebuildWith(b) { a =>
       Conditional.rebuildWith(JsoniterPrism.encodeOrReject(steps)(focus.encode(a))) { enc =>
         JsonSlice(
@@ -537,9 +478,12 @@ final class JsoniterInPlacePrism[A] private[jsoniter] (
       }
     }
 
+  private def splice(aff: Affine[X, Written[A]]): Written[JsonSlice] =
+    JsoniterPrism.splice(aff)(write)
+
   // ---- Path building (for the JsoniterPath macros) ----------------
 
-  private[jsoniter] def withSteps[B](steps: List[PathStep])(using
+  protected def withSteps[B](steps: List[PathStep])(using
       JsonValueCodec[B]
   ): JsoniterInPlacePrism[B] =
     new JsoniterInPlacePrism[B](steps, InPlaceFocus.typed[B], conditionalMode)

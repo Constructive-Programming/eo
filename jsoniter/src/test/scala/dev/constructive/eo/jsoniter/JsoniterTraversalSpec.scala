@@ -1,7 +1,7 @@
 package dev.constructive.eo
 package jsoniter
 
-import dev.constructive.eo.data.{Conditional, MultiFocus, PSVec}
+import dev.constructive.eo.data.{MultiFocus, PSVec}
 import dev.constructive.eo.optics.Optic
 import dev.constructive.eo.optics.Optic.*
 

@@ -1,7 +1,6 @@
 package dev.constructive.eo
 package jsoniter
 
-import dev.constructive.eo.data.ConditionalMode
 import dev.constructive.eo.optics.Optic.*
 
 import JsoniterFixtures.{refusals, written}

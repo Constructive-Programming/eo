@@ -67,9 +67,10 @@ object JsonPathScanner:
   /** Miss code: bytes that are not JSON where the scan had to read. */
   inline val Malformed = 3
 
-  // What `findFieldValue` / `findArrayElement` return when they find no position.
-  private inline val NotFound = -1
-  private inline val Broken = -2
+  // What `findFieldValue` / `findArrayElement` return when they find no position: a miss code,
+  // negated.
+  private inline val NotFound = -Absent
+  private inline val Broken = -Malformed
 
   /** Resolve `path` against `bytes`. Returns the byte span of the focused value (start, end), or a
     * miss if any step fails to match. Rejects [[PathStep.Wildcard]] — wildcards produce 0-or-many
@@ -89,13 +90,7 @@ object JsonPathScanner:
     *
     * @group Scanner
     */
-  def find(
-      bytes: Array[Byte],
-      from: Int,
-      until: Int,
-      path: List[PathStep],
-      detail: Boolean,
-  ): Span =
+  def find(bytes: Array[Byte], from: Int, until: Int, path: List[PathStep], detail: Boolean): Span =
     val start0 = skipWs(bytes, until, from)
     val found =
       if start0 >= until then packMiss(Malformed, 0) else walk(bytes, until, start0, path, 0)
@@ -145,14 +140,10 @@ object JsonPathScanner:
 
   private inline def packMiss(code: Int, step: Int): Long = (-code.toLong << 32) | step
 
-  /** Why a lookup (`findFieldValue` / `findArrayElement`) found no position. */
-  private inline def lookupMiss(result: Int): Int =
-    if result == NotFound then Absent else Malformed
-
   /** Why the value at `pos` is not the object / array a step needs: it is another JSON value, or
     * not JSON at all.
     */
-  private def shapeMiss(bytes: Array[Byte], until: Int, pos: Int): Int =
+  private inline def shapeMiss(bytes: Array[Byte], until: Int, pos: Int): Int =
     peek(bytes, until, pos) match
       case '{' | '[' | '"' | 't' | 'f' | 'n' | '-' => WrongShape
       case c if c >= '0' && c <= '9'               => WrongShape
@@ -160,39 +151,42 @@ object JsonPathScanner:
 
   // ----- recursive walker ----------------------------------------------
 
-  /** Resolve `path` — the steps from index `step` on — at `pos`, packed as [[packHit]] /
+  /** Resolve `path` — the steps from index `at` on — at `pos`, packed as [[packHit]] /
     * [[packMiss]].
     */
-  private def walk(
+  @tailrec private def walk(
       bytes: Array[Byte],
       until: Int,
       pos: Int,
       path: List[PathStep],
-      step: Int,
+      at: Int,
   ): Long =
     path match
       case Nil =>
         // No steps left — current position is the focus. Skip the value to find its end.
         val end = skipValue(bytes, until, pos)
-        if end < 0 then packMiss(Malformed, step) else packHit(pos, end)
+        if end < 0 then packMiss(Malformed, at) else packHit(pos, end)
 
-      case PathStep.Field(name) :: rest =>
-        if peek(bytes, until, pos) != '{' then packMiss(shapeMiss(bytes, until, pos), step)
-        else
-          val vp = findFieldValue(bytes, until, pos + 1, name)
-          if vp < 0 then packMiss(lookupMiss(vp), step)
-          else walk(bytes, until, vp, rest, step + 1)
+      case step :: rest =>
+        val vp = enter(bytes, until, pos, step)
+        if vp < 0 then packMiss(-vp, at) else walk(bytes, until, vp, rest, at + 1)
 
-      case PathStep.Index(i) :: rest =>
-        if peek(bytes, until, pos) != '[' then packMiss(shapeMiss(bytes, until, pos), step)
-        else
-          val vp = findArrayElement(bytes, until, pos + 1, i)
-          if vp < 0 then packMiss(lookupMiss(vp), step)
-          else walk(bytes, until, vp, rest, step + 1)
-
-      case PathStep.Wildcard :: _ =>
-        // Wildcard is multi-focus — single-Span [[find]] can't represent it. Route via [[findAll]].
-        packMiss(WrongShape, step)
+  // `enter` and `shapeMiss` are inline so `walk` stays above C2's FreqInlineSize (325 bytecode
+  // bytes) and is never inlined into `find`: inlined, it made every prism scan too big to inline
+  // into its caller, and a lenient miss's `Affine.Miss` escaped (+16 B).
+  /** Take one non-wildcard `step` from the value at `pos`: the position of the value it leads to,
+    * or a miss code, negated. A [[PathStep.Wildcard]] is multi-focus: a single-span walk can't take
+    * it (route it via [[findAll]]), and [[walkAll]] fans out before getting here.
+    */
+  private inline def enter(bytes: Array[Byte], until: Int, pos: Int, step: PathStep): Int =
+    step match
+      case PathStep.Field(name) =>
+        if peek(bytes, until, pos) == '{' then findFieldValue(bytes, until, pos + 1, name)
+        else -shapeMiss(bytes, until, pos)
+      case PathStep.Index(i) =>
+        if peek(bytes, until, pos) == '[' then findArrayElement(bytes, until, pos + 1, i)
+        else -shapeMiss(bytes, until, pos)
+      case PathStep.Wildcard => -WrongShape
 
   private def walkAll(
       bytes: Array[Byte],
@@ -201,7 +195,7 @@ object JsonPathScanner:
       path: List[PathStep],
       step: Int,
       detail: Boolean,
-      buf: scala.collection.mutable.ListBuffer[Span],
+      buf: Spans,
   ): Unit =
     path match
       case Nil =>
@@ -210,45 +204,24 @@ object JsonPathScanner:
         else if detail then buf += Span(-Malformed, step)
         ()
 
-      case PathStep.Field(name) :: rest =>
-        if peek(bytes, until, pos) == '{' then
-          val vp = findFieldValue(bytes, until, pos + 1, name)
-          if vp >= 0 then walkAll(bytes, until, vp, rest, step + 1, detail, buf)
-          else if detail then buf += Span(-lookupMiss(vp), step)
-        else if detail then buf += Span(-shapeMiss(bytes, until, pos), step)
-
-      case PathStep.Index(i) :: rest =>
-        if peek(bytes, until, pos) == '[' then
-          val vp = findArrayElement(bytes, until, pos + 1, i)
-          if vp >= 0 then walkAll(bytes, until, vp, rest, step + 1, detail, buf)
-          else if detail then buf += Span(-lookupMiss(vp), step)
-        else if detail then buf += Span(-shapeMiss(bytes, until, pos), step)
-
       case PathStep.Wildcard :: rest =>
+        // Walk every element and apply `rest` to each; an empty array (`[]`) produces no spans.
         if peek(bytes, until, pos) == '[' then
-          walkAllArrayElements(bytes, until, pos + 1, rest, step, detail, buf)
+          val first = skipWs(bytes, until, pos + 1)
+          if first >= until || bytes(first) != ']' then
+            walkAllArrayElementsLoop(bytes, until, first, rest, step, detail, buf)
         else if detail then buf += Span(-shapeMiss(bytes, until, pos), step)
 
-  /** From a position just past `[`, walk every element and apply `rest` to each, accumulating into
-    * `buf`. On an empty array (`[]`), produces no spans. `step` is the wildcard's index in the
-    * path.
-    */
-  private def walkAllArrayElements(
-      bytes: Array[Byte],
-      until: Int,
-      pos0: Int,
-      rest: List[PathStep],
-      step: Int,
-      detail: Boolean,
-      buf: scala.collection.mutable.ListBuffer[Span],
-  ): Unit =
-    val start = skipWs(bytes, until, pos0)
-    if start < until && bytes(start) == ']' then ()
-    else walkAllArrayElementsLoop(bytes, until, start, rest, step, detail, buf)
+      case next :: rest =>
+        val vp = enter(bytes, until, pos, next)
+        if vp >= 0 then walkAll(bytes, until, vp, rest, step + 1, detail, buf)
+        else if detail then buf += Span(vp, step)
 
-  /** Loop body of [[walkAllArrayElements]]: apply `rest` to the element at `pos`, then advance past
-    * the following comma to the next element. It stops at `]`; anything else ends a malformed
-    * array, which a `detail` scan reports at the wildcard's `step`.
+  private type Spans = scala.collection.mutable.ListBuffer[Span]
+
+  /** [[walkAll]]'s loop over a wildcard's array elements: apply `rest` to the element at `pos`,
+    * then advance past the following comma to the next element. It stops at `]`; anything else ends
+    * a malformed array, which a `detail` scan reports at the wildcard's `step`.
     */
   @tailrec private def walkAllArrayElementsLoop(
       bytes: Array[Byte],
@@ -257,7 +230,7 @@ object JsonPathScanner:
       rest: List[PathStep],
       step: Int,
       detail: Boolean,
-      buf: scala.collection.mutable.ListBuffer[Span],
+      buf: Spans,
   ): Unit =
     if pos >= until then
       if detail then buf += Span(-Malformed, step)
@@ -272,12 +245,12 @@ object JsonPathScanner:
   // ----- object field lookup -------------------------------------------
 
   /** From a position just past `{`, scan key/value pairs looking for `target`. Returns the position
-    * of the value, [[NotFound]] when the object has no such key, or [[Broken]] when it is
+    * of the value, [[NotFound]] (`-1`) when the object has no such key, or [[Broken]] when it is
     * malformed.
     */
   private def findFieldValue(bytes: Array[Byte], until: Int, pos0: Int, target: String): Int =
     val start = skipWs(bytes, until, pos0)
-    if start < until && bytes(start) == '}' then NotFound
+    if start < until && bytes(start) == '}' then -1
     else findFieldValueLoop(bytes, until, start, target)
 
   /** Loop body of [[findFieldValue]]: at each key/value pair, return the value position on a key
@@ -327,11 +300,11 @@ object JsonPathScanner:
   // ----- array element lookup ------------------------------------------
 
   /** From a position just past `[`, skip `targetIdx` elements and return the position of the
-    * target: [[NotFound]] when the array is shorter, [[Broken]] when it is malformed.
+    * target: [[NotFound]] (`-1`) when the array is shorter, [[Broken]] when it is malformed.
     */
   private def findArrayElement(bytes: Array[Byte], until: Int, pos0: Int, targetIdx: Int): Int =
     val start = skipWs(bytes, until, pos0)
-    if start < until && bytes(start) == ']' then NotFound
+    if start < until && bytes(start) == ']' then -1
     else findArrayElementLoop(bytes, until, start, 0, targetIdx)
 
   /** Loop body of [[findArrayElement]]: return `pos` when `idx` reaches `targetIdx`, else skip the

@@ -13,7 +13,7 @@ import dev.constructive.eo.data.ConditionalMode
   * focus returns.
   */
 abstract class JsoniterPathConstructors[O[_]] private[jsoniter] (
-    build: [A] => (List[PathStep], JsonValueCodec[A], ConditionalMode) => O[A],
+    build: [A] => (List[PathStep], ConditionalMode) => JsonValueCodec[A] ?=> O[A],
     accepts: (String, List[PathStep]) => Either[String, List[PathStep]],
 ):
 
@@ -27,7 +27,7 @@ abstract class JsoniterPathConstructors[O[_]] private[jsoniter] (
       steps: List[PathStep],
       mode: ConditionalMode = ConditionalMode.Strict,
   )(using codec: JsonValueCodec[A]): O[A] =
-    build[A](steps, codec, mode)
+    build[A](steps, mode)(using codec)
 
   /** Build the optic at a JSONPath known only at runtime, keeping the failure in the type: a path
     * that does not parse, or a `[*]` wildcard given to a prism, comes back as `Left(message)`. A

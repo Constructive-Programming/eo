@@ -23,8 +23,10 @@ trait JsoniterPath[A, P[_]] extends Dynamic:
   /** The path so far. */
   private[jsoniter] def steps: List[PathStep]
 
-  /** The same kind of optic on another path, focusing a `B`. */
-  private[jsoniter] def withSteps[B](steps: List[PathStep])(using JsonValueCodec[B]): P[B]
+  /** The same kind of optic on another path, focusing a `B`: what `widenField` / `widenIndex`
+    * build.
+    */
+  protected def withSteps[B](steps: List[PathStep])(using JsonValueCodec[B]): P[B]
 
   /** Extend the path by a field step. Used by `.field` / `selectDynamic`. */
   final private[jsoniter] def widenField[B](name: String)(using JsonValueCodec[B]): P[B] =

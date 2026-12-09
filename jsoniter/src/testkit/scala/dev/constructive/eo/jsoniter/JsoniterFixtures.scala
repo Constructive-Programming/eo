@@ -30,7 +30,7 @@ object JsoniterFixtures:
   given JsoniterCodec[Long] = JsoniterCodec.derived
 
   /** Write refusals for `refusalPropagates` (a refusal is any failure value). */
-  given Arbitrary[JsoniterFailure] = Arbitrary(
+  given arbitraryFailure: Arbitrary[JsoniterFailure] = Arbitrary(
     Gen.alphaStr.map(s => JsoniterFailure.PathMissing(List(PathStep.Field(s.take(5)))))
   )
 

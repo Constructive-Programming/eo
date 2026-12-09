@@ -2,6 +2,7 @@ package dev.constructive.eo.jsoniter
 
 import scala.annotation.tailrec
 
+import dev.constructive.eo.data.ConditionalMode
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 
@@ -118,3 +119,40 @@ object JsonSlice:
   /** A slice of a range the caller has already checked: a span the scanner found inside a slice. */
   private[jsoniter] def unchecked(bytes: Array[Byte], offset: Int, length: Int): JsonSlice =
     new JsonSlice(bytes, offset, length)
+
+/** Where a jsoniter optic's document lies: a whole array, or a [[JsonSlice]] of one. The
+  * whole-array optics and their in-place faces share one scan and one splice through it: a scan
+  * reads `array(s)` from `from(s)` to `until(s)`, and a write's fresh array comes back as an `S` by
+  * `wrap`.
+  */
+sealed private[jsoniter] trait Doc[S]:
+  def array(s: S): Array[Byte]
+  def from(s: S): Int
+  def until(s: S): Int
+  def wrap(out: Array[Byte]): S
+
+  /** [[JsonPathScanner.find]] over `s`: a strict scan's miss says why. */
+  inline def find(s: S, steps: List[PathStep], mode: ConditionalMode): JsonPathScanner.Span =
+    JsonPathScanner.find(array(s), from(s), until(s), steps, mode eq ConditionalMode.Strict)
+
+  /** [[JsonPathScanner.findAll]] over `s`: a strict scan keeps its miss spans. */
+  inline def findAll(
+      s: S,
+      steps: List[PathStep],
+      mode: ConditionalMode
+  ): List[JsonPathScanner.Span] =
+    JsonPathScanner.findAll(array(s), from(s), until(s), steps, mode eq ConditionalMode.Strict)
+
+private[jsoniter] object Doc:
+
+  given whole: Doc[Array[Byte]] with
+    def array(s: Array[Byte]): Array[Byte] = s
+    def from(s: Array[Byte]): Int = 0
+    def until(s: Array[Byte]): Int = s.length
+    def wrap(out: Array[Byte]): Array[Byte] = out
+
+  given slice: Doc[JsonSlice] with
+    def array(s: JsonSlice): Array[Byte] = s.array
+    def from(s: JsonSlice): Int = s.offset
+    def until(s: JsonSlice): Int = s.until
+    def wrap(out: Array[Byte]): JsonSlice = JsonSlice(out)

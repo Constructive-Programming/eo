@@ -2,7 +2,7 @@ package dev.constructive.eo
 package jsoniter
 
 import com.github.plokhotnyuk.jsoniter_scala.core.WriterConfig
-import dev.constructive.eo.data.{Affine, Conditional, ConditionalMode}
+import dev.constructive.eo.data.Affine
 import dev.constructive.eo.laws.ConditionalTraversalLaws
 import dev.constructive.eo.laws.discipline.{ConditionalTraversalTests, ConditionalWriteTests}
 import dev.constructive.eo.optics.Optic
@@ -11,7 +11,7 @@ import java.nio.ByteBuffer
 import org.scalacheck.{Arbitrary, Cogen, Gen, Prop}
 import org.typelevel.discipline.specs2.mutable.Discipline
 
-import JsoniterFixtures.{prismLaws, refusals, written, given Arbitrary[JsoniterFailure]}
+import JsoniterFixtures.{arbitraryFailure, prismLaws, refusals, written}
 import SpecCodecs.given
 
 // Fixture ADTs at top level (mirrors the eo-generics convention for macro-facing test types).

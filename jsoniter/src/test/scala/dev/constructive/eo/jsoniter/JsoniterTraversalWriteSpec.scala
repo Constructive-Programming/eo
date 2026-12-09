@@ -2,7 +2,6 @@ package dev.constructive.eo
 package jsoniter
 
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, JsonWriter}
-import dev.constructive.eo.data.{Conditional, ConditionalMode}
 
 import JsoniterFixtures.{refusals, written}
 import SpecCodecs.given

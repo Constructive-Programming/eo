@@ -630,7 +630,8 @@ final private class AvroSliceFace(
 
   def to(json: JsoniterBytes): Affine[X, AvroBytes] =
     rawPrism.to(json) match
-      case _: Affine.Miss[rawPrism.X]             => new Affine.Miss[X](json)
+      // A lenient miss, or a span that is not JSON (`DecodeFailed`): the document passes through.
+      case _: Affine.Miss[?]                      => new Affine.Miss[X](json)
       case h: Affine.Hit[rawPrism.X, Array[Byte]] =>
         AvroJsoniter.parseSlice(h.b, schema, AbsentField.Refuse) match
           case Some(value) =>

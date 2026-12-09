@@ -61,38 +61,32 @@ import dev.constructive.eo.optics.Traversal
   */
 final class JsoniterTraversal[A] private[jsoniter] (
     private[jsoniter] val steps: List[PathStep],
-    final val conditionalMode: ConditionalMode,
+    val conditionalMode: ConditionalMode,
 )(using codec: JsonValueCodec[A])
     extends Traversal[
       Array[Byte],
       Conditional[JsoniterFailure, Array[Byte]],
       A,
-      Conditional[JsoniterFailure, A],
+      Conditional[JsoniterFailure, A]
     ],
       JsoniterPath[A, JsoniterTraversal]:
 
   type X = (Array[Byte], List[JsonPathScanner.Span], List[JsoniterFailure])
 
   def to(bytes: Array[Byte]): MultiFocus[PSVec][X, A] =
-    JsoniterTraversal.read(bytes, bytes, 0, bytes.length, steps, conditionalMode)
+    JsoniterTraversal.read(bytes, steps, conditionalMode)
 
   def from(
       mf: MultiFocus[PSVec][X, Conditional[JsoniterFailure, A]]
   ): Conditional[JsoniterFailure, Array[Byte]] =
-    val (bytes, spans, refusals) = mf.context
-    // The whole array is the `(0, length)` case of the ranged splice the in-place face uses.
-    JsoniterTraversal.write(bytes, spans, refusals, mf.foci, steps)(
-      JsoniterTraversal.spliceAll(bytes, 0, bytes.length, _)
-    )
+    JsoniterTraversal.write(mf, steps)
 
   /** Write the encoding of `a` at every focus's address, whatever is there: no focus is decoded, so
     * this also overwrites elements that do not decode. Paths that do not resolve follow the
     * [[conditionalMode]], and a refused encode refuses the whole write.
     */
   def create(a: A): Array[Byte] => Conditional[JsoniterFailure, Array[Byte]] = bytes =>
-    JsoniterTraversal.create(bytes, bytes, 0, bytes.length, steps, conditionalMode, a)(
-      JsoniterTraversal.spliceAll(bytes, 0, bytes.length, _)
-    )
+    JsoniterTraversal.create(bytes, steps, conditionalMode, a)
 
   /** This traversal with another [[dev.constructive.eo.data.ConditionalMode]]; same path and codec.
     */
@@ -119,7 +113,7 @@ final class JsoniterTraversal[A] private[jsoniter] (
 
   // ---- Path building (for the JsoniterPath macros) ----------------
 
-  private[jsoniter] def withSteps[B](steps: List[PathStep])(using
+  protected def withSteps[B](steps: List[PathStep])(using
       JsonValueCodec[B]
   ): JsoniterTraversal[B] =
     new JsoniterTraversal[B](steps, conditionalMode)
@@ -127,45 +121,34 @@ final class JsoniterTraversal[A] private[jsoniter] (
 object JsoniterTraversal
     extends JsoniterPathConstructors[JsoniterTraversal](
       [A] =>
-        (steps: List[PathStep], codec: JsonValueCodec[A], mode: ConditionalMode) =>
-          new JsoniterTraversal[A](steps, mode)(using codec),
+        (steps: List[PathStep], mode: ConditionalMode) => new JsoniterTraversal[A](steps, mode),
       (_, steps) => Right(steps), // `[*]` is what a traversal is for
     ):
 
-  /** Scan the document in `bytes[from, until)` and decode every span: the foci, with `source`, the
-    * decoded spans and the source's own refusals as the context. A strict scan asks the scanner why
-    * the path misses; a lenient one does not, and allocates nothing for a miss.
+  /** Scan the document `source` and decode every span: the foci, with `source`, the decoded spans
+    * and the source's own refusals as the context. A strict scan asks the scanner why the path
+    * misses; a lenient one does not, and allocates nothing for a miss.
     */
-  private[jsoniter] def read[S, A](
-      source: S,
-      bytes: Array[Byte],
-      from: Int,
-      until: Int,
-      steps: List[PathStep],
-      mode: ConditionalMode,
-  )(using
-      JsonValueCodec[A]
+  private[jsoniter] def read[S, A](source: S, steps: List[PathStep], mode: ConditionalMode)(using
+      doc: Doc[S],
+      codec: JsonValueCodec[A],
   ): MultiFocus[PSVec][(S, List[JsonPathScanner.Span], List[JsoniterFailure]), A] =
-    val spans =
-      JsonPathScanner.findAll(bytes, from, until, steps, mode eq ConditionalMode.Strict)
+    val spans = doc.findAll(source, steps, mode)
     if spans.isEmpty then MultiFocus((source, spans, Nil), PSVec.empty[A])
     else
-      val (kept, psv, refusals) = decodeSpans[A](bytes, spans, steps)
+      val (kept, psv, refusals) = decodeSpans[A](doc.array(source), spans, steps)
       MultiFocus((source, kept, refusals), psv)
 
   /** The all-or-nothing write: every refusal — the source's own, then each focus's (a rejected
-    * focus, a refused encode) in focus order — in one rejection, or `splice` of every focus's
-    * encoding. `spans` and `foci` are 1:1; a mismatch, or no foci, writes nothing.
+    * focus, a refused encode) in focus order — in one rejection, or the splice of every focus's
+    * encoding. Spans and foci are 1:1; a mismatch, or no foci, writes nothing.
     */
-  private[jsoniter] def write[A, T](
-      source: T,
-      spans: List[JsonPathScanner.Span],
-      refusals: List[JsoniterFailure],
-      foci: PSVec[Conditional[JsoniterFailure, A]],
+  private[jsoniter] def write[S, A](
+      mf: MultiFocus[PSVec][(S, List[JsonPathScanner.Span], List[JsoniterFailure]), Written[A]],
       steps: List[PathStep],
-  )(splice: List[(JsonPathScanner.Span, Array[Byte])] => T)(using
-      codec: JsonValueCodec[A]
-  ): Conditional[JsoniterFailure, T] =
+  )(using doc: Doc[S], codec: JsonValueCodec[A]): Written[S] =
+    val (source, spans, refusals) = mf.context
+    val foci = mf.foci
     if spans.length != foci.length then settle(refusals, source)
     else
       val reps = List.newBuilder[(JsonPathScanner.Span, Array[Byte])]
@@ -187,43 +170,28 @@ object JsoniterTraversal
           case Nil => failed
       val failed = loop(spans, 0, Nil)
       if refusals.isEmpty && failed.isEmpty then
-        if spans.isEmpty then source else splice(reps.result())
+        if spans.isEmpty then source else spliceAll(source, reps.result())
       else settle(refusals ++ failed.reverse, source)
 
   /** Write `a`'s encoding over every span that resolves, decoding nothing: the scan's refusals
     * (strict misses), or one refused encode, refuse the whole write.
     */
-  private[jsoniter] def create[S, A](
-      source: S,
-      bytes: Array[Byte],
-      from: Int,
-      until: Int,
-      steps: List[PathStep],
-      mode: ConditionalMode,
-      a: A,
-  )(splice: List[(JsonPathScanner.Span, Array[Byte])] => S)(using
-      codec: JsonValueCodec[A]
-  ): Conditional[JsoniterFailure, S] =
-    val spans =
-      JsonPathScanner.findAll(bytes, from, until, steps, mode eq ConditionalMode.Strict)
-    val (hits, misses) = spans.partition(_.isHit)
+  private[jsoniter] def create[S, A](source: S, steps: List[PathStep], mode: ConditionalMode, a: A)(
+      using
+      doc: Doc[S],
+      codec: JsonValueCodec[A],
+  ): Written[S] =
+    val (hits, misses) = doc.findAll(source, steps, mode).partition(_.isHit)
     if misses.nonEmpty then settle(misses.map(JsoniterFailure.ofMiss(_, steps)), source)
     else if hits.isEmpty then source
     else
-      Conditional.rebuildWith(JsoniterPrism.encodeOrReject(steps)(writeToArray(a)(using codec))) {
-        enc => splice(hits.map((_, enc)))
+      Conditional.rebuildWith(JsoniterPrism.encodeOrReject(steps)(writeToArray(a))) { enc =>
+        spliceAll(source, hits.map((_, enc)))
       }
 
   /** `source` when there are no refusals, else one rejection carrying them all. */
-  private def settle[T](
-      refusals: List[JsoniterFailure],
-      source: T
-  ): Conditional[JsoniterFailure, T] =
-    NonEmptyChain
-      .fromSeq(refusals)
-      .fold[Conditional[JsoniterFailure, T]](source)(
-        Conditional.rejectAll
-      )
+  private def settle[T](refusals: List[JsoniterFailure], source: T): Written[T] =
+    NonEmptyChain.fromSeq(refusals).fold[Written[T]](source)(Conditional.rejectAll)
 
   /** Decode every hit span via the codec into a single `Array[Any]`, tight-packing only when some
     * span is not a focus: a strict scan's miss span, or a span whose decode throws (the boundary
@@ -270,16 +238,16 @@ object JsoniterTraversal
         PSVec.unsafeWrap[A](tight)
     (keptSpans.result(), psv, refused.reverse)
 
-  /** One-pass multi-span splice of the document in `bytes[from, until)` into a fresh array:
-    * `replacements` are (span, encodedValue) pairs sorted by span start (document order, guaranteed
-    * by [[JsonPathScanner.findAll]]), non-overlapping, and inside the range.
+  /** One-pass multi-span splice of the document `source` into a fresh array: `replacements` are
+    * (span, encodedValue) pairs sorted by span start (document order, guaranteed by
+    * [[JsonPathScanner.findAll]]), non-overlapping, and inside the document.
     */
-  private[jsoniter] def spliceAll(
-      bytes: Array[Byte],
-      from: Int,
-      until: Int,
-      replacements: List[(JsonPathScanner.Span, Array[Byte])],
-  ): Array[Byte] =
+  private def spliceAll[S](source: S, replacements: List[(JsonPathScanner.Span, Array[Byte])])(using
+      doc: Doc[S]
+  ): S =
+    val bytes = doc.array(source)
+    val from = doc.from(source)
+    val until = doc.until(source)
     var total = until - from
     replacements.foreach { (span, enc) =>
       total += enc.length - (span.end - span.start)
@@ -296,7 +264,7 @@ object JsoniterTraversal
       src = span.end
     }
     System.arraycopy(bytes, src, out, dst, until - src)
-    out
+    doc.wrap(out)
 
 end JsoniterTraversal
 
@@ -329,40 +297,34 @@ end JsoniterTraversal
   */
 final class JsoniterInPlaceTraversal[A] private[jsoniter] (
     private[jsoniter] val steps: List[PathStep],
-    final val conditionalMode: ConditionalMode,
+    mode: ConditionalMode,
 )(using codec: JsonValueCodec[A])
-    extends Traversal[JsonSlice, Conditional[JsoniterFailure, JsonSlice], A, Conditional[
-      JsoniterFailure,
+    extends Traversal[
+      JsonSlice,
+      Conditional[JsoniterFailure, JsonSlice],
       A,
-    ]],
+      Conditional[JsoniterFailure, A]
+    ],
       JsoniterPath[A, JsoniterInPlaceTraversal]:
 
   type X = (JsonSlice, List[JsonPathScanner.Span], List[JsoniterFailure])
 
+  /** What a miss is: see [[dev.constructive.eo.data.ConditionalMode]]. */
+  def conditionalMode: ConditionalMode = mode
+
   def to(slice: JsonSlice): MultiFocus[PSVec][X, A] =
-    JsoniterTraversal.read(slice, slice.array, slice.offset, slice.until, steps, conditionalMode)
+    JsoniterTraversal.read(slice, steps, conditionalMode)
 
   def from(
-      mf: MultiFocus[PSVec][X, Conditional[JsoniterFailure, A]]
+      foci: MultiFocus[PSVec][X, Conditional[JsoniterFailure, A]]
   ): Conditional[JsoniterFailure, JsonSlice] =
-    val (slice, spans, refusals) = mf.context
-    JsoniterTraversal.write(slice, spans, refusals, mf.foci, steps)(reps =>
-      JsonSlice(JsoniterTraversal.spliceAll(slice.array, slice.offset, slice.until, reps))
-    )
+    JsoniterTraversal.write(foci, steps)
 
   /** Write the encoding of `a` at every focus's address, whatever is there — as
     * [[JsoniterTraversal.create]], into a fresh array.
     */
   def create(a: A): JsonSlice => Conditional[JsoniterFailure, JsonSlice] = slice =>
-    JsoniterTraversal.create(
-      slice,
-      slice.array,
-      slice.offset,
-      slice.until,
-      steps,
-      conditionalMode,
-      a,
-    )(reps => JsonSlice(JsoniterTraversal.spliceAll(slice.array, slice.offset, slice.until, reps)))
+    JsoniterTraversal.create(slice, steps, conditionalMode, a)
 
   /** This traversal with another [[dev.constructive.eo.data.ConditionalMode]]; same path and codec.
     */
@@ -371,7 +333,7 @@ final class JsoniterInPlaceTraversal[A] private[jsoniter] (
 
   // ---- Path building (for the JsoniterPath macros) ----------------
 
-  private[jsoniter] def withSteps[B](steps: List[PathStep])(using
+  protected def withSteps[B](steps: List[PathStep])(using
       JsonValueCodec[B]
   ): JsoniterInPlaceTraversal[B] =
     new JsoniterInPlaceTraversal[B](steps, conditionalMode)
