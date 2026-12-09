@@ -441,8 +441,12 @@ final private class HearthPlateMacro(q: Quotes) extends HearthMacro(q):
     private def each[e: Type](inner: Focus): Expr[e => e] =
       '{ (x: e) => ${ mapFocus[S](inner, '{ x }.asTerm, g) }.asInstanceOf[e] }
 
+    // A slot that takes any `S` needs no sort test: call `g` directly. Going through `mapOne` there
+    // costs a call that C2 does not always inline (it is just over the always-inline size), which
+    // made `transformM` on deep trees ~25% slower when the generated rebuild changed shape.
     def direct[t: Type](x: Expr[t], f: Focus): Expr[Any] =
-      '{ PlateMacro.mapOne($x, $g, ${ sortCheck[S](f.tpe) }) }
+      if TypeRepr.of[S] <:< f.tpe then '{ $g($x) }
+      else '{ PlateMacro.mapOne($x, $g, ${ sortCheck[S](f.tpe) }) }
 
     def option[e: Type](xs: Expr[Option[e]], inner: Focus): Expr[Any] =
       if isDirect(inner.kind) then
