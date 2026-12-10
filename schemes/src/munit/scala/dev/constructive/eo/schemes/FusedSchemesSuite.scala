@@ -2,6 +2,7 @@ package dev.constructive.eo
 package schemes
 
 import cats.Traverse
+import org.scalacheck.Arbitrary.arbitrary
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 
@@ -60,7 +61,9 @@ class FusedSchemesSuite extends munit.ScalaCheckSuite:
   property("cata: fused with the algebra in place, as the runtime cata gives") {
     val fused = cata(tmAlg)
     val runtime = cata(tmAlg)(using Traverse[TmF], tmPlain)
-    forAll((t: Tm) => fused.get(t) == runtime.get(t))
+    // a grown term reaches past the on-stack limit: the fused heap engine folds it in place
+    val deep = ana[TmF, Int, Tm](tmGrow).reverseGet(2000)
+    forAll(Gen.oneOf(arbitrary[Tm], Gen.const(deep)))((t: Tm) => fused.get(t) == runtime.get(t))
   }
 
   property("ana and hylo: fused with the coalgebra in place, as the runtime ones give") {
@@ -68,7 +71,7 @@ class FusedSchemesSuite extends munit.ScalaCheckSuite:
     val ana0 = ana[TmF, Int, Tm](tmGrow)(using Traverse[TmF], tmPlain)
     val hylo1 = hylo(tmGrow, tmAlg)
     val hylo0 = hyloRun(tmGrow, tmAlg)
-    forAll(Gen.choose(0, 60)) { n =>
+    forAll(Gen.oneOf(Gen.choose(0, 60), Gen.const(2000))) { n =>
       ana1.reverseGet(n) == ana0.reverseGet(n) && hylo1.get(n) == hylo0.get(n)
     }
   }
@@ -108,7 +111,8 @@ class FusedSchemesSuite extends munit.ScalaCheckSuite:
       (apo[BinF, Int, Bin](apoGrow), futu[BinF, Int, Bin](futuGrow))
     val (a1, f1) = builds(binDerived)
     val (a0, f0) = builds(binPlain)
-    forAll { (b: Bin) =>
+    // the seeds and the deeper input reach past the on-stack limit, into the heap engine
+    forAll(Gen.oneOf(arbitrary[Bin], Gen.const(spine(2000)))) { (b: Bin) =>
       p1.get(b) == p0.get(b) && z1.get(b) == z0.get(b) && h1.get(b) == h0.get(b)
     } && forAll(seeds)(n =>
       a1.reverseGet(n) == a0.reverseGet(n) && f1.reverseGet(n) == f0.reverseGet(n)

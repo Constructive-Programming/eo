@@ -166,7 +166,13 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   plain recursion) on a balanced tree and on a spine 4 096 levels deep. Balanced, fused against
   plain recursion: `cata` 19 µs / 0 B vs 18 µs / 0 B (hand-written basis: 56 µs / 165 KB), `hylo`
   18 µs / 0 B vs 17 µs / 0 B, `ana` 28 µs / 164 KB vs 26 µs / 164 KB. On the spine every eo path
-  runs mostly on its heap machine, 10–20 times plain recursion. `SchemesBench` gains
+  runs mostly on its heap machine, six to fifteen times plain recursion. The pure heap engine is
+  rewritten (`HeapStack`): no object per open node, no phase machine, and each child's result
+  written over the child's slot. A derived basis pushes a node's children straight from its fields
+  and rebuilds through its `projectMap` / `embedMap`, and fused `cata` / `hylo` fold each deep node
+  with the algebra matched in place again. On the spine, fused `cata` went from 223 µs / 527 KB to
+  95 µs / 253 KB (ahead of untyped's 119 µs), `hylo` from 226 to 125 µs, `ana` from 236 to 126 µs.
+  `SchemesBench` gains
   `eoFusedCata`, `eoFusedHylo`, `eoFusedAna` and `eoDerivedPara`. The fused schemes need Hearth at
   compile time, which eo-schemes already brings in. The docs now set the two layers apart by the
   types they serve: typed `Schemes` for recursive types you own, `Schemes.untyped` for types that

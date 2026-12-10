@@ -3,7 +3,7 @@ package schemes
 
 import scala.annotation.publicInBinary
 
-import cats.{Applicative, Eval, Foldable, Traverse}
+import cats.{Applicative, Eval, Foldable, Functor, Traverse}
 
 import optics.{Fold, ForgetFold, Unfold}
 
@@ -34,6 +34,13 @@ abstract class DerivedBasis[F[_], S] @publicInBinary private[schemes] (using Fol
     */
   protected def buildAny(n: Any, step: Any => Any, deep: Any => Any, depth: Int): Any
 
+  /** Push `s`'s children onto `st`, in field order: the heap engine's read of a node. */
+  protected def pushAny(s: Any, st: HeapStack): Unit
+
+  /** [[pushAny]], for a fused `cata`'s heap engine. */
+  @publicInBinary final private[schemes] def pushChildren(s: Any, st: HeapStack): Unit =
+    pushAny(s, st)
+
   val project: ForgetFold[S, F, S] = Fold.coalgebra(s => projectAny(s).asInstanceOf[F[S]])
   val embed: Unfold[S, S, F] = Unfold.algebra(fs => embedAny(fs).asInstanceOf[S])
 
@@ -49,6 +56,29 @@ abstract class DerivedBasis[F[_], S] @publicInBinary private[schemes] (using Fol
     val st = step.asInstanceOf[Any => Any]
     val d = deep.asInstanceOf[Any => Any]
     n => buildAny(n, st, d, 0).asInstanceOf[S]
+
+  /** [[foldWith]]'s fold on the heap engine: a node's children pushed straight from its fields, and
+    * its layer of results made from its case by `projectMap`.
+    */
+  final private[schemes] def foldShape[R](combine: (S, F[R]) => R)(using Functor[F]): Engine.Shape =
+    new Engine.Shape:
+      def open(n: Any, st: HeapStack): Any =
+        pushAny(n, st)
+        n
+
+      def close(n: Any, held: Any, st: HeapStack): Any =
+        val s = n.asInstanceOf[S]
+        combine(s, projectMap(s, st.nextOne.asInstanceOf[S => R]))
+
+  /** [[buildWith]]'s build on the heap engine: each node made from its layer of seeds by
+    * `embedMap`, no layer of `S` in between.
+    */
+  final private[schemes] def buildShape[N](step: N => Any)(using Functor[F]): Engine.Shape =
+    new Engine.Shape:
+      def close(n: Any, held: Any, st: HeapStack): Any =
+        embedMap(held.asInstanceOf[F[N]], st.nextOne.asInstanceOf[N => S])
+
+      def open(n: Any, st: HeapStack): Any = Engine.opened[F, N](step(n.asInstanceOf[N]), st)
 
 object DerivedBasis:
 
@@ -93,6 +123,10 @@ private[schemes] object DerivedOps:
       b: Any,
       f: (Any, Any) => Any
   ): Any = ops(t).foldLeft(ga, b)(f)
+
+  /** Push each child in the container `ga` onto `st`. */
+  @publicInBinary private[schemes] def pushAll(t: AnyRef, ga: Any, st: HeapStack): Unit =
+    val _ = ops(t).foldLeft(ga, st)(HeapStack.pushTo)
 
   @publicInBinary private[schemes] def foldRight(
       t: AnyRef,

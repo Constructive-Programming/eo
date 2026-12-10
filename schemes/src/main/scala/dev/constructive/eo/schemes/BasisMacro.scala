@@ -517,17 +517,28 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
       val f = if mapped then Some(ps(1)) else None
       body(ps(0), v => f.fold(v)(call(_, v)), (t, v) => f.fold(v)(op("map", t, v, _)))
 
-    def projectBody(sv: Term, rec: Term => Term, within: (Term, Term) => Term): Term =
-      dispatch(sv, s, sCases, fAny) { (sc, x) =>
+    /** `sv` matched by its case of `S`: `body(x, fc, fields)`, `fc` the paired case of `F` and each
+      * field its value, the `Traverse` of its container (if any) and its kind.
+      */
+    def onCase(sv: Term, result: TypeRepr)(
+        body: (Case, List[(Term, Option[Term], Kind)]) => Term
+    ): Term =
+      dispatch(sv, s, sCases, result) { (sc, x) =>
         val (_, fc, kinds) = pairs.find(_._1 == sc).get
+        val fields = sc.fields.zip(fc.fields).zip(kinds).map {
+          case (((sf, _), (ff, _)), k) => (get(x, sf), traverses.get((fc.name, ff)), k)
+        }
+        body(fc, fields)
+      }
+
+    def projectBody(sv: Term, rec: Term => Term, within: (Term, Term) => Term): Term =
+      onCase(sv, fAny) { (fc, fields) =>
         make(
           fc,
-          sc.fields.zip(fc.fields).zip(kinds).map {
-            case (((sf, _), (ff, _)), k) =>
-              k match
-                case Kind.Const => get(x, sf)
-                case Kind.Rec   => rec(get(x, sf))
-                case _          => within(traverses((fc.name, ff)), get(x, sf))
+          fields.map {
+            case (v, _, Kind.Const) => v
+            case (v, _, Kind.Rec)   => rec(v)
+            case (v, t, _)          => within(t.get, v)
           },
         )
       }
@@ -574,6 +585,18 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
       )
     }
 
+    // The heap engine's read of a node: its children pushed in field order, as `projectMap` reads
+    // their results back.
+    val pushAny = (_: Symbol, ps: List[Term]) =>
+      val List(sv, st) = ps: @unchecked
+      onCase(sv, TypeRepr.of[Unit]) { (_, fields) =>
+        val pushes = fields.collect {
+          case (v, _, Kind.Rec)    => Select.unique(st, "push").appliedTo(v)
+          case (v, t, Kind.Via(_)) => op("pushAll", t.get, v, st)
+        }
+        if pushes.isEmpty then Literal(UnitConstant()) else Block(pushes.init, pushes.last)
+      }
+
     val fn = TypeRepr.of[Any => Any]
     val loopParams = List(any, TypeRepr.of[(Any, Any) => Any], fn, TypeRepr.of[Int])
     val built = instance(
@@ -586,6 +609,7 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
         ("embedMap", List(fAny, fn), walk(true)(embedBody)),
         ("foldAny", s :: loopParams.tail, foldAny),
         ("buildAny", any :: fn :: loopParams.drop(2), buildAny),
+        ("pushAny", List(s, TypeRepr.of[HeapStack]), pushAny),
       ),
     )
     Block(vals, built).asExprOf[Basis[F, S]]

@@ -1,10 +1,10 @@
 package dev.constructive.eo.schemes
 
-import scala.annotation.tailrec
+import scala.annotation.{publicInBinary, tailrec}
 import scala.collection.mutable.ArrayBuffer
 import scala.compiletime.uninitialized
 
-import cats.{Functor, Id, Monad, Traverse}
+import cats.{Foldable, Functor, Id, Monad, Traverse}
 
 /** The engines under [[Schemes]]. */
 private[schemes] object Engine:
@@ -36,12 +36,72 @@ private[schemes] object Engine:
     * that builds no more than the layer the algebra needs. Recurses on the stack while shallow and
     * hands a subtree past 512 levels to the heap engine, which reads the same node through `walk`.
     */
-  def layered[N, R](body: (N, N => R) => R, walk: Walk[Id, ?, N, R]): N => R =
+  def layered[F[_], N, R](body: (N, N => R) => R, walk: Walk[Id, F, N, R]): N => R =
     val deep = heap(walk)
     n => new Layered(body, deep).apply(n)
 
-  /** The heap engine alone, for a subtree too deep for the stack. */
-  def heap[N, R](walk: Walk[Id, ?, N, R]): N => R = n => new Run(walk).from(n)
+  /** The pure heap engine alone, for a subtree too deep for the stack: each node read and folded
+    * through `walk`.
+    */
+  def heap[F[_], N, R](walk: Walk[Id, F, N, R]): N => R = heap(new Walked(walk))
+
+  /** The pure heap engine, each node opened and closed by `shape`. */
+  def heap[N, R](shape: Shape): N => R = n => new HeapStack(shape).run(n).asInstanceOf[R]
+
+  /** How the pure heap engine ([[HeapStack]]) reads a node and folds it. Types are erased to `Any`,
+    * so a derived basis' generated code can implement it without type arguments.
+    */
+  abstract class Shape:
+
+    /** Push `n`'s children onto `st` (`st.push`), in the order `close` reads their results, and
+      * return what `close` needs of `n`; or return a [[Stop]] holding `n`'s finished result.
+      */
+    def open(n: Any, st: HeapStack): Any
+
+    /** `n`'s result, from `held` (what `open` returned) and its children's results, read in order
+      * by `st.next()` (`st.nextOne` as a function); `st.hasChildren` says whether it has any.
+      */
+    def close(n: Any, held: Any, st: HeapStack): Any
+
+  /** `l`, a layer or a [[Stop]], with a layer's children pushed onto `st`. */
+  def opened[F[_], N](l: Any, st: HeapStack)(using F: Foldable[F]): Any =
+    l match
+      case _: Stop => l
+      case _       =>
+        val _ = F.foldLeft(l.asInstanceOf[F[N]], st)(HeapStack.pushTo)
+        l
+
+  /** A pure step as a function to the node's layer, or to a [[Stop]] holding its finished result.
+    */
+  def reader[F[_], N, R](step: Step[Id, F, N, R]): N => Any =
+    def early(f: N => Either[R, F[N]]): N => Any = n =>
+      f(n) match
+        case Left(r)  => new Stop(r)
+        case Right(l) => l
+    step match
+      case Step.Layer(f)  => f
+      case Step.LayerM(f) => f
+      case Step.Early(f)  => early(f)
+      case Step.EarlyM(f) => early(f)
+
+  /** A [[Walk]] as a [[Shape]]: `open` reads the node's layer and pushes its children; `close`
+    * refills the layer with their results and folds it.
+    */
+  final private class Walked[F[_], N, R](walk: Walk[Id, F, N, R]) extends Shape:
+    import walk.F
+
+    private val read = reader(walk.step)
+
+    private val alg: (N, F[R]) => R = walk.alg match
+      case Alg.Pure(g) => g
+      case Alg.InM(g)  => g
+
+    def open(n: Any, st: HeapStack): Any = opened[F, N](read(n.asInstanceOf[N]), st)
+
+    def close(n: Any, held: Any, st: HeapStack): Any =
+      val l = held.asInstanceOf[F[N]]
+      val rs = if st.hasChildren then F.map(l)(st.nextOne) else noChildren(l)
+      alg(n.asInstanceOf[N], rs.asInstanceOf[F[R]])
 
   /** One run of [[layered]]'s on-stack path; `depth` is per run, so a scheme is thread-safe. */
   final private class Layered[N, R](body: (N, N => R) => R, deep: N => R) extends (N => R):
@@ -336,11 +396,12 @@ private[schemes] object Engine:
   final private val Fold = 2
   final private val Done = 3
 
-  /** The heap engine: one run of a post-order walk on an `ArrayBuffer` stack, driven by
-    * `M.tailRecM`, so it is stack-safe at any depth when `M.tailRecM` is (every cats instance).
-    * Plain steps and folds run in place; each effectful one is sequenced before the walk moves on,
-    * so a short-circuiting `M` (`Option`, `Either`) stops it at the first failure. Single-shot: the
-    * run's state is mutable, so a monad that re-runs a continuation (`List`) is unsupported.
+  /** The effectful heap engine, under [[refold]]: one run of a post-order walk on an `ArrayBuffer`
+    * stack, driven by `M.tailRecM`, so it is stack-safe at any depth when `M.tailRecM` is (every
+    * cats instance). Plain steps and folds run in place; each effectful one is sequenced before the
+    * walk moves on, so a short-circuiting `M` (`Option`, `Either`) stops it at the first failure.
+    * Single-shot: the run's state is mutable, so a monad that re-runs a continuation (`List`) is
+    * unsupported.
     *
     * `phase` says which of `seed` (the node to visit), `layer` (its layer to expand), `folded` (a
     * layer of results to fold) and `result` (a finished result) is current; `node` is the node a
@@ -450,3 +511,86 @@ private[schemes] object Engine:
       val resultsFrom: Int,
   ):
     var next: Int = first
+
+/** One run of the pure heap engine ([[Engine.heap]]): a post-order walk on arrays, each node opened
+  * and closed by a [[Engine.Shape]]. A node's children wait in `slots`; each child's result is
+  * written over its slot, so the node is closed reading them back in place. An open node's frame is
+  * its node and what `open` returned (`frames`), and where its children start with the one running
+  * (`marks`): no object per node. The innermost open node's children end at `top`, since each
+  * child's own children are popped before the next one runs. Public only for the code a derived
+  * basis generates.
+  */
+final class HeapStack @publicInBinary private[schemes] (shape: Engine.Shape):
+  private var slots = new Array[Any](16)
+  private var top = 0
+  private var cursor = 0
+  private var frames = new Array[Any](16) // node, held: two per open node
+  private var marks = new Array[Int](16) // first, running child: two per open node
+  private var fp = 0
+
+  /** Push a child of the node being opened. */
+  @publicInBinary private[schemes] def push(c: Any): Unit =
+    if top == slots.length then slots = Array.copyOf(slots, top * 2)
+    slots(top) = c
+    top += 1
+
+  /** The next result of the node being closed. */
+  @publicInBinary private[schemes] def next(): Any =
+    cursor += 1
+    slots(cursor - 1)
+
+  /** [[next]] as a function, for a container's `map`. */
+  @publicInBinary private[schemes] val nextOne: Any => Any = _ => next()
+
+  /** Whether the node being closed has children. */
+  private[schemes] def hasChildren: Boolean = cursor < top
+
+  @publicInBinary private[schemes] def run(root: Any): Any = go(root, null, true)
+
+  /** Open `n` (`down`), or hand `r`, a finished result, to the node waiting for it. */
+  @tailrec private def go(n: Any, r: Any, down: Boolean): Any =
+    if down then
+      val first = top
+      cursor = first
+      shape.open(n, this) match
+        case s: Stop =>
+          top = first
+          go(null, s.value, false)
+        case held =>
+          if top == first then go(null, shape.close(n, held, this), false)
+          else
+            enter(n, held, first)
+            go(slots(first), null, true)
+    else if fp == 0 then r
+    else
+      val o = (fp - 1) * 2
+      val i = marks(o + 1)
+      slots(i) = r
+      if i + 1 < top then
+        marks(o + 1) = i + 1
+        go(slots(i + 1), null, true)
+      else
+        fp -= 1
+        val first = marks(o)
+        cursor = first
+        val result = shape.close(frames(o), frames(o + 1), this)
+        top = first
+        go(null, result, false)
+
+  private def enter(n: Any, held: Any, first: Int): Unit =
+    val o = fp * 2
+    if o == marks.length then
+      frames = Array.copyOf(frames, o * 2)
+      marks = Array.copyOf(marks, o * 2)
+    frames(o) = n
+    frames(o + 1) = held
+    marks(o) = first
+    marks(o + 1) = first
+    fp += 1
+
+private[schemes] object HeapStack:
+
+  /** Push a child onto the stack: `F.foldLeft(layer, st)(pushTo)` pushes a layer's children. */
+  val pushTo: (HeapStack, Any) => HeapStack = (st, c) =>
+    st.push(c)
+    st
