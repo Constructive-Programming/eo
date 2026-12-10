@@ -60,7 +60,7 @@ If you arrive with a task rather than an optic in mind, start here:
 |-------------------------------------------------------------|--------|
 | edit one branch of a sum type, misses passing through       | [Visit contingent fields](navigating-structures.md#visit-contingent-fields) |
 | apply one edit at every node of a recursive tree            | [Visit across whole trees](navigating-structures.md#visit-across-whole-trees) |
-| parse and render a recursive format as one prism            | [A codec prism](recursive-codecs.md#a-codec-prism-parse-with-hylom-render-with-cata) |
+| parse and render a recursive format as one optic, keeping parse errors | [A codec](recursive-codecs.md#a-codec-parse-with-hylom-render-with-cata) |
 | get a prism for each constructor of a recursive type        | [Constructor prisms from the basis](recursive-codecs.md#constructor-prisms-from-the-basis) |
 | validate a whole tree and report every failure              | [`transformC`](recursive-codecs.md#validate-every-node-report-every-failure-transformc) |
 | update only the matching elements of a collection           | [Visit through arbitrary structure](navigating-structures.md#visit-through-arbitrary-structure) |

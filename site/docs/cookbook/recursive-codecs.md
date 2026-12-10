@@ -7,8 +7,8 @@ that breaks it rather than stopping at the first.
 
 All of this comes from three parts that eo already ships:
 
-- a **codec prism**: a fallible parse (`Schemes.hyloM`) paired with a total render
-  (`Schemes.cata`);
+- a **codec**: a fallible parse (`Schemes.hyloM`) paired with a total render (`Schemes.cata`),
+  as one `ConditionalOptional` that keeps the parse error;
 - **constructor prisms for free** from the `Basis` behind the schemes (`basis.prism`);
 - a **fallible bottom-up rewrite** that collects every refusal (`Plated.transformC`).
 
@@ -20,7 +20,7 @@ import scala.annotation.tailrec
 import cats.Traverse
 import dev.constructive.eo.data.Conditional
 import dev.constructive.eo.generics.lens
-import dev.constructive.eo.optics.{Plated, Prism, Review, Unfold}
+import dev.constructive.eo.optics.{Optional, Plated, Review, Unfold}
 import dev.constructive.eo.optics.Optic.*
 import dev.constructive.eo.schemes.{Basis, Schemes}
 
@@ -41,7 +41,7 @@ object TermF:
 import TermF.{AddF, MulF, NumF}
 ```
 
-## A codec prism: parse with `hyloM`, render with `cata`
+## A codec: parse with `hyloM`, render with `cata`
 
 ### Render with `cata`
 
@@ -65,7 +65,7 @@ children. Here it is the basis's own `embed`, lifted into `Either` by composing 
 front of it.
 
 The parser accepts only the text `render` writes: single spaces, no leading zeros. That keeps the
-pair lawful (see [The prism](#the-prism)).
+pair lawful (see [The codec](#the-codec)).
 
 ```scala mdoc:silent
 /** The first space outside any parentheses splits two arguments. */
@@ -103,30 +103,38 @@ parse.get("(+ 1 (* 2 3)")
 parse.get("(- 1 2)")
 ```
 
-### The prism
+### The codec
 
-The two halves make one prism from text to terms: a parse that may miss, and a render that
-always succeeds.
+The two halves make one optic from text to terms: a parse that may fail, and a render that
+always succeeds. `Optional.conditional` builds it as a `ConditionalOptional[String, String, Term]`
+(source, error, focus): a failed parse is not just a miss but a rejection carrying the parser's
+message, so a write to text that does not parse is refused with the reason.
 
 ```scala mdoc:silent
-val codec = Prism.optional[String, Term](parse.get(_).toOption, render.get)
+val codec = Optional.conditional[String, String, Term](
+  s => parse.get(s).left.map(Conditional.reject),
+  (_, t) => render.get(t),
+)
 ```
 
 ```scala mdoc
 codec.getOption("(* 6 7)")
-codec.reverseGet(Term.Add(Term.Num(1), Term.Num(2)))
+codec.replace(Term.Add(Term.Num(1), Term.Num(2)))("(* 6 7)")
+codec.getOrModify("(- 1 2)").left.map(_.toEither.left.map(_.toChain.toList))
+codec.replace(Term.Num(0))("(+ 1 (* 2 3)").toEither.left.map(_.toChain.toList)
 ```
 
-`codec` keeps the reason a parse failed out of the prism (a miss is a miss); call `parse.get`
-when you want the message. Both schemes are stack-safe, so no nesting depth overflows the
-stack. This small parser cuts a new substring at every level, so its cost grows with the square
-of the depth; a production parser would pass an offset into the text instead.
+A read that does not parse is `None` from `getOption`, and `getOrModify` hands back the
+rejection with the message. A write is a `Conditional[String, String]`: the rendered text, or
+that same rejection. Both schemes are stack-safe, so no nesting depth overflows the stack. This
+small parser cuts a new substring at every level, so its cost grows with the square of the depth;
+a production parser would pass an offset into the text instead.
 
-**Laws.** A prism needs `getOption(reverseGet(t)) == Some(t)`, and that holds here: the parser
-reads back exactly what the renderer writes. It also needs `reverseGet(a) == s` whenever
-`getOption(s) == Some(a)`. That holds only because the parser rejects every other spelling of a
-term: accept `( + 1 2 )` too and the second law fails. To check your own codec, run eo-laws'
-`PrismTests` with a generator of canonical text.
+**Laws.** Render then parse gives the term back: the parser reads exactly what the renderer
+writes. Parse then render gives the same text back only because the parser rejects every other
+spelling of a term: accept `( + 1 2 )` too and a write through `codec` changes the spelling of
+text it never meant to edit. To check your own codec, run eo-laws' `ConditionalWriteTests` with a
+generator of canonical text.
 
 ## Constructor prisms from the basis
 
@@ -145,15 +153,18 @@ add.getOption(Term.Num(7))
 ```
 
 These compose with the codec like any other optic. Here is an edit to the left operand of a
-top-level addition, made through the text. The parse runs once, the render once, and text that is
-not an addition passes through unchanged:
+top-level addition, made through the text. The total part goes last, lifted with
+`.conditional[String]` so it shares the codec's error type. The parse runs once, the render once,
+text that is not an addition passes through unchanged, and text that does not parse is refused
+with the parser's message:
 
 ```scala mdoc
-val leftOfSum = codec.andThen(add).andThen(left)
+val leftOfSum = codec.andThen(add.andThen(left).conditional[String])
 
 leftOfSum.replace(Term.Num(9))("(+ 1 (* 2 3))")
 leftOfSum.replace(Term.Num(9))("(* 1 2)")
 leftOfSum.getOption("(+ (* 4 5) 6)").map(render.get)
+leftOfSum.replace(Term.Num(9))("(+ 1 2").toEither.left.map(_.toChain.toList)
 ```
 
 ## Validate every node, report every failure: `transformC`
@@ -207,9 +218,11 @@ eo-circe and the Spark schema kit's `Plated[Schemas.Node]` all have it. It is st
 
 ## Where these sit
 
-In the [family taxonomy](../optics/README.md#family-taxonomy), `codec` is a prism: a fallible
-read with a total build. A codec whose render can also refuse is a `ConditionalPrism` (see
-[Fallible optics](../optics/conditional.md#fallible-optics)). `basis.prism` is the same optic as
+In the [family taxonomy](../optics/README.md#family-taxonomy), `codec` is a fallible optional: a
+read that can fail with a reason and a write that here never refuses (see
+[Fallible optics](../optics/conditional.md#fallible-optics)). A codec whose render can also refuse
+returns a rejection from that write; `Prism.conditional` builds the same shape as a
+`ConditionalPrism` when the build needs no source text. `basis.prism` is the same optic as
 `basis.iso.andThen(prism[TermF[Term], AddF[Term]])`, built in one step. `basis.iso`, the `Basis`
 as the iso `Term ≅ TermF[Term]`, fills the multiple-focus, total-source cell: its read half is
 the `project` fold and its build half the `embed` unfold.
