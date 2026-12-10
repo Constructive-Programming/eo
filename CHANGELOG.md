@@ -147,7 +147,7 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   derived at one of them (`given [N]: Basis[[x] =>> ExprF[N, x], Expr[N]] = Basis.derived`).
   The macros (built on Hearth) generate a class like a hand-written instance, with the fused
   `projectMap` / `embedMap`: the derived `cata` and `ana` match the hand-written fused basis in
-  time and allocation (new `eoDerived*` rows in `SchemesBench`). The derived `Traverse` passes cats' `TraverseTests`, including `foldRight`'s laziness law.
+  time and allocation (new `eoDerived*` rows in `SchemesBench`). The derived `Traverse` passes cats' `TraverseTests`, including `foldRight`'s laziness law. Both work for types declared inside a class instance (a spec class, mdoc's wrapper), reaching each case through the instance.
 - **schemes: `Basis#prism[C]`**, the prism from `S` onto one case `C` of its layer:
   `TermF.basis.prism[AddF[Term]]` is `basis.iso.andThen(prism[TermF[Term], AddF[Term]])` built
   in one step.
