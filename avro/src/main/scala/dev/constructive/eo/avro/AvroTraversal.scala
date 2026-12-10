@@ -160,7 +160,7 @@ final class AvroTraversal[A] private[avro] (
                 if AvroFocus.refuses(failure, conditionalMode) then refusals += failure
                 e
               case Right(span) =>
-                AvroBinaryCursor.decodeSlice(bytes, span, focus.codec) match
+                AvroBinaryCursor.decodeAt(bytes, span, focus) match
                   case Right(a) =>
                     decoded += a
                     e

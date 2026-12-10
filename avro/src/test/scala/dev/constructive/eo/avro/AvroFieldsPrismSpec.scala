@@ -44,6 +44,23 @@ class AvroFieldsPrismSpec extends Specification:
     getOk.and(modifyOk).and(optGetOk)
   }
 
+  // covers: create's cover check — a record missing one selected field refuses with the same
+  //   PathMissing modify reports (Strict) or comes back untouched (Lenient), never with the
+  //   present fields written and the missing one dropped; a full cover writes every field
+  "AvroFieldsPrism .record.create: a missing selected field settles per mode, a full cover writes" >> {
+    val ageOnly = ageOnlyRecord(30)
+    val L = codecPrism[Person].fields(_.name, _.age).record
+    val bob: NameAge = (name = "Bob", age = 31)
+    (L.create(bob)(ageOnly).refusals === List(AvroFailure.PathMissing(PathStep.Field("name"))))
+      .and(
+        (L.withConditionalMode(ConditionalMode.Lenient)
+          .create(bob)(ageOnly)
+          .accepted eq ageOnly) ===
+          true
+      )
+      .and(nameAndAge(L.create(bob)(personRecord(Person("Alice", 30))).accepted) === ("Bob", 31))
+  }
+
   // ---- .record.transform (AvroFocus.Fields.buildSubRecord) -----------------------------
   //
   // Unlike modify/get (which route through the ATOMIC readFields — any missing selected field

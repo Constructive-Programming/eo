@@ -2,6 +2,7 @@ package dev.constructive.eo
 package avro
 
 import scala.annotation.tailrec
+import scala.util.control.NonFatal
 
 import cats.data.{Chain, Ior, NonEmptyChain}
 import org.apache.avro.Schema
@@ -47,9 +48,17 @@ sealed abstract private[avro] class AvroFocus[A](
     parent => AvroProbe.fieldName(codec, fieldCodec, slots, declIdx, parent)
 
   /** The codec's encode, a refusal reported as [[AvroFailure.EncodeRefused]] at the terminal step.
+    *
+    * CODEC BOUNDARY, the optics' one catch around a user codec: a codec written against the 1.x SPI
+    * (`def encode(a: A): Any`, which still overrides, since `Conditional[Throwable, Any]` is
+    * bounded below by `Any`) refuses by throwing; its throw is the same `EncodeRefused` a returned
+    * rejection gives, never an exception out of a write.
     */
   final private[avro] def encode(a: A): Written[Any] =
-    AvroFocus.refusedAt(terminalStep)(codec.encode(a))
+    AvroFocus.refusedAt(terminalStep)(
+      try codec.encode(a)
+      catch case NonFatal(t) => Conditional.reject(t)
+    )
 
   /** Read counterpart of the writes — decode → `Ior.Right(a)` or `Ior.Left(chain)`. */
   final protected def decodeOrLeft(cur: Any): Ior[Chain[AvroFailure], A] =
@@ -288,8 +297,15 @@ private[avro] object AvroFocus:
         rebuild(overlayFields(parent, f(buildSubRecord(parent))), w)
       )
 
+    /** Writes over selected fields that do not decode, but needs every one of them there: a missing
+      * one settles per `mode`, as for [[write]] (the overlay would drop it silently).
+      */
     def create(record: IndexedRecord, a: A, mode: ConditionalMode): Written[IndexedRecord] =
-      atParent(record, mode)(put(_, _)(a))
+      atParent(record, mode) { (parent, w) =>
+        NonEmptyChain.fromChain(project(parent, null)) match
+          case Some(failures) => settleAll(record, failures, mode)
+          case None           => put(parent, w)(a)
+      }
 
     def readIor(record: IndexedRecord): Ior[Chain[AvroFailure], A] =
       walkParent(record) match
@@ -329,9 +345,9 @@ private[avro] object AvroFocus:
 
     /** Copy the selected fields of `parent` into `sub`, NT side by position i (selector order),
       * never by name — see the class doc. A missing field stays `null` and is reported as a
-      * `PathMissing`, in selector order.
+      * `PathMissing`, in selector order. A `null` `sub` only checks presence (copies nothing).
       */
-    private def project(parent: IndexedRecord, sub: GenericData.Record): Chain[AvroFailure] =
+    private def project(parent: IndexedRecord, sub: GenericData.Record | Null): Chain[AvroFailure] =
       val parentSchema = parent.getSchema
       @tailrec def loop(i: Int, missing: Chain[AvroFailure]): Chain[AvroFailure] =
         if i >= fieldNames.length then missing
@@ -341,7 +357,7 @@ private[avro] object AvroFocus:
           if parentField == null then
             loop(i + 1, missing :+ AvroFailure.PathMissing(PathStep.Field(name)))
           else
-            sub.put(ntSchema.getFields.get(i).pos, parent.get(parentField.pos))
+            if sub != null then sub.put(ntSchema.getFields.get(i).pos, parent.get(parentField.pos))
             loop(i + 1, missing)
       loop(0, Chain.empty)
 
