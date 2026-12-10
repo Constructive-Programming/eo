@@ -152,6 +152,11 @@ trait ConditionalTraversalLaws[S, E, A]:
   /** The traversal under test. */
   def traversal: Optic[S, Conditional[E, S], A, Conditional[E, A], MultiFocus[PSVec]]
 
+  /** The write under test: `traversal.modify` by default. A module with its own fused write
+    * overrides it, so the laws check what callers run against the carrier seam's reads.
+    */
+  def write(f: A => Conditional[E, A])(s: S): Conditional[E, S] = traversal.modify(f)(s)
+
   /** Each focus is mapped by `f`, or refused with `refuse(a)` when that is defined. If neither a
     * focus nor the source refuses, the write succeeds with a `t` that rewriting its own foci leaves
     * unchanged; otherwise it is a rejection whose failures are exactly the source's own refusals
@@ -162,16 +167,15 @@ trait ConditionalTraversalLaws[S, E, A]:
     val g: A => Conditional[E, A] = a => refuse(a).fold[Conditional[E, A]](f(a))(Conditional.reject)
     val written = traversal.all(s).map(g)
     val refusals = written.flatMap(_.fold(_.toChain.toList, _ => Nil))
-    val intrinsic = traversal.modify(identity[A])(s).fold(_.toChain.toList, _ => Nil)
-    traversal
-      .modify(g)(s)
+    val intrinsic = write(identity[A])(s).fold(_.toChain.toList, _ => Nil)
+    write(g)(s)
       .fold(
         es => {
           val all = es.toChain.toList
           all.size == refusals.size + intrinsic.size &&
           all.diff(intrinsic) == refusals
         },
-        t => refusals.isEmpty && intrinsic.isEmpty && traversal.modify(identity[A])(t) == t,
+        t => refusals.isEmpty && intrinsic.isEmpty && write(identity[A])(t) == t,
       )
 
   /** What the source's elements refuse on their own, in element order — an unreadable element's
@@ -187,8 +191,7 @@ trait ConditionalTraversalLaws[S, E, A]:
     */
   def unreadableElementsRefuse(s: S, f: A => A): Boolean =
     elementRefusals(s).forall { expected =>
-      traversal
-        .modify(a => f(a): Conditional[E, A])(s)
+      write(a => f(a): Conditional[E, A])(s)
         .fold(es => es.toChain.toList == expected, _ => expected.isEmpty)
     }
 

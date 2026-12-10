@@ -271,7 +271,9 @@ Every write — `modify` / `transform` / `place` / `transfer` on
 
 - a **miss** under `ConditionalMode.Strict`: the walk's reason
   (`PathMissing`, `NotAnObject`, `NotAnArray`, `IndexOutOfRange`). A
-  `.fields` focus reports every missing field.
+  `.fields` focus reports every missing field — on `transform` and
+  `create` too, which never write a `null` for one (under `Lenient`
+  they leave the document, or the element, as it is).
 - a **focus that does not decode** (`DecodeFailed`), in either
   mode: the focus is there, so it is a read failure, not a miss —
   see [Place and create](#place-and-create).
