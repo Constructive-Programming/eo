@@ -476,6 +476,11 @@ stay on `.scalafix.conf`:
   gate has more than one instance. `CapsMatrixSpec` pins this for the
   capability companions.
 
+- **Source, then error, then target in type parameters.** A type-parameter list that carries an
+  error type next to source / focus types puts the source (`S`, `T`) first, then the error `E`,
+  then the focus (`A`, `B`, …), ZIO-style: `ConditionalOptional[S, E, A]`, `ConditionalPrism[S, E,
+  A]`, `CanWrite[S, E, A]`, `s.write[E, A](f)`, `ConditionalWriteLaws[S, E, A]`.
+
 - **No exceptions as control flow.** A failure is a value: return
   `Either`/`Ior`/`Option`, a `Conditional` rejection for a refused write, or
   miss through the carrier. `throw` is legitimate

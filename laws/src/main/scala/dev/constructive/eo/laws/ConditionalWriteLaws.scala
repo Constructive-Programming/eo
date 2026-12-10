@@ -52,7 +52,7 @@ import optics.{ConditionalOptional, Optic, PLens}
   *
   * Equality is `==` on `S` and on `Conditional` (a `Rejection` compares its failures).
   */
-trait ConditionalWriteLaws[S, A, E]:
+trait ConditionalWriteLaws[S, E, A]:
   /** The optic under test, as its bare `Optic` supertype: reads and misses go through its seam. */
   def optic: Optic[S, Conditional[E, S], A, Conditional[E, A], Affine]
 
@@ -148,7 +148,7 @@ trait ConditionalWriteLaws[S, A, E]:
   * round trip: a successful write is checked for being canonical, not for reading back `f`'s
   * values.
   */
-trait ConditionalTraversalLaws[S, A, E]:
+trait ConditionalTraversalLaws[S, E, A]:
   /** The traversal under test. */
   def traversal: Optic[S, Conditional[E, S], A, Conditional[E, A], MultiFocus[PSVec]]
 
@@ -196,12 +196,12 @@ trait ConditionalTraversalLaws[S, A, E]:
   * lifted lens with a fallible optic writes through the inner optic at the lens's focus, then puts
   * the result back with the lens — or reports the inner optic's rejection.
   */
-trait WriteComposeLaws[S, A, C, E]:
+trait WriteComposeLaws[S, E, A, C]:
   /** The total outer lens. */
   def lens: PLens[S, S, A, A]
 
   /** The fallible inner optic. */
-  def inner: ConditionalOptional[A, C, E]
+  def inner: ConditionalOptional[A, E, C]
 
   /** `(lens.conditional ∘ inner).replace(c)(s) == inner.replace(c)(lens.get(s)).map(lens.replace(_)(s))`.
     */

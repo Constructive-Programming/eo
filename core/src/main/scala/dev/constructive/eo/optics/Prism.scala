@@ -19,7 +19,7 @@ import data.{Affine, Conditional}
   * write with the optic that addresses it: `path.replace(codec.reverseGet(a))(s)` — a refused build
   * is a rejected focus, which `path` returns as is.
   */
-type ConditionalPrism[S, A, E] = MendTearPrism[S, Conditional[E, S], A, Conditional[E, A]]
+type ConditionalPrism[S, E, A] = MendTearPrism[S, Conditional[E, S], A, Conditional[E, A]]
 
 /** Constructors for `Prism` — the partial single-focus optic, backed by `Either`. "A `Prism[S, A]`"
   * is prose shorthand for `Optic[S, S, A, A, Either]`: there is deliberately NO `type Prism[S, A]`
@@ -50,16 +50,16 @@ object Prism:
     * @example
     *   {{{
     * // a port number in a string: reading can fail, and so can building
-    * val port = Prism.conditional[String, Int, String](
+    * val port = Prism.conditional[String, String, Int](
     *   s => s.toIntOption.toRight(Conditional.reject(s"not a number: $s")),
     *   n => if n < 0 || n > 65535 then Conditional.reject(s"out of range: $n") else n.toString,
     * )
     *   }}}
     */
-  def conditional[S, A, E](
+  def conditional[S, E, A](
       getOrModify: S => Either[Conditional[E, S], A],
       build: A => Conditional[E, S],
-  ): ConditionalPrism[S, A, E] =
+  ): ConditionalPrism[S, E, A] =
     new MendTearPrism(getOrModify, b => Conditional.rebuildWith(b)(build))
 
   /** Monomorphic constructor (`S = T`, `A = B`). `getOrModify` returns `Right(a)` on match and

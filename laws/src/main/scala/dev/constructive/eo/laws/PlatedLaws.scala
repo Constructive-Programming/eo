@@ -75,7 +75,7 @@ object PlatedLaws:
     /** `transformC` with an `f` that never refuses agrees with pure `transform`. */
     def transformCTotalConsistent(s: S, f: S => S): Boolean =
       import laws.P
-      Plated.transformC[Nothing, S](f)(s) == Plated.transform(f)(s)
+      Plated.transformC[S, Nothing](f)(s) == Plated.transform(f)(s)
 
     /** `transformC` refuses exactly when `transformM` at `Either` does, with the same result on
       * success, and its first failure is the one `transformM` stops at: both walk in post-order,

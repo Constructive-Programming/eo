@@ -179,8 +179,8 @@ class OpticLawsSuite extends munit.DisciplineSuite:
     ): Unit =
       checkAll(
         s"ConditionalWrite — $name ($m)",
-        new ConditionalWriteTests[S, A, String]:
-          val laws = new ConditionalWriteLaws[S, A, String]:
+        new ConditionalWriteTests[S, String, A]:
+          val laws = new ConditionalWriteLaws[S, String, A]:
             val optic = o
             val mode = m
             override def readFails(s: S) = unreadable(s)
@@ -197,8 +197,8 @@ class OpticLawsSuite extends munit.DisciplineSuite:
 
     checkAll(
       "ConditionalTraversal — Traversal.each[List, Int].conditional",
-      new ConditionalTraversalTests[List[Int], Int, String]:
-        val laws = new ConditionalTraversalLaws[List[Int], Int, String]:
+      new ConditionalTraversalTests[List[Int], String, Int]:
+        val laws = new ConditionalTraversalLaws[List[Int], String, Int]:
           val traversal = eachFailing
       .fallibleTraversal,
     )
@@ -224,8 +224,8 @@ class OpticLawsSuite extends munit.DisciplineSuite:
       do
         checkAll(
           s"ConditionalTraversal — $name ($m)",
-          new ConditionalTraversalTests[List[List[Int]], Int, String]:
-            val laws = new ConditionalTraversalLaws[List[List[Int]], Int, String]:
+          new ConditionalTraversalTests[List[List[Int]], String, Int]:
+            val laws = new ConditionalTraversalLaws[List[List[Int]], String, Int]:
               val traversal = grid(m)
               override def elementRefusals(g: List[List[Int]]) = Some(checkedHeadRefusals(m)(g))
           .fallibleTraversal,
@@ -247,8 +247,8 @@ class OpticLawsSuite extends munit.DisciplineSuite:
     for m <- ConditionalMode.values do
       checkAll(
         s"WriteCompose — lens.conditional andThen head ($m)",
-        new WriteComposeTests[(String, List[Int]), List[Int], Int, String]:
-          val laws = new WriteComposeLaws[(String, List[Int]), List[Int], Int, String]:
+        new WriteComposeTests[(String, List[Int]), String, List[Int], Int]:
+          val laws = new WriteComposeLaws[(String, List[Int]), String, List[Int], Int]:
             val lens = listLens
             val inner = head(m)
         .writeCompose,

@@ -11,7 +11,7 @@ import data.{Affine, Conditional, Snd}
   * inner fallible optic's result type is the outer's write type, so two fallible optics chain
   * through the ordinary fused `Optional` compositions.
   */
-type ConditionalOptional[S, A, E] = Optional[S, Conditional[E, S], A, Conditional[E, A]]
+type ConditionalOptional[S, E, A] = Optional[S, Conditional[E, S], A, Conditional[E, A]]
 
 /** Constructor for `Optional` — the conditionally-present single-focus optic, backed by `Affine`.
   * "An `Optional[S, A]`" is prose shorthand for `Optic[S, S, A, A, Affine]` — there is NO
@@ -59,10 +59,10 @@ object Optional:
     *
     * @group Constructors
     */
-  def conditional[S, A, E](
+  def conditional[S, E, A](
       getOrModify: S => Either[Conditional[E, S], A],
       write: (S, A) => Conditional[E, S],
-  ): ConditionalOptional[S, A, E] =
+  ): ConditionalOptional[S, E, A] =
     new Optional.FromFunctions[S, Conditional[E, S], A, Conditional[E, A]](
       getOrModify,
       (s, b) => Conditional.rebuildWith(b)(a => write(s, a)),

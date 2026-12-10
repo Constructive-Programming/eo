@@ -15,8 +15,8 @@ class ConditionalWriteSpec extends Specification:
   case class Street(name: String)
   case class Address(street: Option[Street])
 
-  val street: ConditionalOptional[Address, Street, String] =
-    Optional.conditional[Address, Street, String](
+  val street: ConditionalOptional[Address, String, Street] =
+    Optional.conditional[Address, String, Street](
       a => a.street.toRight(Conditional.reject("no street")),
       (a, s) =>
         if s.name.isEmpty then Conditional.reject("empty name") else a.copy(street = Some(s)),
@@ -113,7 +113,7 @@ class ConditionalWriteSpec extends Specification:
   "a chain refuses with the failure of whichever optic did not read, fused and generic" >> {
     type Grid = List[List[Int]]
     // outer: the first row (a row longer than 3 does not read); inner: its checked head.
-    val firstRow = Optional.conditional[Grid, List[Int], String](
+    val firstRow = Optional.conditional[Grid, String, List[Int]](
       {
         case Nil                    => Left(no("no row"))
         case r :: _ if r.length > 3 => Left(no("row too long"))
@@ -148,10 +148,10 @@ class ConditionalWriteSpec extends Specification:
   // Each overload-built composite agrees with the explicit lift on every read and write, through
   // its fused kernels (`modify`, `getOption`) and its carrier (`to` / `from`, as a generic Optic).
   private def agrees[S](sources: List[S], lifted: Bi[S, Int])(
-      implied: ConditionalOptional[S, Int, String]*
+      implied: ConditionalOptional[S, String, Int]*
   ) =
     val writes = List[Int => Conditional[String, Int]](_ + 1, _ => 7, _ => -1, _ => no("refused"))
-    def one(o: ConditionalOptional[S, Int, String], s: S) =
+    def one(o: ConditionalOptional[S, String, Int], s: S) =
       (o.getOption(s) === lifted.getOption(s)) :: writes.flatMap { f =>
         val expected = lifted.modify(f)(s)
         List(o.modify(f)(s) === expected, (o: Bi[S, Int]).modify(f)(s) === expected)

@@ -141,7 +141,7 @@ class PlatedBench extends JmhDefaults:
   // read against `eoTransform*` (the floor) and `eoTransformM*` (the `Either` alternative).
 
   @Benchmark def eoTransformCExpr: data.Conditional[String, Expr] =
-    EoPlated.transformC[String, Expr](shoutExpr)(expr)
+    EoPlated.transformC[Expr, String](shoutExpr)(expr)
 
   @Benchmark def eoTransformCDeep: data.Conditional[String, Bin] =
-    EoPlated.transformC[String, Bin](bumpLeaf)(deep)
+    EoPlated.transformC[Bin, String](bumpLeaf)(deep)

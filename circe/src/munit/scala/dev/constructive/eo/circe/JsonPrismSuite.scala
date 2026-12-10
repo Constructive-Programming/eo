@@ -50,13 +50,13 @@ class JsonPrismSuite extends munit.DisciplineSuite:
     for m <- ConditionalMode.values do
       checkAll(
         s"ConditionalWrite — codecPrism[Person].field(_.name) ($m)",
-        new ConditionalWriteTests[Json, String, JsonFailure]:
+        new ConditionalWriteTests[Json, JsonFailure, String]:
           val laws = fallibleLaws(codecPrism[Person](m).field(_.name), m)
         .fallibleWrite,
       )
       checkAll(
         s"ConditionalWrite — codecPrism[Person].fields(_.name, _.age) ($m)",
-        new ConditionalWriteTests[Json, NameAge, JsonFailure]:
+        new ConditionalWriteTests[Json, JsonFailure, NameAge]:
           val laws = fallibleLaws(codecPrism[Person](m).fields(_.name, _.age), m)
         .fallibleWrite,
       )
@@ -67,13 +67,13 @@ class JsonPrismSuite extends munit.DisciplineSuite:
     for m <- ConditionalMode.values do
       checkAll(
         s"ConditionalWrite — lossy codec, codecPrism[Box].field(_.ten) ($m)",
-        new ConditionalWriteTests[Json, Ten, JsonFailure]:
+        new ConditionalWriteTests[Json, JsonFailure, Ten]:
           val laws = fallibleLaws(codecPrism[Box](m).field(_.ten), m)
         .fallibleWrite,
       )
       checkAll(
         s"ConditionalWrite — asymmetric codec, codecPrism[Box].field(_.pos) ($m)",
-        new ConditionalWriteTests[Json, Pos, JsonFailure]:
+        new ConditionalWriteTests[Json, JsonFailure, Pos]:
           val laws = fallibleLaws(codecPrism[Box](m).field(_.pos), m)
         .fallibleWrite,
       )
@@ -95,8 +95,8 @@ class JsonPrismSuite extends munit.DisciplineSuite:
     for m <- ConditionalMode.values do
       checkAll(
         s"ConditionalTraversal — codecPrism[Basket].items.each.name ($m)",
-        new ConditionalTraversalTests[Json, String, JsonFailure]:
-          val laws = new ConditionalTraversalLaws[Json, String, JsonFailure]:
+        new ConditionalTraversalTests[Json, JsonFailure, String]:
+          val laws = new ConditionalTraversalLaws[Json, JsonFailure, String]:
             val traversal = codecPrism[Basket](m).items.each.name
         .fallibleTraversal,
       )

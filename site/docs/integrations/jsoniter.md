@@ -280,7 +280,7 @@ def currentPlan[T](t: T)(using CanGetOption[T, String]): Option[String] =
   t.getOption[String]
 
 def upgradePlan[T, E](t: T)(using CanWrite[T, E, String]): Conditional[E, T] =
-  t.write[String, E](_ => "pro")
+  t.write[E, String](_ => "pro")
 
 // The prism given IS the capability evidence for T = Array[Byte]
 // (one optic given per (S, A) pair — the coherence rule applies):

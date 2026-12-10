@@ -237,20 +237,20 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
   for m <- ConditionalMode.values do
     checkAll(
       s"JsoniterPrism[SliceRec].field(_.id).inPlace ($m)",
-      new ConditionalWriteTests[JsonSlice, Long, JsoniterFailure]:
+      new ConditionalWriteTests[JsonSlice, JsoniterFailure, Long]:
         val laws = prismLaws(id.withConditionalMode(m).inPlace, m)
       .fallibleWrite,
     )
     checkAll(
       s"JsoniterPrism[SliceRec].field(_.inner).field(_.score).inPlace ($m)",
-      new ConditionalWriteTests[JsonSlice, Int, JsoniterFailure]:
+      new ConditionalWriteTests[JsonSlice, JsoniterFailure, Int]:
         val laws = prismLaws(score.withConditionalMode(m).inPlace, m)
       .fallibleWrite,
     )
     checkAll(
       s"JsoniterPrism[SliceRec].field(_.tags).each.inPlace ($m)",
-      new ConditionalTraversalTests[JsonSlice, Long, JsoniterFailure]:
-        val laws = new ConditionalTraversalLaws[JsonSlice, Long, JsoniterFailure]:
+      new ConditionalTraversalTests[JsonSlice, JsoniterFailure, Long]:
+        val laws = new ConditionalTraversalLaws[JsonSlice, JsoniterFailure, Long]:
           val traversal = tags.withConditionalMode(m).inPlace
       .fallibleTraversal,
     )
@@ -391,14 +391,14 @@ class JsonSliceSpec extends Specification with ScalaCheck with Discipline:
   // The raw focus is any JSON value: here the arbitrary slices' own documents, embedded in junk.
   checkAll(
     "JsoniterPrism.inPlace[SliceRec].field(_.inner).raw",
-    new ConditionalWriteTests[JsonSlice, JsonSlice, JsoniterFailure]:
+    new ConditionalWriteTests[JsonSlice, JsoniterFailure, JsonSlice]:
       val laws = prismLaws(innerIn, ConditionalMode.Strict)
     .fallibleWrite,
   )
 
   checkAll(
     "JsoniterPrism.inPlace[SliceRec].field(_.inner).raw.andThen(JsoniterPrism.inPlace[SliceInner].score)",
-    new ConditionalWriteTests[JsonSlice, Int, JsoniterFailure]:
+    new ConditionalWriteTests[JsonSlice, JsoniterFailure, Int]:
       val laws = prismLaws(composed, ConditionalMode.Strict)
     .fallibleWrite,
   )

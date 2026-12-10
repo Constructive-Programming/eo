@@ -74,9 +74,9 @@ object MatrixFixtures:
     if n < 0 then Conditional.reject(s"negative: $n") else Box(n)
 
   val i_fallible =
-    Optional.conditional[Box[Int], Int, String](b => Right(b.a), (_, n) => refuseNegative(n))
+    Optional.conditional[Box[Int], String, Int](b => Right(b.a), (_, n) => refuseNegative(n))
 
-  val i_fallPrism = Prism.conditional[Box[Int], Int, String](b => Right(b.a), refuseNegative)
+  val i_fallPrism = Prism.conditional[Box[Int], String, Int](b => Right(b.a), refuseNegative)
 
   val i_fallAffine
       : Optic[Box[Int], Conditional[String, Box[Int]], Int, Conditional[String, Int], Affine] =
@@ -731,57 +731,57 @@ class CompositionMatrixSpec extends Specification:
     "iso ∘ fallible → fallible Optional" >> {
       typeChecks("o_iso.andThen(i_fallible)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_iso.andThen(i_fallible)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_iso.andThen(i_fallible)"
       ) must beTrue
       typeChecks("o_iso.andThen(i_fallPrism)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_iso.andThen(i_fallPrism)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_iso.andThen(i_fallPrism)"
       ) must beTrue
       typeChecks("o_iso.andThen(i_fallAffine)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_iso.andThen(i_fallAffine)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_iso.andThen(i_fallAffine)"
       ) must beTrue
     }
     "lens ∘ fallible → fallible Optional" >> {
       typeChecks("o_lens.andThen(i_fallible)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_lens.andThen(i_fallible)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_lens.andThen(i_fallible)"
       ) must beTrue
       typeChecks("o_lens.andThen(i_fallPrism)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_lens.andThen(i_fallPrism)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_lens.andThen(i_fallPrism)"
       ) must beTrue
       typeChecks("o_lens.andThen(i_fallAffine)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_lens.andThen(i_fallAffine)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_lens.andThen(i_fallAffine)"
       ) must beTrue
     }
     "prism ∘ fallible → fallible Optional" >> {
       typeChecks("o_prism.andThen(i_fallible)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_prism.andThen(i_fallible)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_prism.andThen(i_fallible)"
       ) must beTrue
       typeChecks("o_prism.andThen(i_fallPrism)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_prism.andThen(i_fallPrism)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_prism.andThen(i_fallPrism)"
       ) must beTrue
       typeChecks("o_prism.andThen(i_fallAffine)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_prism.andThen(i_fallAffine)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_prism.andThen(i_fallAffine)"
       ) must beTrue
     }
     "optional ∘ fallible → fallible Optional" >> {
       typeChecks("o_optional.andThen(i_fallible)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_optional.andThen(i_fallible)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_optional.andThen(i_fallible)"
       ) must beTrue
       typeChecks("o_optional.andThen(i_fallPrism)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_optional.andThen(i_fallPrism)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_optional.andThen(i_fallPrism)"
       ) must beTrue
       typeChecks("o_optional.andThen(i_fallAffine)") must beTrue // resolves with no expected type
       typeChecks(
-        "val r: ConditionalOptional[Box[Box[Int]], Int, String] = o_optional.andThen(i_fallAffine)"
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_optional.andThen(i_fallAffine)"
       ) must beTrue
     }
     "trav ∘ fallible → all-or-nothing fallible Traversal" >> {

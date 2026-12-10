@@ -454,7 +454,7 @@ writes. Reads are unchanged.
 | `modifyUnsafe(f)` / `transformUnsafe` / `placeUnsafe` / `transferUnsafe` | `codecPrism[S](ConditionalMode.Lenient)…modify(f)` (or `.withConditionalMode(ConditionalMode.Lenient)`), then `.getOrElse(input)` |
 | `Optic[Json, Json, A, A, Affine]` | `Optic[Json, Conditional[JsonFailure, Json], A, Conditional[JsonFailure, A], Affine]` |
 | `lens.andThen(jsonPrism)` | `lens.andThen(jsonPrism)`, writing `Conditional[JsonFailure, S]` (`andThen` implies `lens.conditional[JsonFailure]`) |
-| `CanModify[T, A]` evidence from a `JsonPrism` | `CanWrite[T, JsonFailure, A]` (`t.write[A, JsonFailure](f)`) |
+| `CanModify[T, A]` evidence from a `JsonPrism` | `CanWrite[T, JsonFailure, A]` (`t.write[JsonFailure, A](f)`) |
 
 ## Recursive edits — `Plated[Json]`
 
@@ -542,7 +542,7 @@ import dev.constructive.eo.*
 // the materialised model, the Json, or any other T with the
 // evidence.
 def widenStreet[T, E](t: T)(using CanWrite[T, E, String]): Conditional[E, T] =
-  t.write[String, E](_ => "Broadway")
+  t.write[E, String](_ => "Broadway")
 
 // The prism given IS the capability evidence for T = Json
 // (one optic given per (S, A) pair — the coherence rule applies):
@@ -551,7 +551,7 @@ given dev.constructive.eo.circe.JsonPrism[String] = streetP
 
 ```scala mdoc
 widenStreet(json).map(_.noSpacesSortKeys)
-json.write[String, JsonFailure](_.toUpperCase).map(_.noSpacesSortKeys)
+json.write[JsonFailure, String](_.toUpperCase).map(_.noSpacesSortKeys)
 ```
 
 The same consumer serves the mode-1 materialised model unchanged —

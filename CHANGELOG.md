@@ -26,19 +26,19 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
 
 - **core: fallible writes (#117).** `data.Conditional[E, T]` (the written `T` itself, or a
   `data.Rejection` carrying one or more failures; accumulating `Applicative`),
-  `optics.ConditionalOptional[S, A, E]` (an `Optional` whose `T` / `B` are `Conditional`: still the `Affine`
+  `optics.ConditionalOptional[S, E, A]` (an `Optional` whose `T` / `B` are `Conditional`: still the `Affine`
   carrier, so fallible optics chain through the ordinary fused `andThen`), `Optional.conditional`,
   `.conditional[E]` on single-focus optics and `Optional` (a total optic joins a fallible chain),
   `Traversal#conditional[E]` (all-or-nothing: one rejection with every refusal, never a partial
   write), `data.ConditionalMode` (`Strict` / `Lenient`), and the `CanWrite[S, E, A]` capability with
-  `s.write[A, E](f)`. eo-laws adds `ConditionalWriteLaws`, `ConditionalTraversalLaws` and
+  `s.write[E, A](f)`. eo-laws adds `ConditionalWriteLaws`, `ConditionalTraversalLaws` and
   `WriteComposeLaws` (with `discipline.ConditionalWriteTests` / `ConditionalTraversalTests` /
   `WriteComposeTests`). The laws assume no round trip — a codec need not satisfy
   `decode(encode(a)) == a` — so they compare written sources only: `modify` is read-then-`place`,
   the last `place` wins, a written source is canonical (re-writing what reads back is a no-op),
   plus refusal, miss-mode and read/write-agreement laws. A module whose fused writes differ from
   the carrier seam overrides the laws' `write` / `place`.
-  `Prism.conditional` builds an `optics.ConditionalPrism[S, A, E]`: a partial read and a context-free build
+  `Prism.conditional` builds an `optics.ConditionalPrism[S, E, A]`: a partial read and a context-free build
   (`reverseGet`) that can refuse, the shape of a codec whose decode and encode may both fail. A
   read has three outcomes on the unchanged `Affine` / `Either` carriers: a hit, a miss that passes
   the source through, and a miss that is a rejection (a strict miss, or a focus that is there but

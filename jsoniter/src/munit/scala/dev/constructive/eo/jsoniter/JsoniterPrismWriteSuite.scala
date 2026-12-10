@@ -34,19 +34,19 @@ class JsoniterPrismWriteSuite extends munit.DisciplineSuite:
     for m <- ConditionalMode.values do
       checkAll(
         s"ConditionalWrite — lossy codec, JsoniterPrism.path[Ten](\"$$.ten\") ($m)",
-        new ConditionalWriteTests[JsonSlice, Ten, JsoniterFailure]:
+        new ConditionalWriteTests[JsonSlice, JsoniterFailure, Ten]:
           val laws = prismLaws(sliced(JsoniterPrism.path[Ten]("$.ten", m)), m)
         .fallibleWrite,
       )
       checkAll(
         s"ConditionalWrite — asymmetric codec, in place, $$.pos ($m)",
-        new ConditionalWriteTests[JsonSlice, Pos, JsoniterFailure]:
+        new ConditionalWriteTests[JsonSlice, JsoniterFailure, Pos]:
           val laws = prismLaws(JsoniterPrism.path[Pos]("$.pos", m).inPlace, m)
         .fallibleWrite,
       )
       checkAll(
         s"ConditionalWrite — refusing codec, $$.even ($m)",
-        new ConditionalWriteTests[JsonSlice, Even, JsoniterFailure]:
+        new ConditionalWriteTests[JsonSlice, JsoniterFailure, Even]:
           val laws = prismLaws(sliced(JsoniterPrism.path[Even]("$.even", m)), m)
         .fallibleWrite,
       )
@@ -57,8 +57,8 @@ class JsoniterPrismWriteSuite extends munit.DisciplineSuite:
     for m <- ConditionalMode.values do
       checkAll(
         s"ConditionalTraversal — in place, $$.items[*].n ($m)",
-        new ConditionalTraversalTests[JsonSlice, Long, JsoniterFailure]:
-          val laws = new ConditionalTraversalLaws[JsonSlice, Long, JsoniterFailure]:
+        new ConditionalTraversalTests[JsonSlice, JsoniterFailure, Long]:
+          val laws = new ConditionalTraversalLaws[JsonSlice, JsoniterFailure, Long]:
             val traversal = JsoniterTraversal.path[Long]("$.items[*].n", m).inPlace
         .fallibleTraversal,
       )

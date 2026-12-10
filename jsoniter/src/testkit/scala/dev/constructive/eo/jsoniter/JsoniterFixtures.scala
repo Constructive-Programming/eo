@@ -124,8 +124,8 @@ object JsoniterFixtures:
         A,
       ], Affine],
       m: ConditionalMode,
-  ): ConditionalWriteLaws[JsonSlice, A, JsoniterFailure] =
-    new ConditionalWriteLaws[JsonSlice, A, JsoniterFailure]:
+  ): ConditionalWriteLaws[JsonSlice, JsoniterFailure, A] =
+    new ConditionalWriteLaws[JsonSlice, JsoniterFailure, A]:
       val optic = p
       val mode = m
 

@@ -243,7 +243,7 @@ Plated.transform[Schemas.Node] {
   case IntegerType    => LongType
   case other          => other
 }(schema).asInstanceOf[DataType].simpleString
-Plated.transformC[String, Schemas.Node] {
+Plated.transformC[Schemas.Node, String] {
   case f: StructField if f.dataType == StringType => Conditional.reject(s"${f.name}: no strings")
   case other                                      => other
 }(schema).toEither

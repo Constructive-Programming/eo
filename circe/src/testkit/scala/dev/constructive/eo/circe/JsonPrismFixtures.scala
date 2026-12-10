@@ -62,8 +62,8 @@ object JsonPrismFixtures:
   def fallibleLaws[A](
       p: JsonPrism[A],
       m: ConditionalMode
-  ): ConditionalWriteLaws[Json, A, JsonFailure] =
-    new ConditionalWriteLaws[Json, A, JsonFailure]:
+  ): ConditionalWriteLaws[Json, JsonFailure, A] =
+    new ConditionalWriteLaws[Json, JsonFailure, A]:
       val optic = p
       val mode = m
       override def write(f: A => Conditional[JsonFailure, A])(s: Json) = p.modify(f)(s)

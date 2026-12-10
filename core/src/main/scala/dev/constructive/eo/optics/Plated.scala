@@ -388,7 +388,7 @@ object Plated:
     * subtree to the heap machine. A success allocates nothing beyond the children arrays; only a
     * refusal builds its failure chain.
     */
-  def transformC[E, S](f: S => Conditional[E, S])(root: S)(using P: Plated[S]): Conditional[E, S] =
+  def transformC[S, E](f: S => Conditional[E, S])(root: S)(using P: Plated[S]): Conditional[E, S] =
     def rec(s: S, depth: Int): Conditional[E, S] =
       val kids = P.childrenArray(s) // fresh: each slot is overwritten with its rewritten child
       if kids.length == 0 then f(s)

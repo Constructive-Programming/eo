@@ -38,7 +38,7 @@ import io.circe.{Decoder, Encoder, Json}
   *     CARRIER generic:
   *     {{{
   *     def widenStreet[T](t: T)(using cw: CanWrite[T, JsonFailure, String]): Conditional[JsonFailure, T] =
-  *       t.write[String, JsonFailure](_ => "Broadway")
+  *       t.write[JsonFailure, String](_ => "Broadway")
   *     }}}
   *     and a `JsonPrism` given at the use site is the evidence that instantiates `T = Json`. See
   *     the migration recipe in the circe integration docs.

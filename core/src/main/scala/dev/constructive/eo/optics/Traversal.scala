@@ -94,7 +94,7 @@ abstract class Traversal[S, T, A, B] extends Optic[S, T, A, B, MultiFocus[PSVec]
     * own rebuild runs on the same focus vector, so a successful write allocates nothing extra.
     */
   def conditional[E]: Traversal[S, Conditional[E, T], A, Conditional[E, B]] =
-    new FailingTraversal[S, T, A, B, E](this)
+    new ConditionalTraversal[S, T, E, A, B](this)
 
   /** Fused same-carrier `Traversal.andThen(Traversal)` — same composition as the generic
     * `Optic.andThen` (the `mfAssocPSVec` kernel), re-homed under the concrete [[Traversal]] class
@@ -128,7 +128,7 @@ abstract class Traversal[S, T, A, B] extends Optic[S, T, A, B, MultiFocus[PSVec]
     * visited focus that the inner refuses (or strictly misses) refuses the whole write.
     */
   @targetName("andThenConditional")
-  def andThen[C, D, E, G[_, _]](inner: Optic[A, Conditional[E, B], C, D, G])(using
+  def andThen[E, C, D, G[_, _]](inner: Optic[A, Conditional[E, B], C, D, G])(using
       br: Composer[G, MultiFocus[PSVec]]
   ): Traversal[S, Conditional[E, T], C, D] =
     Traversal.composed(conditional[E], br.to(inner))
@@ -374,8 +374,9 @@ final private[optics] class TraverseTraversal[T[_]: Traverse, A, B]
 /** The concrete class behind [[Traversal.conditional]]: `inner`'s reads, and a rebuild that refuses
   * the whole write when any focus is a rejection.
   */
-final class FailingTraversal[S, T, A, B, E](val inner: Traversal[S, T, A, B])
-    extends Traversal[S, Conditional[E, T], A, Conditional[E, B]]:
+final private[optics] class ConditionalTraversal[S, T, E, A, B](
+    private[optics] val inner: Traversal[S, T, A, B]
+) extends Traversal[S, Conditional[E, T], A, Conditional[E, B]]:
   type X = inner.X
 
   def to(s: S): MultiFocus[PSVec][X, A] = inner.to(s)
