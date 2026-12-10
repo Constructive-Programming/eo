@@ -258,12 +258,20 @@ object Optional:
   * carrier pair [[to]] / [[from]] keeps what the read computed — the existential intermediate [[M]]
   * — so a generic write through `to` / `from` never tears `S` a second time either.
   *
-  * Two implementations, both private: [[Optional.apply]] (hand-written `getOrModify` +
-  * `reverseGet`; `M = S`, the source is all the user's `reverseGet` needs) and the fused
-  * compositions (`prism.andThen(lens)`, `optional.andThen(optional)`, …), whose `M` is whatever the
-  * outer step already produced — a prism ∘ lens keeps the decoded domain value, so writing back
-  * re-uses it instead of decoding again, and a nested chain keeps a tuple of its levels'
-  * intermediates.
+  * The implementations are all private, and each keeps that rule — no write re-reads `S`:
+  *
+  *   - `FromFunctions`, built by [[Optional.apply]] (hand-written `getOrModify` + `reverseGet`) and
+  *     [[Optional.conditional]] (the same, with a write that may refuse): `M = S`, the source is
+  *     all the user's write needs.
+  *   - `Fused`, built only by the private `Optional.fused`: the fused compositions
+  *     (`prism.andThen(lens)`, `optional.andThen(optional)`, …), whose `M` is whatever the outer
+  *     step already produced — a prism ∘ lens keeps the decoded domain value, so writing back
+  *     re-uses it instead of decoding again, and a nested chain keeps a tuple of its levels'
+  *     intermediates.
+  *   - `Lifted`, built by `.conditional[E]`: any `Affine`-carrier optic seen as a fallible one,
+  *     re-using that optic's own carrier value as `M`.
+  *   - `OfAffine`: an `Affine`-carrier optic (a module prism) as the inner of a fallible `andThen`,
+  *     with that optic's own intermediate as `M`.
   *
   * Fused `.andThen` overloads skip the generic `AssociativeFunctor[Affine]` round-trip whenever the
   * other side is a known concrete class.
@@ -376,7 +384,7 @@ sealed abstract class Optional[S, T, A, B]
   def andThen[C, D](inner: PLens[A, B, C, D]): Optional[S, T, C, D] =
     Optional.fused(
       getOrModify = s => getOrModify(s).map(inner.get),
-      modify = (s, f) => modifyAt(s, a => inner.enplace(a, f(inner.get(a)))),
+      modify = (s, f) => modifyAt(s, inner.modifyAt(_, f)),
       to = s => toHit(s)((m, a) => new Affine.Hit((m, a), inner.get(a))),
       rebuild = (m, d) => rebuild(m._1, inner.enplace(m._2, d)),
     )

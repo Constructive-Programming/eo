@@ -360,8 +360,8 @@ it the layer for recursive types you cannot give one: a third-party tree eo alre
 kyo and zio-schema have theirs), or a mutually recursive family derived as one `Plated` over a
 union (a *Multiplate*,
 [`plate[Stm | Expr | Var]`](../integrations/generics.md#multiplate-families)). A `Plated` can also
-be hand-written with `Plated.fromChildren`, taken from a self-traversal optic with `.asPlated`, or
-derived with [`generics.plate[S]`](../integrations/generics.md#plate-s-recursive-self-traversal-plated).
+be hand-written as a self-traversal (`Traversal.selfChildren(children, rebuild)`) turned into one
+with `.asPlated`, or derived with [`generics.plate[S]`](../integrations/generics.md#plate-s-recursive-self-traversal-plated).
 
 For a recursive type you own, prefer the typed layer: declare the pattern functor, derive its
 `Basis`, and the schemes are checked by the compiler and fused. The untyped schemes are never

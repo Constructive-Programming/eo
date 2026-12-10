@@ -57,7 +57,6 @@ they need no import beyond the type:
 | `fold(onRejected, onOk)` | `onRejected(failures)` or `onOk(t)`, after one type test |
 | `isRejected` | `true` for a rejection |
 | `toEither` | `Left(failures)` or `Right(t)` |
-| `toIor` | `Ior.Left(failures)` or `Ior.Right(t)` |
 | `toOption` | `None` or `Some(t)` |
 | `getOrElse(default)` | `t`, or `default` on a rejection |
 | `map(f)` | `f(t)`; a rejection passes through |

@@ -55,25 +55,17 @@ Lens you have to restructure with the Modify on the inside.
 Because it's an ordinary Modify, the same `.andThen` you'd use to reach
 *one* focus now applies that focus at **every** node of the tree — the
 "specify once, run everywhere" payoff. Give the type a `Plated`
-(by hand here; `plate[S]` from eo-generics derives it):
+(derived here with `plate[S]` from eo-generics):
 
 ```scala mdoc:silent
-import dev.constructive.eo.optics.{Children, Plated}
+import dev.constructive.eo.generics.plate
+import dev.constructive.eo.optics.Plated
 
 enum Tree:
   case Leaf(n: Int)
   case Branch(l: Tree, r: Tree)
 
-given Plated[Tree] = Plated.fromChildren(
-  {
-    case Tree.Branch(l, r) => Children.fromList(List(l, r))
-    case Tree.Leaf(_)      => Children.empty
-  },
-  (tree, kids) =>
-    (tree, kids.toList) match
-      case (Tree.Branch(_, _), l :: r :: Nil) => Tree.Branch(l, r)
-      case (leaf, _)                          => leaf,
-)
+given Plated[Tree] = plate[Tree]
 
 // A Modify that writes the Int in a Leaf; everywhere lifts it to all depths.
 val leafN = Modify[Tree, Tree, Int, Int] { f =>

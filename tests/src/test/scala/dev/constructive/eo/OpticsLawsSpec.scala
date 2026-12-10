@@ -92,6 +92,29 @@ class OpticsLawsSpec extends Specification with CheckAllHelpers:
   )
   fusedOptionalLaws("Optional ∘ SplitCombineLens", somePairOpt.andThen(Lens.first[Int, String]))
 
+  // The fused overloads with an `Option`-shaped prism on either side, and an iso in front of one.
+  private val untaggedFirst =
+    Prism.optional[Pair, Int](p => Option.when(p._2.isEmpty)(p._1), (_, ""))
+
+  // Present when tagged: the test reads the tag, the write the number, so the Optional is lawful.
+  private val taggedFirst =
+    Optional[Pair, Pair, Int, Int](
+      p => if p._2.nonEmpty then Right(p._1) else Left(p),
+      (p, n) => (n, p._2)
+    )
+
+  private val negated = Iso[Option[Pair], Option[Pair], Option[Pair], Option[Pair]](
+    _.map((n, t) => (-n, t)),
+    _.map((n, t) => (-n, t)),
+  )
+
+  fusedOptionalLaws("Optional ∘ PickMendPrism", somePairOpt.andThen(untaggedFirst))
+  fusedOptionalLaws("PickMendPrism ∘ Optional", somePairPick.andThen(taggedFirst))
+  fusedOptionalLaws(
+    "Iso ∘ PickMendPrism (∘ GetReplaceLens)",
+    negated.andThen(somePairPick).andThen(firstReplace),
+  )
+
   checkAll(
     "Getter ∘ SplitCombineLens — direct-read collapse",
     new GetterTests[((Int, String), Boolean), Int]:

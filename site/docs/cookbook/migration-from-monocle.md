@@ -308,7 +308,7 @@ See the [cookbook recipe](navigating-structures.md#visit-across-whole-trees).
 | *(recursion schemes via droste)*                   | `Schemes.cata` / `ana` / `hylo` — stack-safe, returned as composable optics; see [Recursion schemes](../optics/schemes.md) |
 | `Fold.fromFoldable[List, Int]`                     | `Fold[List, Int]` (with `cats.instances.list.given`)|
 | `Traversal.fromTraverse[List, Int]`                | `Traversal.each[List, Int]` (`Traversal.pEach[List, Int, Int]` for the polymorphic-write variant) |
-| `monocle.function.Plated[A]` + `transform` / `rewrite` / `universe` / `children` | `Plated[S]` — derive with `plate[S]` (from `dev.constructive.eo.generics`) or hand-write with `Plated.fromChildren`; same combinator names, plus `Plated.everywhere[S]` as a composable Modify |
+| `monocle.function.Plated[A]` + `transform` / `rewrite` / `universe` / `children` | `Plated[S]` — derive with `plate[S]` (from `dev.constructive.eo.generics`) or hand-write a `Traversal.selfChildren` and call `.asPlated`; same combinator names, plus `Plated.everywhere[S]` as a composable Modify |
 | `monocle.law.discipline.LensTests`                 | `dev.constructive.eo.laws.discipline.LensTests` — same checkAll pattern, every family covered |
 | `lens.andThen(otherLens)`                          | `lens.andThen(otherLens)` — same                    |
 | `lens.andThen(optional)`                           | `lens.andThen(optional)` — cross-carrier `.andThen` lifts via `Composer[Tuple2, Affine]` |

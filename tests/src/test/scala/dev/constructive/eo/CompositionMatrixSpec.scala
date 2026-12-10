@@ -28,6 +28,7 @@ object MatrixFixtures:
   val o_lensL = Lens[Box[List[Int]], List[Int]](_.a, (s, m) => Box(m))
   val o_prism = Prism[Box[Box[Int]], Box[Int]](b => Right(b.a), Box(_))
   val o_prismL = Prism[Box[List[Int]], List[Int]](b => Right(b.a), Box(_))
+  val o_pick = Prism.optional[Box[Box[Int]], Box[Int]](b => Some(b.a), Box(_))
 
   val o_optional = Optional[Box[Box[Int]], Box[Box[Int]], Box[Int], Box[Int]](
     b => Right(b.a),
@@ -768,6 +769,20 @@ class CompositionMatrixSpec extends Specification:
       typeChecks("o_prism.andThen(i_fallAffine)") must beTrue // resolves with no expected type
       typeChecks(
         "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_prism.andThen(i_fallAffine)"
+      ) must beTrue
+    }
+    "pick prism ∘ fallible → fallible Optional" >> {
+      typeChecks("o_pick.andThen(i_fallible)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_pick.andThen(i_fallible)"
+      ) must beTrue
+      typeChecks("o_pick.andThen(i_fallPrism)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_pick.andThen(i_fallPrism)"
+      ) must beTrue
+      typeChecks("o_pick.andThen(i_fallAffine)") must beTrue // resolves with no expected type
+      typeChecks(
+        "val r: ConditionalOptional[Box[Box[Int]], String, Int] = o_pick.andThen(i_fallAffine)"
       ) must beTrue
     }
     "optional ∘ fallible → fallible Optional" >> {

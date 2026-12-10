@@ -73,6 +73,24 @@ class OptionalBench extends JmhDefaults:
   @Benchmark def mModify_firstQty: Order = DomainOptics.mFirstQty.modify(_ + 1)(order)
   @Benchmark def handModify_firstQty: Order = DomainOptics.handFirstQty(_ + 1)(order)
 
+  // ---- PickMendPrism ∘ fallible Optional (`.conditional` implied): an untyped-tree kit's
+  //      constructor prism, then a write that may be refused.
+
+  private val somePick = optics.Prism.optional[Option[String], String](identity, Some(_))
+
+  private val nonEmpty = optics.Optional.conditional[String, String, String](
+    Right(_),
+    (_, n) => if n.isEmpty then data.Conditional.reject("empty") else n,
+  )
+
+  private val pickThenFallible = somePick.andThen(nonEmpty)
+  private val someName: Option[String] = Some("name")
+
+  @Benchmark def eoModify_pickConditional: data.Conditional[String, Option[String]] =
+    pickThenFallible.modify(_.toUpperCase)(someName)
+
+  @Benchmark def eoGet_pickConditional: Option[String] = pickThenFallible.getOption(someName)
+
   // ---- Depth 0 (leaf) -----------------------------------------------
 
   @Benchmark def eoModify_0: Nested0 = eoFlag.modify(_.toUpperCase)(leaf)
