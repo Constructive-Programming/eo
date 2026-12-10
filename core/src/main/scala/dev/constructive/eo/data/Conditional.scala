@@ -2,7 +2,7 @@ package dev.constructive.eo
 package data
 
 import cats.Applicative
-import cats.data.{Chain, Ior, NonEmptyChain}
+import cats.data.NonEmptyChain
 
 /** Why a write was refused: one or more failures. Allocated only when a write fails; a successful
   * [[Conditional]] is the written value itself.
@@ -71,8 +71,6 @@ object Conditional:
     def isRejected: Boolean = w.isInstanceOf[Rejection[?]]
 
     def toEither: Either[NonEmptyChain[E], T] = w.fold(Left(_), Right(_))
-
-    def toIor: Ior[Chain[E], T] = w.fold(nec => Ior.Left(nec.toChain), Ior.Right(_))
 
     def toOption: Option[T] = w.fold(_ => None, Some(_))
 

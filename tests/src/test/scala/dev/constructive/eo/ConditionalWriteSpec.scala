@@ -163,6 +163,8 @@ class ConditionalWriteSpec extends Specification:
   val lists = List(Nil, List(-1, 2), List(3, 4))
   val ports = List("8080", "65535", "junk")
   val rightL = Prism[Either[String, List[Int]], List[Int]](_.left.map(Left(_)), Right(_))
+  def pickRight[L, R] = Prism.optional[Either[L, R], R](_.toOption, Right(_))
+  val rightPick = pickRight[String, List[Int]]
   val reversedL = Iso[List[Int], List[Int], List[Int], List[Int]](_.reverse, _.reverse)
 
   val firstRow = Optional[List[List[Int]], List[List[Int]], List[Int], List[Int]](
@@ -189,6 +191,11 @@ class ConditionalWriteSpec extends Specification:
             rightL.andThen(generic),
           )
         ).and(
+          agrees(eithers, rightPick.conditional[String].andThen(inner))(
+            rightPick.andThen(inner),
+            rightPick.andThen(generic),
+          )
+        ).and(
           agrees(lists, reversedL.conditional[String].andThen(inner))(
             reversedL.andThen(inner),
             reversedL.andThen(generic),
@@ -206,6 +213,7 @@ class ConditionalWriteSpec extends Specification:
   "a total outer andThen a ConditionalPrism" >> {
     val second = Lens[(Int, String), String](_._2, (p, s) => (p._1, s))
     val right = Prism[Either[Int, String], String](_.left.map(Left(_)), Right(_))
+    val rightPick = pickRight[Int, String]
     val reversed = Iso[String, String, String, String](_.reverse, _.reverse)
     val first = Optional[List[String], List[String], String, String](
       l => l.headOption.toRight(l),
@@ -215,6 +223,11 @@ class ConditionalWriteSpec extends Specification:
       .and(
         agrees(Left(1) :: ports.map(Right(_)), right.conditional[String].andThen(port))(
           right.andThen(port)
+        )
+      )
+      .and(
+        agrees(Left(1) :: ports.map(Right(_)), rightPick.conditional[String].andThen(port))(
+          rightPick.andThen(port)
         )
       )
       .and(agrees(ports, reversed.conditional[String].andThen(port))(reversed.andThen(port)))

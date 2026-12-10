@@ -165,20 +165,14 @@ final private class HearthPlateMacro(q: Quotes) extends HearthMacro(q):
       '{ (s: S) => ${ dispatch('{ s }, arrayGen) } }
     val mapChildrenExpr: Expr[(S, S => S) => S] =
       '{ (s: S, g: S => S) => ${ dispatch('{ s }, mapGen('{ g })) } }
-    val rebuildExpr: Expr[(S, Children[S]) => S] =
-      '{ (s: S, kids: Children[S]) =>
-        val it = kids.iterator
-        ${ dispatch('{ s }, mapGen('{ (_: S) => it.next() })) }
-      }
     val rebuildArrayExpr: Expr[(S, Array[Any]) => S] =
       '{ (s: S, kids: Array[Any]) =>
         val feed: S => S = new PlateMacro.Feed[S](kids)
         ${ dispatch('{ s }, mapGen('{ feed })) }
       }
     '{
-      Plated.fromChildren[S](
+      Plated.derived[S](
         $childrenExpr,
-        $rebuildExpr,
         $mapChildrenExpr,
         $rebuildArrayExpr,
         $childrenArrayExpr,
@@ -257,11 +251,11 @@ final private class HearthPlateMacro(q: Quotes) extends HearthMacro(q):
   private def productChildren[S: Type, V: Type](src: Expr[V], sTpe: TypeRepr)(using
       Quotes
   ): Expr[Children[S]] =
-    // The node's children are exactly its direct fields: one fresh array the engine takes over
-    // (identity view, no per-field wrappers).
+    // The node's children are exactly its direct fields: one fresh array, viewed as is (no
+    // per-field wrappers).
     productView[S, V, Children[S]](src, sTpe)(
       empty = '{ Children.empty[S] },
-      direct = arr => '{ Children.fromOwnedArray[S]($arr) },
+      direct = arr => '{ Children.fromArray[S]($arr) },
       walk = identity,
     )
 

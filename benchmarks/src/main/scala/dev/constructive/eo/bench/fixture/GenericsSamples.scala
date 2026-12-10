@@ -13,3 +13,5 @@ final case class GPerson(name: String, age: Int)
 enum GShape:
   case Circle(r: Double)
   case Square(s: Double)
+
+final case class GItem(sku: String, quantity: Int, price: Double)

@@ -111,13 +111,19 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
 
   override inline def replace(b: B): S => T = s => enplace(s, b)
 
-  inline def modify(f: A => B): S => T =
-    s => enplace(s, f(get(s)))
+  /** One read, then the write: the kernel behind [[modify]], taking the source directly so a
+    * `modify(f)(s)` call site allocates no `S => T` closure. [[SplitCombineLens]] overrides it to
+    * split once instead of reading the focus and then splitting.
+    */
+  def modifyAt(s: S, f: A => B): T = enplace(s, f(get(s)))
+
+  /** `inline`, like `Optional.modify`: `lens.modify(f)(s)` reduces to `modifyAt(s, f)`. */
+  inline def modify(f: A => B): S => T = s => modifyAt(s, f)
 
   /** Fused effectful modify — reads the focus and maps the write straight over the effect, no
     * `(X, A)` carrier tuple and no `ForgetfulTraverse` hop. Makes the lens its own
     * `CanModifyF[…, Functor]`, so a capability call dispatches here rather than through the derived
-    * wrapper.
+    * wrapper. [[SplitCombineLens]] overrides it to split once.
     */
   def modifyF[G[_]](f: A => G[B])(using G: Functor[G] & Functor[G]): S => G[T] =
     s => G.map(f(get(s)))(b => enplace(s, b))
@@ -229,6 +235,17 @@ class SplitCombineLens[S, T, A, B, XA](
   type X = XA
   def to(s: S): (XA, A) = split(s)
   def from(pair: (XA, B)): T = combine(pair._1, pair._2)
+
+  /** One split: the complement and the focus from the same read. */
+  override def modifyAt(s: S, f: A => B): T =
+    val p = split(s)
+    combine(p._1, f(p._2))
+
+  /** One split, then `combine` mapped over the effect. */
+  override def modifyF[G[_]](f: A => G[B])(using G: Functor[G] & Functor[G]): S => G[T] =
+    s =>
+      val p = split(s)
+      G.map(f(p._2))(combine(p._1, _))
 
   /** Fused `SplitCombineLens.andThen(SplitCombineLens)` — pairs the two leftovers directly instead
     * of routing through the generic `AssociativeFunctor[Tuple2]`, so macro-derived lens chains

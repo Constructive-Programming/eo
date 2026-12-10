@@ -129,6 +129,14 @@ object ConditionalFixtures:
   def impliedHead(mode: ConditionalMode): ConditionalOptional[(String, List[Int]), String, Int] =
     listLens.andThen(head(mode))
 
+  /** The `Right` side through an `Option`-shaped prism ([[optics.PickMendPrism]]), then the
+    * fallible [[head]]: the `andThen` overload that implies `.conditional[String]` on a pick prism.
+    */
+  def impliedPickHead(
+      mode: ConditionalMode
+  ): ConditionalOptional[Either[String, List[Int]], String, Int] =
+    Prism.optional[Either[String, List[Int]], List[Int]](_.toOption, Right(_)).andThen(head(mode))
+
   /** [[eachCheckedHead]] through the `andThen` overload that implies `.conditional[String]`. */
   def eachCheckedHeadImplied(mode: ConditionalMode): ConditionalGrid =
     Traversal.each[List, List[Int]].andThen(checkedHead(mode))

@@ -218,6 +218,21 @@ class PlatedSpec extends Specification with Discipline:
     .plated,
   )
 
+  // The public way to hand-write a Plated: a self-traversal, wrapped with `.asPlated`.
+  checkAll(
+    "Plated[Bin] (hand-written: Traversal.selfChildren(...).asPlated)",
+    new PlatedTests[Bin]:
+      val laws = new PlatedLaws[Bin](using
+        Traversal
+          .selfChildren[Bin](
+            b => data.PSVec.from(binKids(b)),
+            (b, kids) => binRebuild(b, kids.toList)
+          )
+          .asPlated
+      ) {}
+    .plated,
+  )
+
   checkAll(
     "Plated[RoseNode] (macro-derived: Option + List + Vector + ArraySeq + Seq + Chain[Traverse])",
     new PlatedTests[RoseNode]:

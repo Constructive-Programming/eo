@@ -26,9 +26,9 @@ import data.{Conditional, MultiFocus, ObjArrBuilder, PSVec}
   * hooks: one fresh array per node, each slot overwritten with the rewritten child, then rebuilt
   * from that same array.
   *
-  * Get an instance by hand via [[Plated.fromChildren]], by deriving one with
-  * `dev.constructive.eo.generics.plate[S]`, or — when you have already built the self-traversal as
-  * an optic — by calling `.asPlated` on it (see the extension methods below).
+  * Derive an instance with `dev.constructive.eo.generics.plate[S]`. To write one by hand, build the
+  * self-traversal with [[Traversal.selfChildren]] and call `.asPlated` on it (see the extension
+  * methods below), or implement [[plate]] directly.
   *
   * @see
   *   [[Traversal.selfChildren]] for the underlying carrier.
@@ -39,9 +39,8 @@ trait Plated[S]:
 
   /** The immediate children as a reusable, non-strict [[Children]] view — the one public
     * representation. The default reads the carrier directly (`plate.to(s).foci`); derived instances
-    * and the `fromChildren*` constructors override it with the shape the node actually holds, so a
-    * single `List[S]` field is handed back as is. The engine's array and the old `PSVec` view are
-    * internal hooks below.
+    * override it with the shape the node actually holds, so a single `List[S]` field is handed back
+    * as is. The engine's array and the old `PSVec` view are internal hooks below.
     */
   def childrenView(s: S): Children[S] = Children.fromPSVec(plate.to(s).foci)
 
@@ -60,8 +59,8 @@ trait Plated[S]:
     val p = plate // bind once so `p.X` is a single stable existential across `to` / `from`
     p.from(MultiFocus(p.to(parent).context, children))
 
-  /** [[rebuild]] from a children array — the engine's fast rebuild. Internal; the derived
-    * `fromChildren` instance implements it from the node's own constructor.
+  /** [[rebuild]] from a children array — the engine's fast rebuild. Internal; a derived instance
+    * implements it from the node's own constructor.
     */
   private[eo] def rebuildArray(parent: S, children: Array[Any]): S =
     rebuild(parent, PSVec.unsafeWrap[S](children))
@@ -94,71 +93,46 @@ object Plated:
   /** Summon the instance. */
   def apply[S](using p: Plated[S]): Plated[S] = p
 
-  /** Build a [[Plated]] from the children view and a rebuild function — the entry point for
-    * hand-written instances. `children(s)` must report the immediate children in the order
-    * `rebuild` expects; `rebuild(s, kids)` consumes `kids` once and reassembles `s`.
-    * (`generics.plate[S]` emits the five-argument overload instead.)
+  /** Internal: a [[Plated]] from a children view and a rebuild function (eo's own specs and law
+    * suites). `children(s)` must report the immediate children in the order `rebuild` expects;
+    * `rebuild(s, kids)` consumes `kids` once and reassembles `s`. Not public: the engine hands
+    * `rebuildFn` views of arrays it owns and reuses. Hand-written instances outside eo build their
+    * self-traversal with [[Traversal.selfChildren]] and call `.asPlated`.
     */
-  def fromChildren[S](
+  private[eo] def fromChildren[S](
       children: S => Children[S],
       rebuildFn: (S, Children[S]) => S,
   ): Plated[S] =
-    fromChildren(
+    derived(
       children,
-      rebuildFn,
       (parent, g) =>
         val kids = children(parent).toList
         if kids.isEmpty then parent
         else rebuildFn(parent, Children.fromList(kids.map(g)))
       ,
       (parent, kids) => rebuildFn(parent, Children.fromArray(kids)),
-    )
-
-  /** As the two-argument [[fromChildren]], with direct `mapChildren` and `rebuildArray`
-    * implementations.
-    *
-    * An entry point for generated code (`generics.plate`), not for hand-written instances: the
-    * array passed to `rebuildArrayFn` is owned by the traversal engine, which may reuse and mutate
-    * it.
-    */
-  def fromChildren[S](
-      children: S => Children[S],
-      rebuildFn: (S, Children[S]) => S,
-      mapChildrenFn: (S, S => S) => S,
-      rebuildArrayFn: (S, Array[Any]) => S,
-  ): Plated[S] =
-    fromChildren(
-      children,
-      rebuildFn,
-      mapChildrenFn,
-      rebuildArrayFn,
       s => children(s).toAnyArray,
     )
 
-  /** As the four-argument [[fromChildren]], with a direct `childrenArray` fast path (one fresh
-    * array, no `Children` wrapper on the engine path) — the overload `generics.plate[S]` emits.
+  /** The constructor `generics.plate[S]` emits: the children view, a direct `mapChildren`, and the
+    * engine's array hooks, which also serve the carrier (`plate` reads through `childrenArrayFn`
+    * and rebuilds through `rebuildArrayFn`, with no `Children` wrapper on either path).
     *
-    * An entry point for generated code (`generics.plate`), not for hand-written instances: the
-    * arrays are owned and mutated by the traversal engine. `childrenArrayFn` must return a newly
-    * allocated array on every call (the engine overwrites its slots in place), and the array passed
-    * to `rebuildArrayFn` may be reused by the engine.
+    * Internal, for generated code: the arrays are owned and mutated by the traversal engine.
+    * `childrenArrayFn` must return a newly allocated array on every call (the engine overwrites its
+    * slots in place), and the array passed to `rebuildArrayFn` may be reused by the engine, so
+    * `rebuildArrayFn` only reads it.
     */
-  def fromChildren[S](
+  @scala.annotation.publicInBinary
+  private[eo] def derived[S](
       children: S => Children[S],
-      rebuildFn: (S, Children[S]) => S,
       mapChildrenFn: (S, S => S) => S,
       rebuildArrayFn: (S, Array[Any]) => S,
       childrenArrayFn: S => Array[Any],
   ): Plated[S] =
-    new SelfChildrenPlated[S]:
-      override private[eo] def childrenVec(s: S): PSVec[S] = Children.toPSVec(children(s))
-      override private[eo] def rebuild(parent: S, kids: PSVec[S]): S =
-        rebuildFn(parent, Children.fromPSVec(kids))
+    new ArrayPlated[S](childrenArrayFn, rebuildArrayFn):
       override def childrenView(s: S): Children[S] = children(s)
-      override private[eo] def childrenArray(s: S): Array[Any] = childrenArrayFn(s)
       override def mapChildren(parent: S, g: S => S): S = mapChildrenFn(parent, g)
-      override private[eo] def rebuildArray(parent: S, kids: Array[Any]): S =
-        rebuildArrayFn(parent, kids)
 
   /** Internal: the PSVec-native carrier constructor (circe / avro / zio / kyo / spark rows). */
   private[eo] def fromChildrenVec[S](
@@ -196,7 +170,7 @@ object Plated:
 
   private class ArrayPlated[S](kidsOf: ArrayChildrenFn[S], build: ArrayRebuildFn[S])
       extends SelfChildrenPlated[S]:
-    override def childrenView(s: S): Children[S] = Children.fromOwnedArray(kidsOf(s))
+    override def childrenView(s: S): Children[S] = Children.fromArray(kidsOf(s))
     override private[eo] def childrenVec(s: S): PSVec[S] = PSVec.unsafeWrap[S](kidsOf(s))
     override private[eo] def childrenArray(s: S): Array[Any] = kidsOf(s)
 
@@ -512,8 +486,9 @@ object Plated:
     */
   extension [S](self: Optic[S, S, S, S, MultiFocus[PSVec]])
 
-    /** Wrap this self-traversal as a [[Plated]] instance (the default [[Plated.childrenView]] reads
-      * the carrier; a derived / [[Plated.fromChildren]] instance is cheaper).
+    /** Wrap this self-traversal as a [[Plated]] instance — the public way to hand-write one, over
+      * [[Traversal.selfChildren]]. The default [[Plated.childrenView]] reads the carrier; a derived
+      * instance is cheaper.
       */
     def asPlated: Plated[S] =
       new Plated[S]:

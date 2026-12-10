@@ -35,6 +35,16 @@ class GenericsBench extends JmhDefaults:
   @Benchmark def handLensGet: Int = handAge.get(person)
   @Benchmark def rawLensGet: Int = person.age
 
+  // ---- Two-selector Lens on GItem (quantity, price): a NamedTuple focus ----
+
+  private val item: GItem = GItem("sku-1", 2, 9.5)
+  private val genQtyPrice = lens[GItem](_.quantity, _.price)
+
+  @Benchmark def genPairLensModify: GItem =
+    genQtyPrice.modify(t => (quantity = t.quantity + 1, price = t.price))(item)
+
+  @Benchmark def rawPairLensModify: GItem = item.copy(quantity = item.quantity + 1)
+
   // ---- Prism on GShape.Circle ---------------------------------------
 
   private val genCircle = prism[GShape, GShape.Circle]
