@@ -9,7 +9,7 @@ All of this comes from three parts that eo already ships:
 
 - a **codec prism**: a fallible parse (`Schemes.hyloM`) paired with a total render
   (`Schemes.cata`);
-- **constructor prisms for free** from the `Basis` behind the schemes (`basis.iso`);
+- **constructor prisms for free** from the `Basis` behind the schemes (`basis.prism`);
 - a **fallible bottom-up rewrite** that collects every refusal (`Plated.transformC`).
 
 The examples use one recursive type, `Term`, with its pattern functor `TermF` and the `Basis`
@@ -17,9 +17,9 @@ between them. Their definitions are in the [last section](#the-type-and-its-patt
 
 ```scala mdoc:invisible:reset-object
 import scala.annotation.tailrec
-import cats.{Applicative, Eval, Traverse}
+import cats.Traverse
 import dev.constructive.eo.data.Conditional
-import dev.constructive.eo.generics.{lens, prism}
+import dev.constructive.eo.generics.lens
 import dev.constructive.eo.optics.{Plated, Prism, Review, Unfold}
 import dev.constructive.eo.optics.Optic.*
 import dev.constructive.eo.schemes.{Basis, Schemes}
@@ -35,35 +35,8 @@ enum TermF[+A]:
   case MulF(l: A, r: A)
 
 object TermF:
-  given Traverse[TermF] with
-    def traverse[G[_], A, B](fa: TermF[A])(f: A => G[B])(using G: Applicative[G]): G[TermF[B]] =
-      fa match
-        case n @ NumF(_) => G.pure(n)
-        case AddF(l, r)  => G.map2(f(l), f(r))(AddF(_, _))
-        case MulF(l, r)  => G.map2(f(l), f(r))(MulF(_, _))
-    def foldLeft[A, B](fa: TermF[A], b: B)(f: (B, A) => B): B =
-      fa match
-        case NumF(_)    => b
-        case AddF(l, r) => f(f(b, l), r)
-        case MulF(l, r) => f(f(b, l), r)
-    def foldRight[A, B](fa: TermF[A], lb: Eval[B])(f: (A, Eval[B]) => Eval[B]): Eval[B] =
-      fa match
-        case NumF(_)    => lb
-        case AddF(l, r) => f(l, f(r, lb))
-        case MulF(l, r) => f(l, f(r, lb))
-
-  given basis: Basis[TermF, Term] = Basis(
-    project = {
-      case Term.Num(n)    => NumF(n)
-      case Term.Add(l, r) => AddF(l, r)
-      case Term.Mul(l, r) => MulF(l, r)
-    },
-    embed = {
-      case NumF(n)    => Term.Num(n)
-      case AddF(l, r) => Term.Add(l, r)
-      case MulF(l, r) => Term.Mul(l, r)
-    },
-  )
+  given Traverse[TermF] = Basis.traverse
+  given basis: Basis[TermF, Term] = Basis.derived
 
 import TermF.{AddF, MulF, NumF}
 ```
@@ -157,12 +130,12 @@ term: accept `( + 1 2 )` too and the second law fails. To check your own codec, 
 
 ## Constructor prisms from the basis
 
-`basis.iso` is the `Basis` as one optic, the iso `Term ≅ TermF[Term]`. Compose it with a prism
-on one case of the pattern functor and you get a prism on that constructor of `Term`, with no
-code of your own:
+`basis.prism` focuses one case of the pattern functor: `TermF.basis.prism[AddF[Term]]` is a prism
+`Term ⇀ AddF[Term]`, with no code of your own. A hit is the node's layer, a miss leaves the term
+alone, and a build goes back through the basis's `embed`:
 
 ```scala mdoc:silent
-val add = TermF.basis.iso.andThen(prism[TermF[Term], AddF[Term]])
+val add = TermF.basis.prism[AddF[Term]]
 val left = lens[AddF[Term]](_.l)
 ```
 
@@ -236,22 +209,26 @@ eo-circe and the Spark schema kit's `Plated[Schemas.Node]` all have it. It is st
 
 In the [family taxonomy](../optics/README.md#family-taxonomy), `codec` is a prism: a fallible
 read with a total build. A codec whose render can also refuse is a `ConditionalPrism` (see
-[Fallible optics](../optics/conditional.md#fallible-optics)). `basis.iso` fills the multiple-focus,
-total-source cell: its read half is the `project` fold and its build half the `embed` unfold.
+[Fallible optics](../optics/conditional.md#fallible-optics)). `basis.prism` is the same optic as
+`basis.iso.andThen(prism[TermF[Term], AddF[Term]])`, built in one step. `basis.iso`, the `Basis`
+as the iso `Term ≅ TermF[Term]`, fills the multiple-focus, total-source cell: its read half is
+the `project` fold and its build half the `embed` unfold.
 `transformC` is the recursive form of the *fallible each* cell, `Traversal#conditional`'s
 all-or-nothing write applied at every depth.
 
 ## The type and its pattern functor
 
 The recursion schemes need the tree's **pattern functor**: the same type with each recursive
-position replaced by a type parameter. A `Basis` says how one node splits into one layer and
-back; [Recursion schemes](../optics/schemes.md#pattern-functors-and-basis) covers it in full.
+position replaced by a type parameter. You declare it; `Basis.traverse` and `Basis.derived` write
+its `Traverse` and the `Basis` that says how one node splits into one layer and back.
+[Recursion schemes](../optics/schemes.md#pattern-functors-and-basis) covers the rules and what
+the derived code looks like.
 
 ```scala mdoc:compile-only
 import scala.annotation.tailrec
-import cats.{Applicative, Eval, Traverse}
+import cats.Traverse
 import dev.constructive.eo.data.Conditional
-import dev.constructive.eo.generics.{lens, prism}
+import dev.constructive.eo.generics.lens
 import dev.constructive.eo.optics.{Plated, Prism, Review, Unfold}
 import dev.constructive.eo.optics.Optic.*
 import dev.constructive.eo.schemes.{Basis, Schemes}
@@ -267,35 +244,8 @@ enum TermF[+A]:
   case MulF(l: A, r: A)
 
 object TermF:
-  given Traverse[TermF] with
-    def traverse[G[_], A, B](fa: TermF[A])(f: A => G[B])(using G: Applicative[G]): G[TermF[B]] =
-      fa match
-        case n @ NumF(_) => G.pure(n)
-        case AddF(l, r)  => G.map2(f(l), f(r))(AddF(_, _))
-        case MulF(l, r)  => G.map2(f(l), f(r))(MulF(_, _))
-    def foldLeft[A, B](fa: TermF[A], b: B)(f: (B, A) => B): B =
-      fa match
-        case NumF(_)    => b
-        case AddF(l, r) => f(f(b, l), r)
-        case MulF(l, r) => f(f(b, l), r)
-    def foldRight[A, B](fa: TermF[A], lb: Eval[B])(f: (A, Eval[B]) => Eval[B]): Eval[B] =
-      fa match
-        case NumF(_)    => lb
-        case AddF(l, r) => f(l, f(r, lb))
-        case MulF(l, r) => f(l, f(r, lb))
-
-  given basis: Basis[TermF, Term] = Basis(
-    project = {
-      case Term.Num(n)    => NumF(n)
-      case Term.Add(l, r) => AddF(l, r)
-      case Term.Mul(l, r) => MulF(l, r)
-    },
-    embed = {
-      case NumF(n)    => Term.Num(n)
-      case AddF(l, r) => Term.Add(l, r)
-      case MulF(l, r) => Term.Mul(l, r)
-    },
-  )
+  given Traverse[TermF] = Basis.traverse
+  given basis: Basis[TermF, Term] = Basis.derived
 
 import TermF.{AddF, MulF, NumF}
 ```

@@ -20,6 +20,8 @@ import schemes.{Attr, Coattr, Schemes}
   *     Also every other typed scheme on the same workloads — `para` / `zygo` / `mutu` / `histo` on
   *     the cata tree, `elgot` on the hylo seed, `apo` / `futu` on the ana seed — and every `…M`
   *     scheme in `Id`, `Option` and `Eval` (forced).
+  *   - **eoDerived** — `cata` / `ana` again over `BinD`, whose `Traverse` and `Basis` the macros
+  *     derive (`Basis.traverse` / `Basis.derived`), against the hand-written fused `BinF` ones.
   *   - **droste** — the pattern-functor + `Fix[BinF]` encoding (`scheme.cata/ana/hylo`).
   *   - **hand** — plain recursion on `Bin`, the baseline you'd write without either library.
   *
@@ -47,6 +49,8 @@ class SchemesBench extends JmhDefaults:
   val eoTypedCataG = Schemes.cata(typedSum)
   val eoTypedHyloG = Schemes.hylo(typedBuild, typedSum)
   val eoTypedAnaR = Schemes.ana[BinF, Int, Bin](typedBuild)
+  val eoDerivedCataG = Schemes.cata(derivedSum)
+  val eoDerivedAnaR = Schemes.ana[BinD, Int, Bin](derivedBuild)
 
   val eoParaG = Schemes.para(sumOf[(Bin, Int)](_._2))
   val eoZygoG = Schemes.zygo(typedSum, sumOf[(Int, Int)](_._2))
@@ -66,6 +70,7 @@ class SchemesBench extends JmhDefaults:
   // ----- cata: fold a prebuilt tree to its leaf-sum --------------------------
   @Benchmark def eoCata: Int = eoCataG.get(eoTree)
   @Benchmark def eoTypedCata: Int = eoTypedCataG.get(eoTree)
+  @Benchmark def eoDerivedCata: Int = eoDerivedCataG.get(eoTree)
   @Benchmark def drosteCata: Int = drosteCataF(fixTree)
   @Benchmark def handCata: Int = handSum(eoTree)
   @Benchmark def eoTypedPara: Int = eoParaG.get(eoTree)
@@ -98,6 +103,7 @@ class SchemesBench extends JmhDefaults:
   // ----- ana: build the tree from a seed (materializing) ---------------------
   @Benchmark def eoAna: Bin = eoAnaR.reverseGet(Depth)
   @Benchmark def eoTypedAna: Bin = eoTypedAnaR.reverseGet(Depth)
+  @Benchmark def eoDerivedAna: Bin = eoDerivedAnaR.reverseGet(Depth)
   @Benchmark def drosteAna: Fix[BinF] = drosteAnaF(Depth)
   @Benchmark def handAna: Bin = handBuild(Depth)
   @Benchmark def eoTypedApo: Bin = eoApoR.reverseGet(Depth)

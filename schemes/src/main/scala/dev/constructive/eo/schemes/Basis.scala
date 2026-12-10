@@ -1,10 +1,12 @@
 package dev.constructive.eo
 package schemes
 
+import scala.reflect.TypeTest
+
 import cats.{Foldable, Functor, Traverse}
 
 import data.PSVec
-import optics.{Fold, ForgetFold, Iso, Plated, Unfold}
+import optics.{Fold, ForgetFold, Iso, MendTearPrism, Plated, Prism, Unfold}
 
 /** How a recursive type `S` splits into one layer of its pattern functor `F` and back. `F` is `S`
   * with each recursive position replaced by a type parameter:
@@ -46,10 +48,58 @@ trait Basis[F[_], S]:
     */
   def iso: Iso[S, F[S]] = Iso[S, S, F[S], F[S]](project.read(_), embed.embed(_))
 
-/** Constructors for [[Basis]]: [[Basis.apply]] builds one from `project` / `embed` functions, and
+  /** The prism from `S` onto one case `C` of its layer: `TermF.basis.prism[AddF[Term]]` is
+    * `Term ⇀ AddF[Term]`, the same optic as `iso.andThen(prism[TermF[Term], AddF[Term]])` built in
+    * one step. A hit is the projected layer itself; a miss returns `s` unchanged.
+    */
+  def prism[C <: F[S]](using C: TypeTest[F[S], C]): MendTearPrism[S, S, C, C] =
+    Prism[S, C](
+      s =>
+        val fs = project.read(s)
+        fs match
+          case C(c) => Right(c)
+          case _    => Left(s)
+      ,
+      embed.embed(_),
+    )
+
+/** Constructors for [[Basis]]: [[Basis.apply]] builds one from `project` / `embed` functions,
+  * [[Basis.derived]] and [[Basis.traverse]] write a basis and its functor's `Traverse` for you, and
   * [[Basis.plated]] derives the `Plated[S]` a basis implies.
   */
 object Basis:
+
+  /** The `Basis[F, S]` between a recursive type and the pattern functor you declared for it,
+    * written by a macro:
+    * {{{
+    * enum Term:      case Num(n: Int);  case Add(l: Term, r: Term)
+    * enum TermF[+A]: case NumF(n: Int); case AddF(l: A, r: A)
+    *
+    * object TermF:
+    *   given Traverse[TermF] = Basis.traverse
+    *   given basis: Basis[TermF, Term] = Basis.derived
+    * }}}
+    * Each case of `S` pairs with the case of `F` named the same plus `F` (`Add` with `AddF`), or
+    * named the same. Paired cases have the same fields in the same order: where `S` has an `S`, `F`
+    * has `A`; where `S` builds on `S` with type constructors that each have a `Traverse`
+    * (`List[S]`, `List[Option[S]]`, `Either[String, S]`, `(Int, S)`), `F` has the same type with
+    * `A` for `S`; every other field has the same type in both. A mismatch is a compile error naming
+    * the field. A functor with more type parameters is derived at one of them:
+    * `given [N]: Basis[[x] =>> ExprF[N, x], Expr[N]] = Basis.derived`.
+    *
+    * The macro writes a class like a hand-written instance: `projectMap` and `embedMap` come fused,
+    * so a fold builds one layer per node and a build one node, with no function object in between.
+    * Needs `F`'s `Foldable` (the derived `Traverse` serves).
+    */
+  inline def derived[F[_], S](using F: Foldable[F]): Basis[F, S] = ${ BasisMacro.basis[F, S]('F) }
+
+  /** The `Traverse[F]` of a pattern functor, written by a macro. A field of type `A` is a child; a
+    * field that builds on `A` with type constructors (`List[Option[A]]`, `Either[E, A]`) holds
+    * children through their `Traverse` instances, composed, and any other field is carried over
+    * unchanged; a case with no children is returned as is by `map`. Children are visited in field
+    * order.
+    */
+  inline def traverse[F[_]]: Traverse[F] = ${ BasisMacro.traverse[F] }
 
   /** A [[Basis]] from the two plain functions. */
   def apply[F[_]: Foldable, S](project: S => F[S], embed: F[S] => S): Basis[F, S] =

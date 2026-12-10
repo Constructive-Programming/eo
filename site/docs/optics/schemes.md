@@ -68,10 +68,69 @@ and a *non-terminating* coalgebra fails by exhausting the heap (`OutOfMemoryErro
 ## Pattern functors and `Basis`
 
 `Schemes` runs over a **pattern functor**: the recursive type with each recursive
-position replaced by a type parameter. You write the functor, its `Traverse`, and a `Basis` — how
-one node splits into one layer and back. Put the `Basis` in the functor's companion, so a scheme
-finds it from the algebra's type alone. A `Basis` may also override two fused forms, and should
-when the schemes are hot:
+position replaced by a type parameter. You declare the functor; two macros write its `Traverse`
+and the `Basis`, how one node splits into one layer and back. Put both in the functor's
+companion, so a scheme finds them from the algebra's type alone.
+
+```scala mdoc:silent
+import cats.Traverse
+import dev.constructive.eo.optics.{Fold, Getter, Review, Unfold}
+import dev.constructive.eo.optics.Optic.*   // get, andThen, cross
+import dev.constructive.eo.schemes.{Attr, Basis, Schemes}
+
+enum Tree:
+  case Leaf(n: Int)
+  case Node(l: Tree, r: Tree)
+
+enum TreeF[+A]:
+  case LeafF(n: Int) extends TreeF[Nothing]
+  case NodeF(l: A, r: A)
+
+object TreeF:
+  given Traverse[TreeF] = Basis.traverse
+  given Basis[TreeF, Tree] = Basis.derived
+
+import TreeF.{LeafF, NodeF}
+```
+
+`Basis.derived` pairs each case of the type with the functor's case of the same name plus `F`
+(`Node` with `NodeF`), or of the same name. Paired cases list the same fields in the same order:
+
+- where the type has itself, the functor has `A`;
+- where the type builds on itself with type constructors that each have a `Traverse`, the
+  functor has the same type with `A` in its place: `List[Tree]` and `List[A]`, but also
+  `List[Option[Tree]]`, `Either[String, Tree]` or `(Int, Tree)`;
+- every other field has the same type in both.
+
+Anything else is a compile error that names the field. `Basis.traverse` reads the same three
+shapes off the functor alone, composing the containers' `Traverse` instances for a nested field.
+Both work on enums, sealed traits (case objects included) and a single case class.
+
+A functor with more type parameters is derived at one of them, the way a recursive type with its
+own parameters needs:
+
+```scala
+enum Expr[N]:
+  case Lit(n: N)
+  case Add(l: Expr[N], r: Expr[N])
+
+enum ExprF[N, +A]:
+  case LitF[N](n: N) extends ExprF[N, Nothing]
+  case AddF(l: A, r: A)
+
+object ExprF:
+  given [N]: Traverse[[x] =>> ExprF[N, x]] = Basis.traverse
+  given [N]: Basis[[x] =>> ExprF[N, x], Expr[N]] = Basis.derived
+```
+
+The macros write a class each, as a hand-written instance would be: `projectMap` / `embedMap` are
+fused, and `traverse` builds each case with one `mapN`. In `SchemesBench` (the `eoDerived*` rows)
+the derived `cata` and `ana` match the hand-written fused basis in time and allocation.
+
+### Writing them by hand
+
+A hand-written `Basis` needs the two directions, `project` and `embed`. It may also override two
+fused forms, and should when the schemes are hot:
 
 - `projectMap(s, f)` — `s`'s layer with `f` applied to each child, which every fold builds per
   node. The default projects, then maps: two layers per node instead of one.
@@ -80,13 +139,12 @@ when the schemes are hot:
 
 With both, a `cata` allocates one `F[A]` layer per node — what droste's allocates, and the floor
 for any `F[A] => A` algebra, which must be handed a layer — and an `ana` one `S` per node beside
-its coalgebra's layer.
+its coalgebra's layer. The derived basis overrides both; this is what it writes for `Tree`:
 
-```scala mdoc:silent
+```scala mdoc:compile-only
 import cats.{Applicative, Eval, Functor, Traverse}
-import dev.constructive.eo.optics.{Fold, Getter, Review, Unfold}
-import dev.constructive.eo.optics.Optic.*   // get, andThen, cross
-import dev.constructive.eo.schemes.{Attr, Basis, Schemes}
+import dev.constructive.eo.optics.{Fold, Unfold}
+import dev.constructive.eo.schemes.Basis
 
 enum Tree:
   case Leaf(n: Int)
@@ -109,7 +167,7 @@ object TreeF:
     def foldRight[A, B](fa: TreeF[A], lb: Eval[B])(f: (A, Eval[B]) => Eval[B]): Eval[B] =
       fa match
         case LeafF(_)    => lb
-        case NodeF(l, r) => f(l, f(r, lb))
+        case NodeF(l, r) => f(l, Eval.defer(f(r, lb)))
 
   given Basis[TreeF, Tree] with
     val project = Fold.coalgebra[Tree, TreeF, Tree] {
@@ -120,7 +178,6 @@ object TreeF:
       case LeafF(n)    => Tree.Leaf(n)
       case NodeF(l, r) => Tree.Node(l, r)
     }
-    // optional: one layer per node on every fold, one node per node on every build
     override def projectMap[A](s: Tree, f: Tree => A)(using Functor[TreeF]): TreeF[A] =
       s match
         case Tree.Leaf(n)    => LeafF(n)
@@ -129,9 +186,8 @@ object TreeF:
       fa match
         case LeafF(n)    => Tree.Leaf(n)
         case NodeF(l, r) => Tree.Node(f(l), f(r))
-
-import TreeF.{LeafF, NodeF}
 ```
+
 
 An algebra is an `Unfold.algebra` (`F[A] => A`), a coalgebra a `Fold.coalgebra` (`A => F[A]`) — the
 same optics `Basis`'s own `embed` and `project` are. Folds return a `Getter`, builds a `Review`.
@@ -196,7 +252,7 @@ The rest of the classical zoo is one line on top of these:
 | `meta` (fold, then unfold the result) | `ana(coalg).reverseGet(cata(alg).get(s))` |
 | `coelgot` | `Schemes.untyped.hylo`: its algebra already sees the seed |
 | codec prism (parse, render) | `Prism.optional(hyloM(layer, embed).get(_).toOption, cata(render).get)`: see [Recursive codecs](../cookbook/recursive-codecs.md) |
-| constructor prism | `basis.iso.andThen(prism[F[S], Case[S]])`: the `Basis` as an iso `S ≅ F[S]`, then one case |
+| constructor prism | `basis.prism[Case[S]]`: `S ⇀ Case[S]`, the same optic as `basis.iso.andThen(prism[F[S], Case[S]])` |
 
 For example, `dyna` counts the paths through a staircase without recounting shared steps —
 `histo`'s `Attr` keeps every result below a node, so the algebra reads the result two steps down

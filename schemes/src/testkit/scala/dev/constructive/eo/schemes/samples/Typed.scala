@@ -3,7 +3,7 @@ package schemes
 package samples
 
 import cats.syntax.all.*
-import cats.{Applicative, Eval, Functor, Traverse}
+import cats.{Applicative, Eval, Traverse}
 import org.scalacheck.{Arbitrary, Gen}
 
 import optics.{Fold, Unfold}
@@ -19,52 +19,60 @@ enum BinF[+A]:
 
 object BinF:
 
-  given Traverse[BinF] with
-
-    def traverse[G[_], A, B](fa: BinF[A])(f: A => G[B])(using G: Applicative[G]): G[BinF[B]] =
-      fa match
-        case l @ LeafF(_) => G.pure(l)
-        case NodeF(l, r)  => G.map2(f(l), f(r))(NodeF(_, _))
-
-    override def map[A, B](fa: BinF[A])(f: A => B): BinF[B] =
-      fa match
-        case l @ LeafF(_) => l
-        case NodeF(l, r)  => NodeF(f(l), f(r))
-
-    def foldLeft[A, B](fa: BinF[A], b: B)(f: (B, A) => B): B =
-      fa match
-        case LeafF(_)    => b
-        case NodeF(l, r) => f(f(b, l), r)
-
-    def foldRight[A, B](fa: BinF[A], lb: Eval[B])(f: (A, Eval[B]) => Eval[B]): Eval[B] =
-      fa match
-        case LeafF(_)    => lb
-        case NodeF(l, r) => f(l, f(r, lb))
-
-  /** Overrides `projectMap` / `embedMap` with the fused one-layer forms; [[RoseF]] keeps the
-    * defaults.
+  /** Both derived: the macro's `Traverse` and its basis, with fused `projectMap` / `embedMap`;
+    * [[RoseF]] keeps hand-written instances and the basis defaults.
     */
-  given Basis[BinF, Bin] with
+  given Traverse[BinF] = Basis.traverse
+  given Basis[BinF, Bin] = Basis.derived
 
-    val project = Fold.coalgebra[Bin, BinF, Bin] {
-      case Bin.Leaf(n)    => LeafF(n)
-      case Bin.Node(l, r) => NodeF(l, r)
-    }
+/** A term language that exercises every field shape the derivation handles: a constant (`Num`), one
+  * child (`Neg`), two (`Add`), children in a `List` and an `Option` beside a constant (`Call`,
+  * `Maybe`), nested containers (`Block`: `List[Option[_]]`), containers of more than one argument
+  * (`Attempt`: `Either[String, _]`, `Tagged`: `(Int, _)`), and a singleton (`Zero`).
+  */
+enum Tm:
+  case Num(n: Int)
+  case Neg(t: Tm)
+  case Add(l: Tm, r: Tm)
+  case Call(name: String, args: List[Tm])
+  case Maybe(t: Option[Tm])
+  case Block(stmts: List[Option[Tm]])
+  case Attempt(r: Either[String, Tm])
+  case Tagged(t: (Int, Tm))
+  case Zero
 
-    val embed = Unfold.algebra[Bin, Bin, BinF] {
-      case LeafF(n)    => Bin.Leaf(n)
-      case NodeF(l, r) => Bin.Node(l, r)
-    }
+enum TmF[+A]:
+  case NumF(n: Int) extends TmF[Nothing]
+  case NegF(t: A)
+  case AddF(l: A, r: A)
+  case CallF(name: String, args: List[A])
+  case MaybeF(t: Option[A])
+  case BlockF(stmts: List[Option[A]])
+  case AttemptF(r: Either[String, A])
+  case TaggedF(t: (Int, A))
+  case ZeroF
 
-    override def projectMap[A](s: Bin, f: Bin => A)(using Functor[BinF]): BinF[A] =
-      s match
-        case Bin.Leaf(n)    => LeafF(n)
-        case Bin.Node(l, r) => NodeF(f(l), f(r))
+object TmF:
+  given Traverse[TmF] = Basis.traverse
+  given basis: Basis[TmF, Tm] = Basis.derived
 
-    override def embedMap[A](fa: BinF[A], f: A => Bin)(using Functor[BinF]): Bin =
-      fa match
-        case LeafF(n)    => Bin.Leaf(n)
-        case NodeF(l, r) => Bin.Node(f(l), f(r))
+/** A tree generic in its leaves, so its pattern functor has a type parameter of its own beside the
+  * children's: `Basis.derived[[x] =>> PolyF[N, x], Poly[N]]`. `LitF` takes only `N`, so the
+  * derivation has to carry the parent's arguments over to each case.
+  */
+enum Poly[N]:
+  case Lit(n: N)
+  case Add(l: Poly[N], r: Poly[N])
+  case Seq(items: Vector[Poly[N]])
+
+enum PolyF[N, +A]:
+  case LitF[N](n: N) extends PolyF[N, Nothing]
+  case AddF(l: A, r: A)
+  case SeqF(items: Vector[A])
+
+object PolyF:
+  given [N]: Traverse[[x] =>> PolyF[N, x]] = Basis.traverse
+  given [N]: Basis[[x] =>> PolyF[N, x], Poly[N]] = Basis.derived
 
 /** A rose tree (any number of children) and its pattern functor. */
 final case class Rose(label: Int, children: List[Rose])
@@ -129,6 +137,61 @@ object TypedFixtures:
       n <- Gen.choose(0, (size - 1).min(4))
       children <- Gen.listOfN(n, genRose((size - 1) / (n.max(1))))
     yield Rose(label, children)
+
+  private def genTm(size: Int): Gen[Tm] =
+    val leaf = Gen.oneOf(Gen.choose(-100, 100).map(Tm.Num(_)), Gen.const(Tm.Zero))
+    if size <= 1 then leaf
+    else
+      val sub = genTm(size / 2)
+      Gen.frequency(
+        1 -> leaf,
+        1 -> sub.map(Tm.Neg(_)),
+        2 -> Gen.zip(sub, sub).map(Tm.Add(_, _)),
+        1 -> Gen
+          .zip(Gen.alphaStr, Gen.choose(0, 3).flatMap(Gen.listOfN(_, sub)))
+          .map(Tm.Call(_, _)),
+        1 -> Gen.option(sub).map(Tm.Maybe(_)),
+        1 -> Gen.choose(0, 3).flatMap(Gen.listOfN(_, Gen.option(sub))).map(Tm.Block(_)),
+        1 -> Gen.either(Gen.alphaStr, sub).map(Tm.Attempt(_)),
+        1 -> Gen.zip(Gen.choose(0, 9), sub).map(Tm.Tagged(_)),
+      )
+
+  /** One layer of [[Tm]] over any children, for the derived `Traverse[TmF]`'s laws. */
+  def genTmF[A](a: Gen[A]): Gen[TmF[A]] = Gen.oneOf(
+    Gen.choose(-100, 100).map(TmF.NumF(_)),
+    a.map(TmF.NegF(_)),
+    Gen.zip(a, a).map(TmF.AddF(_, _)),
+    Gen.zip(Gen.alphaStr, Gen.choose(0, 3).flatMap(Gen.listOfN(_, a))).map(TmF.CallF(_, _)),
+    Gen.option(a).map(TmF.MaybeF(_)),
+    Gen.choose(0, 3).flatMap(Gen.listOfN(_, Gen.option(a))).map(TmF.BlockF(_)),
+    Gen.either(Gen.alphaStr, a).map(TmF.AttemptF(_)),
+    Gen.zip(Gen.choose(0, 9), a).map(TmF.TaggedF(_)),
+    Gen.const(TmF.ZeroF),
+  )
+
+  given arbTm: Arbitrary[Tm] = Arbitrary(Gen.sized(s => genTm(s.max(1))))
+  given arbTmF[A](using a: Arbitrary[A]): Arbitrary[TmF[A]] = Arbitrary(genTmF(a.arbitrary))
+
+  private def genPoly(size: Int): Gen[Poly[Int]] =
+    val lit = Gen.choose(-100, 100).map(Poly.Lit(_))
+    if size <= 1 then lit
+    else
+      val sub = genPoly(size / 2)
+      Gen.frequency(
+        1 -> lit,
+        2 -> Gen.zip(sub, sub).map(Poly.Add(_, _)),
+        1 -> Gen.choose(0, 3).flatMap(Gen.containerOfN[Vector, Poly[Int]](_, sub)).map(Poly.Seq(_)),
+      )
+
+  given arbPoly: Arbitrary[Poly[Int]] = Arbitrary(Gen.sized(s => genPoly(s.max(1))))
+
+  given arbPolyF[A](using a: Arbitrary[A]): Arbitrary[PolyF[Int, A]] = Arbitrary(
+    Gen.oneOf(
+      Gen.choose(-100, 100).map(PolyF.LitF(_)),
+      Gen.zip(a.arbitrary, a.arbitrary).map(PolyF.AddF(_, _)),
+      Gen.choose(0, 3).flatMap(Gen.containerOfN[Vector, A](_, a.arbitrary)).map(PolyF.SeqF(_)),
+    )
+  )
 
   given arbBin: Arbitrary[Bin] = Arbitrary(Gen.sized(s => genBin(s.max(1))))
   given arbRose: Arbitrary[Rose] = Arbitrary(Gen.sized(s => genRose(s.max(1))))
