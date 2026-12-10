@@ -68,6 +68,17 @@ object BinF:
         case BinF.LeafF(v)    => Bin.Leaf(v)
         case BinF.NodeF(l, r) => Bin.Node(f(l), f(r))
 
+/** [[BinF]] again, its `Traverse` and `Basis` derived by `Basis.traverse` / `Basis.derived`: the
+  * `eoDerived*` rows against `eoTyped*` price the derivation against the hand-written fused basis.
+  */
+enum BinD[+A]:
+  case Leaf(value: Int) extends BinD[Nothing]
+  case Node(left: A, right: A)
+
+object BinD:
+  given Traverse[BinD] = Basis.traverse
+  given Basis[BinD, Bin] = Basis.derived
+
 object SchemesFixtures:
 
   // ----- droste algebra / coalgebra (over BinF, on Fix[BinF]) ----------------
@@ -103,6 +114,14 @@ object SchemesFixtures:
     else (PSVec.of(d - 1, d - 1), (ks: PSVec[Bin]) => Bin.Node(ks(0), ks(1)))
 
   // ----- eo typed (over BinF via Basis[BinF, Bin]) ---------------------------
+
+  val derivedSum: Unfold[Int, Int, BinD] = Unfold.algebra {
+    case BinD.Leaf(v)    => v
+    case BinD.Node(l, r) => l + r
+  }
+
+  val derivedBuild: optics.ForgetFold[Int, BinD, Int] =
+    Fold.coalgebra(d => if d <= 0 then BinD.Leaf(1) else BinD.Node(d - 1, d - 1))
 
   // the droste algebra / coalgebra above, as eo optics
   val typedSum: Unfold[Int, Int, BinF] = Unfold.algebra(drosteSum.run)

@@ -18,8 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `transformCFirstFailureIsTransformM` (its first failure is the one `transformM` stops at).
 - **schemes: `Basis#iso`**, the basis as the iso `S ≅ F[S]` (`project` and `embed`). Composed
   with a prism on one case of the pattern functor it gives a constructor prism on `S`.
+- **schemes: `Basis.derived` and `Basis.traverse`**, macros that write the `Basis[F, S]` and the
+  `Traverse[F]` for a pattern functor you declare (`given Traverse[TermF] = Basis.traverse`,
+  `given Basis[TermF, Term] = Basis.derived`). Cases pair by name (`Add` with `AddF`, or the
+  same name); a field that is `S`, `G[S]` (any `G` with a `Traverse`) or neither must be `A`,
+  `G[A]` or the same type in the functor, and anything else is a compile error naming the field.
+  The derived basis has the fused `projectMap` / `embedMap`: it allocates what a hand-written
+  fused one does (new `eoDerived*` rows in `SchemesBench`). The derived `Traverse` passes cats'
+  `TraverseTests`, including `foldRight`'s laziness law.
+- **schemes: `Basis#prism[C]`**, the prism from `S` onto one case `C` of its layer:
+  `TermF.basis.prism[AddF[Term]]` is `basis.iso.andThen(prism[TermF[Term], AddF[Term]])` built
+  in one step.
 - **docs:** cookbook page *Recursive codecs and validation*: a parse / render prism from
-  `hyloM` and `cata`, constructor prisms from `basis.iso`, and `transformC`.
+  `hyloM` and `cata`, constructor prisms from `basis.prism`, and `transformC`.
 
 ## [2.0.0] - 2026-12-09
 

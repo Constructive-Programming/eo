@@ -2,10 +2,12 @@ package dev.constructive.eo
 package schemes
 package laws
 
+import cats.Eq
+import cats.laws.discipline.TraverseTests
 import org.scalacheck.{Arbitrary, Gen}
 
 import optics.{ForgetFold, Unfold}
-import samples.{Bin, BinF, Rose, RoseF}
+import samples.{Bin, BinF, Rose, RoseF, Tm, TmF}
 import samples.TypedFixtures.{*, given}
 import schemes.laws.discipline.{BasisTests, SchemesTests}
 
@@ -19,6 +21,20 @@ class SchemesLawsSuite extends munit.DisciplineSuite:
     new BasisTests[BinF, Bin]:
       val laws = new BasisLaws[BinF, Bin] {}
     .basis,
+  )
+
+  checkAll(
+    "Basis[TmF, Tm] (derived: constants, List / Option children, a singleton)",
+    new BasisTests[TmF, Tm]:
+      val laws = new BasisLaws[TmF, Tm] {}
+    .basis,
+  )
+
+  given [A]: Eq[TmF[A]] = Eq.fromUniversalEquals
+
+  checkAll(
+    "Traverse[TmF] (derived)",
+    TraverseTests[TmF].traverse[Int, Int, Int, Int, Option, Option],
   )
 
   checkAll(

@@ -863,7 +863,7 @@ lazy val tests = eoCrossBase(
 // materializing `ana.cross(cata)` composition via core's `cross` combinator.
 // `core`-only main dependency; tests use generics' `plate[S]` and circe's
 // `platedJson`. See docs/plans/2026-06-09-001-feat-schemes-module-plan.md.
-lazy val schemes = eoCross(
+lazy val schemes = eoCrossMacro(
   crossProject(JVMPlatform, JSPlatform, NativePlatform)
     .crossType(CrossType.Pure)
     .in(file("schemes"))
@@ -893,6 +893,8 @@ lazy val schemesLaws = eoCross(
     libraryDependencies += cats.value,
     libraryDependencies += disciplineCore.value,
     libraryDependencies += scalacheck.value,
+    // The derived `Traverse[TmF]` is checked against cats' own Traverse laws.
+    libraryDependencies += catsLaws.value % Test,
   )
 
 // Auto-derivation of optics for product / sum types via quoted macros,
