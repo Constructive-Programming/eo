@@ -78,10 +78,12 @@ class OptionalBench extends JmhDefaults:
 
   private val somePick = optics.Prism.optional[Option[String], String](identity, Some(_))
 
-  private val nonEmpty = optics.Optional.conditional[String, String, String](
-    Right(_),
-    (_, n) => if n.isEmpty then data.Conditional.reject("empty") else n,
-  )
+  private val nonEmpty = optics
+    .Optional
+    .conditional[String, String, String](
+      Right(_),
+      (_, n) => if n.isEmpty then data.Conditional.reject("empty") else n,
+    )
 
   private val pickThenFallible = somePick.andThen(nonEmpty)
   private val someName: Option[String] = Some("name")

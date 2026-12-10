@@ -82,28 +82,34 @@ import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.Codec
 
 final case class UserAddress(street: String, zip: Int)
+
 object UserAddress:
   given Codec.AsObject[UserAddress] = KindlingsCodecAsObject.derived
 
 final case class SiteUser(name: String, address: UserAddress)
+
 object SiteUser:
   given Codec.AsObject[SiteUser] = KindlingsCodecAsObject.derived
 
 final case class Item(name: String, price: Double)
+
 object Item:
   given Codec.AsObject[Item] = KindlingsCodecAsObject.derived
 
 final case class Basket(owner: String, items: Vector[Item])
+
 object Basket:
   given Codec.AsObject[Basket] = KindlingsCodecAsObject.derived
 
 final case class OrderEvent(orderId: String, customer: String, total: Double)
+
 object OrderEvent:
   given AvroEncoder[OrderEvent] = AvroEncoder.derived
   given AvroDecoder[OrderEvent] = AvroDecoder.derived
   given AvroSchemaFor[OrderEvent] = AvroSchemaFor.derived
 
 final case class BalanceSheet(id: Long, owner: String, total: Double)
+
 object BalanceSheet:
   given Codec.AsObject[BalanceSheet] = KindlingsCodecAsObject.derived
 

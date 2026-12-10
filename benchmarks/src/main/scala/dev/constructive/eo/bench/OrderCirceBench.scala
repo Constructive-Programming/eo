@@ -46,7 +46,14 @@ import data.Conditional
   */
 class OrderCirceBench extends JmhDefaults:
 
-  import DomainCirce.{namesTraversal, pricesEach, refuseStreet, streetPrism, streetPrismLenient, given}
+  import DomainCirce.{
+    namesTraversal,
+    pricesEach,
+    refuseStreet,
+    streetPrism,
+    streetPrismLenient,
+    given
+  }
   import cats.instances.double.given
 
   @Param(Array("8", "64", "512"))
@@ -80,7 +87,12 @@ class OrderCirceBench extends JmhDefaults:
       .set(Json.fromInt(1))
       .top
       .get
-    priceless = json.hcursor.downField("lines").withFocus(_.mapArray(_.map(_.mapObject(_.remove("price"))))).top.get
+    priceless = json
+      .hcursor
+      .downField("lines")
+      .withFocus(_.mapArray(_.map(_.mapObject(_.remove("price")))))
+      .top
+      .get
 
   // ---- depth-3 scalar: customer.address.street ----------------------
 
