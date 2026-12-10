@@ -1,20 +1,15 @@
-package dev.constructive.eo.avro
+package dev.constructive.eo
+package avro
 package laws
 
-import scala.language.implicitConversions
-
-import dev.constructive.eo.avro.vulcan.Comp
-import dev.constructive.eo.avro.vulcan.DivergentCodecs.encodeBytes
-import dev.constructive.eo.avro.vulcan.given
-import dev.constructive.eo.data.Affine
-import dev.constructive.eo.laws.discipline.TargetingTests
-import dev.constructive.eo.laws.{SeamLaws, TargetingLaws}
-import dev.constructive.eo.optics.Optic
+import _root_.dev.constructive.eo.data.Affine
+import _root_.dev.constructive.eo.laws.TargetingLaws
+import _root_.dev.constructive.eo.laws.discipline.TargetingTests
 import java.util.Arrays
-import org.scalacheck.{Arbitrary, Cogen, Gen}
-import org.specs2.ScalaCheck
-import org.specs2.mutable.Specification
-import org.typelevel.discipline.specs2.mutable.Discipline
+
+import vulcan.Comp
+import vulcan.DivergentCodecs.encodeBytes
+import vulcan.given
 
 import AvroSpecFixtures.Person
 

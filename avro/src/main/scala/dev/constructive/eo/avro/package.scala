@@ -26,10 +26,10 @@ import org.apache.avro.generic.{GenericData, GenericRecord, IndexedRecord}
   *   val personPrism: AvroPrism[Person]   = codecPrism[Person]
   *   val namePrism:   AvroPrism[String]   = personPrism.field(_.name)
   *   namePrism.modify(_.toUpperCase)(payloadBytes)
-  *   // → the same Array[Byte] payload, with `name` upper-cased in
-  *   //   place — no Person (nor any root record) ever materialised.
+  *   // → Conditional[AvroFailure, Array[Byte]]: the payload with `name` upper-cased in
+  *   //   place — no Person (nor any root record) ever materialised — or the refusal.
   *   namePrism.record.modify(_.toUpperCase)(record)
-  *   // → the IndexedRecord-carried face, with Ior diagnostics.
+  *   // → Conditional[AvroFailure, IndexedRecord]: the IndexedRecord-carried face.
   * }}}
   *
   * The default carrier is the binary wire form itself (`Array[Byte]`, mirroring

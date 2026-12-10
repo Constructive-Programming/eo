@@ -37,7 +37,7 @@ import org.apache.avro.Schema
   * `Quotes`: `TypeRepr` / `Symbol` are path-dependent on the Quotes instance, so a
   * `(using Quotes)`-taking helper called from inside a quote would type against a different path.
   */
-object RecordBuilderMacro:
+private[avro] object RecordBuilderMacro:
 
   /** Cap on nested record levels per shape. A diamond-heavy case-class graph re-expands shared
     * branches per occurrence, so the shape tree grows multiplicatively even though no type ever

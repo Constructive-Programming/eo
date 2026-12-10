@@ -1,22 +1,10 @@
-package dev.constructive.eo.avro.vulcan
+package dev.constructive.eo
+package avro
+package vulcan
 
 import scala.compiletime.summonFrom
-import scala.language.implicitConversions
 
-import _root_.vulcan.Codec as VCodec
 import cats.syntax.all.*
-import dev.constructive.eo.avro.{
-  codecPrism,
-  AvroCodec,
-  AvroPrism,
-  AvroProbe,
-  AvroTraversal,
-  AvroWalk,
-  PathStep,
-}
-import hearth.kindlings.avroderivation.{AvroDecoder, AvroEncoder, AvroSchemaFor}
-import org.apache.avro.Schema
-import org.specs2.mutable.Specification
 
 // ==============================================================================================
 // The DIFFERENTIAL CODEC PROBE (issue #100), end to end and at the driver.
