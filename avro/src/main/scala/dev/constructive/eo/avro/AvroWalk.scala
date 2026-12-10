@@ -4,8 +4,6 @@ import scala.annotation.tailrec
 import scala.jdk.CollectionConverters.*
 
 import dev.constructive.eo.widenRight
-import java.lang.ref.{ReferenceQueue, WeakReference}
-import java.util.concurrent.ConcurrentHashMap
 import java.util.{
   ArrayList,
   Collections as JCollections,
@@ -768,7 +766,7 @@ private[avro] object AvroWalk:
     * `private[avro]` only so the differential harness can compare cache instances directly.
     */
   private[avro] def normalisedNameIndex(record: Schema): JMap[String, Integer] =
-    val cached = nameIndexCache.get(new SchemaQuery(record))
+    val cached = nameIndexCache.get(record, 0)
     if cached != null then cached
     else
       val fields = record.getFields
@@ -783,11 +781,7 @@ private[avro] object AvroWalk:
           fill(i + 1)
       fill(0)
       val view = JCollections.unmodifiableMap(built)
-      // Drain first: a purge costs nothing on the hot path because it only runs on a cache MISS,
-      // which is once per schema for the lifetime of that schema.
-      purgeStaleIndexKeys()
-      val raced = nameIndexCache.putIfAbsent(new SchemaWeakKey(record, staleIndexKeys), view)
-      if raced == null then view else raced
+      nameIndexCache.put(record, 0, view)
 
   /** Weak, IDENTITY-keyed side table behind [[normalisedNameIndex]].
     *
@@ -809,57 +803,7 @@ private[avro] object AvroWalk:
     * no reference back to the schema (only `String` keys copied out of the field names), so an
     * entry is genuinely collectable.
     */
-  private val nameIndexCache: ConcurrentHashMap[SchemaId, JMap[String, Integer]] =
-    new ConcurrentHashMap[SchemaId, JMap[String, Integer]]()
-
-  /** Cleared [[SchemaWeakKey]]s awaiting removal from [[nameIndexCache]]. */
-  private val staleIndexKeys: ReferenceQueue[Schema] = new ReferenceQueue[Schema]()
-
-  /** Evict the entries whose schema has been collected. Runs on a cache MISS only. */
-  private def purgeStaleIndexKeys(): Unit =
-    @tailrec def drain(): Unit =
-      val stale = staleIndexKeys.poll()
-      if stale != null then
-        nameIndexCache.remove(stale.asInstanceOf[SchemaId]): Unit
-        drain()
-    drain()
-
-  /** Identity-hashing key face: a live query key and a stored weak key must hash and compare alike.
-    */
-  sealed private trait SchemaId:
-
-    /** The schema this key stands for, or `null` once a weak key's referent is collected. */
-    def schemaRef: Schema | Null
-
-    def idHash: Int
-
-    final override def hashCode(): Int = idHash
-
-    final override def equals(other: Any): Boolean =
-      other match
-        case that: SchemaId =>
-          // Identity FIRST so a cleared weak key can still be removed by the purge — its referent
-          // is gone, so the reference comparison below would refuse to match even itself.
-          (this eq that) || {
-            val mine = schemaRef
-            mine != null && (mine eq that.schemaRef)
-          }
-        case _ => false
-
-  end SchemaId
-
-  /** Throwaway lookup key — a plain object, so a cache HIT costs no `WeakReference` registration.
-    */
-  final private class SchemaQuery(record: Schema) extends SchemaId:
-    val schemaRef: Schema = record
-    val idHash: Int = System.identityHashCode(record)
-
-  /** The stored key: weak, so the entry dies with the schema. */
-  final private class SchemaWeakKey(record: Schema, queue: ReferenceQueue[Schema])
-      extends WeakReference[Schema](record, queue),
-        SchemaId:
-    val idHash: Int = System.identityHashCode(record)
-    def schemaRef: Schema | Null = get()
+  private val nameIndexCache = new WeakIdentityCache[JMap[String, Integer]]
 
   /** Union-branch name for a runtime value. Schema-driven where possible — the named leaves
     * (records, enums, fixed) answer with their schema's FULL name, matching how union branches are
