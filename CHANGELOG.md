@@ -161,12 +161,16 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   (`hylo`). `cata` / `ana` fuse over a derived basis only; over a hand-written basis, or with an
   abstract `F`, they run the engine as before. The derived basis also gains its own recursive
   fold and build loops, which every other fold and build over it runs (`para`, `zygo`, `mutu`,
-  `histo`, `apo`, `futu`). `SchemesBench` (4 096 leaves), fused against the hand-written
-  recursion: `cata` 19 µs / 0 B vs 18 µs / 0 B (the engine over a hand-written basis: 56 µs /
-  165 KB), `hylo` 18 µs / 0 B vs 18 µs / 0 B (was 73 µs / 329 KB), `ana` 27 µs / 164 KB vs
-  26 µs / 164 KB (was 57 µs / 328 KB); a derived `para` 58 µs vs 75 µs over a hand-written basis.
-  New rows `eoFusedCata`, `eoFusedHylo`, `eoFusedAna` and `eoDerivedPara`. The fused schemes need
-  Hearth at compile time, which eo-schemes already brings in.
+  `histo`, `apo`, `futu`). The new `SchemesTiersBench` prices every path a call can take (fused
+  with the algebra in place, fused with it in a `val`, generic `F`, hand-written basis, untyped,
+  plain recursion) on a balanced tree and on a spine 4 096 levels deep. Balanced, fused against
+  plain recursion: `cata` 19 µs / 0 B vs 18 µs / 0 B (hand-written basis: 56 µs / 165 KB), `hylo`
+  18 µs / 0 B vs 17 µs / 0 B, `ana` 28 µs / 164 KB vs 26 µs / 164 KB. On the spine every eo path
+  runs mostly on its heap machine, 10–20 times plain recursion. `SchemesBench` gains
+  `eoFusedCata`, `eoFusedHylo`, `eoFusedAna` and `eoDerivedPara`. The fused schemes need Hearth at
+  compile time, which eo-schemes already brings in. The docs now set the two layers apart by the
+  types they serve: typed `Schemes` for recursive types you own, `Schemes.untyped` for types that
+  only have a `Plated` (third-party trees, Multiplate families).
 - **docs:** cookbook page *Recursive codecs and validation*: a parse / render prism from
   `hyloM` and `cata`, constructor prisms from `basis.prism`, and `transformC`.
 

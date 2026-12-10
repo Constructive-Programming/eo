@@ -11,19 +11,24 @@ import cats.{Eval, Id}
 
 import schemes.{Attr, Coattr, Schemes}
 
-/** Recursion schemes — `cata` / `ana` / `hylo` — three ways, on the same workload:
+/** Recursion schemes — `cata` / `ana` / `hylo` and the rest of the zoo — on the same workload, eo
+  * against droste and plain recursion:
   *
-  *   - **eo** — schemes as optics over the *native* `Bin` (`cata` driven by `Plated[Bin]`, `ana` a
-  *     `Review`, fused `hylo` a `Getter`), all on one stack-safe heap machine.
-  *   - **eoTyped** — the same schemes over the pattern functor `BinF` (`Schemes`, through a
-  *     `Basis[BinF, Bin]`): algebras match `BinF`'s constructors instead of indexing a `PSVec`.
-  *     Also every other typed scheme on the same workloads — `para` / `zygo` / `mutu` / `histo` on
-  *     the cata tree, `elgot` on the hylo seed, `apo` / `futu` on the ana seed — and every `…M`
-  *     scheme in `Id`, `Option` and `Eval` (forced).
-  *   - **eoDerived** — `cata` / `ana` again over `BinD`, whose `Traverse` and `Basis` the macros
-  *     derive (`Basis.traverse` / `Basis.derived`), against the hand-written fused `BinF` ones.
+  *   - **eo** — `Schemes.untyped` over the native `Bin` through `Plated[Bin]`, no pattern functor.
+  *   - **eoTyped** — the typed schemes over the pattern functor `BinF` and its hand-written fused
+  *     `Basis[BinF, Bin]`, algebras in `val`s: `cata` / `ana` run the generic engine (fusion needs
+  *     a derived basis), `hylo` (no basis) is fused. Also every other typed scheme on the same
+  *     workloads — `para` / `zygo` / `mutu` / `histo` on the cata tree, `elgot` on the hylo seed,
+  *     `apo` / `futu` on the ana seed — and every `…M` scheme in `Id`, `Option` and `Eval`
+  *     (forced).
+  *   - **eoDerived** — over `BinD`, whose `Traverse` and `Basis` the macros derive: `cata` / `ana`
+  *     fused with the algebra in a `val`, `para` on the derived basis' own fold loop.
+  *   - **eoFused** — over `BinD` with the algebra / coalgebra written in place: fused, no layer
+  *     built.
   *   - **droste** — the pattern-functor + `Fix[BinF]` encoding (`scheme.cata/ana/hylo`).
   *   - **hand** — plain recursion on `Bin`, the baseline you'd write without either library.
+  *
+  * [[SchemesTiersBench]] sets every eo path side by side, on a balanced tree and a deep spine.
   *
   * Workload is a perfect binary tree of `2^Depth` `Leaf(1)`s (Depth = 12 ⇒ 4096 leaves, 8191
   * nodes). `cata` folds a prebuilt tree to its leaf-sum; `ana` builds the tree from a seed; `hylo`

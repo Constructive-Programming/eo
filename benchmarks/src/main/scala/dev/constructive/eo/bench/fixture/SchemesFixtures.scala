@@ -7,7 +7,7 @@ import higherkindness.droste.data.Fix
 import higherkindness.droste.{Algebra, Coalgebra}
 
 import data.PSVec
-import optics.{Fold, Unfold}
+import optics.{Fold, ForgetFold, Getter, Review, Unfold}
 import schemes.{Attr, Basis, Coattr, Schemes}
 
 /** Pattern functor for the native [[Bin]] tree (`Leaf(Int)` / `Node(Bin, Bin)`).
@@ -79,6 +79,21 @@ object BinD:
   given Traverse[BinD] = Basis.traverse
   given Basis[BinD, Bin] = Basis.derived
 
+/** `cata` / `ana` / `hylo` called where `F` is a type parameter, as in a library generic over the
+  * pattern functor: the macro cannot read `F`'s cases there, so each call runs the runtime scheme.
+  * Over a derived basis that is the basis' own fold / build loops; over any other, the engine.
+  */
+object Generic:
+
+  def cata[F[_]: Traverse, S, A](alg: Unfold[A, A, F])(using Basis[F, S]): Getter[S, A] =
+    Schemes.cata(alg)
+
+  def ana[F[_]: Traverse, A, S](coalg: ForgetFold[A, F, A])(using Basis[F, S]): Review[S, A] =
+    Schemes.ana(coalg)
+
+  def hylo[F[_]: Traverse, A, B](coalg: ForgetFold[A, F, A], alg: Unfold[B, B, F]): Getter[A, B] =
+    Schemes.hylo(coalg, alg)
+
 object SchemesFixtures:
 
   // ----- droste algebra / coalgebra (over BinF, on Fix[BinF]) ----------------
@@ -108,10 +123,14 @@ object SchemesFixtures:
   /** Fused hylo algebra — folds to `Int` directly, never building a `Bin`. */
   val eoHyloAlg: (Int, PSVec[Int]) => Int = (d, rs) => if d <= 0 then 1 else rs(0) + rs(1)
 
-  /** ana coalgebra (bundled) — each seed's child seeds + how to assemble a native `Bin`. */
-  val eoAnaCoalg: Schemes.untyped.Coalg[Int, Bin] = d =>
+  /** ana coalgebra (bundled) — each seed's child seeds + how to assemble a native `Bin`; seed `d`
+    * grows `Node(d - 1, right(d))`.
+    */
+  def untypedGrow(right: Int => Int): Schemes.untyped.Coalg[Int, Bin] = d =>
     if d <= 0 then (PSVec.empty[Int], (_: PSVec[Bin]) => Bin.Leaf(1))
-    else (PSVec.of(d - 1, d - 1), (ks: PSVec[Bin]) => Bin.Node(ks(0), ks(1)))
+    else (PSVec.of(d - 1, right(d)), (ks: PSVec[Bin]) => Bin.Node(ks(0), ks(1)))
+
+  val eoAnaCoalg: Schemes.untyped.Coalg[Int, Bin] = untypedGrow(_ - 1)
 
   // ----- eo typed (over BinF via Basis[BinF, Bin]) ---------------------------
 
@@ -129,14 +148,14 @@ object SchemesFixtures:
     case BinD.Node((_, l), (_, r)) => l + r
   }
 
-  inline def derivedBuildInPlace: optics.ForgetFold[Int, BinD, Int] =
+  inline def derivedBuildInPlace: ForgetFold[Int, BinD, Int] =
     Fold.coalgebra(d => if d <= 0 then BinD.Leaf(1) else BinD.Node(d - 1, d - 1))
 
-  val derivedBuild: optics.ForgetFold[Int, BinD, Int] = derivedBuildInPlace
+  val derivedBuild: ForgetFold[Int, BinD, Int] = derivedBuildInPlace
 
   // the droste algebra / coalgebra above, as eo optics
   val typedSum: Unfold[Int, Int, BinF] = Unfold.algebra(drosteSum.run)
-  val typedBuild: optics.ForgetFold[Int, BinF, Int] = Fold.coalgebra(drosteBuild.run)
+  val typedBuild: ForgetFold[Int, BinF, Int] = Fold.coalgebra(drosteBuild.run)
 
   /** The leaf sum over a layer of `X`s, reading each child's result with `f`. */
   def sumOf[X](f: X => Int): Unfold[Int, X, BinF] = Unfold.algebra {

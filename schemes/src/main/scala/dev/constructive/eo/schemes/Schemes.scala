@@ -28,13 +28,25 @@ enum Coattr[F[_], A]:
   * ones. Folds return a `Getter`, builds a `Review`, so they compose with the rest of the optic
   * algebra and satisfy the capability traits (`CanGet`, `CanReverseGet`).
   *
+  * This is the layer for recursive types you own: declare the pattern functor, put `Basis.traverse`
+  * and `Basis.derived` in its companion. Over a derived basis a scheme runs at hand-written speed:
+  *
+  *   - [[cata]], [[ana]] and [[hylo]] are fused at the call site into one recursive method; an
+  *     algebra or coalgebra written in place is read by the macro too, so no layer is built (an
+  *     algebra in a `val` is called on each built layer);
+  *   - the other folds and builds ([[para]], [[zygo]], [[mutu]], [[histo]], [[apo]], [[futu]]), and
+  *     `cata` / `ana` called where `F` is a type parameter (the macro cannot read its cases there),
+  *     run the derived basis' own recursive loops;
+  *   - over a hand-written basis, everything runs the generic engine.
+  *
   * Every scheme is stack-safe at any depth. The pure ones recurse on the stack while shallow and
   * hand a subtree past 512 levels to a heap engine; the effectful ones (`…M`) recurse through
   * `M.flatMap` while shallow, hand a deeper or wider subtree to a heap engine driven by
   * `M.tailRecM`, and stop at the first failure of a short-circuiting `M`. In `Id` an `…M` scheme
   * gives its pure twin's result, slower: call the pure scheme there.
   *
-  * [[untyped]] holds the schemes over `Plated[S]` with `PSVec` children, no pattern functor needed.
+  * [[untyped]] holds the schemes for types that only have a `Plated[S]` (third-party trees,
+  * Multiplate families): no pattern functor, `PSVec` children, never fused.
   */
 object Schemes:
 
@@ -296,5 +308,7 @@ object Schemes:
   private def embedAlg[M[_], F[_], N, S](using B: Basis[F, S]): Alg[M, F, N, S] =
     Alg.Pure((_, l) => B.embed.embed(l))
 
-  /** Recursion schemes over any `Plated[S]`, with no pattern functor: [[UntypedSchemes]]. */
+  /** Recursion schemes for types that only have a `Plated[S]`, with no pattern functor:
+    * [[UntypedSchemes]].
+    */
   val untyped = UntypedSchemes
