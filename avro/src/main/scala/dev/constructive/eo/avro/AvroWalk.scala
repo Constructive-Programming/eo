@@ -386,44 +386,15 @@ private[avro] object AvroWalk:
               case other             => Left(s"step $i: expected an array/map but found $other")
     loop(0, root)
 
-  // `resolveFieldName` and `fieldNameAt` take the same resolver inputs (and the same probe) so the
-  // path-shaped and record-shaped entry points cannot drift.
-  /** The schema field name for the case-class field `scalaName` — declaration index `declIdx` among
-    * the case fields `caseNames` — inside the record reached by [[schemaAt]]`(root, parentPath)`.
-    * See [[fieldNameAt]] for the resolution rule.
-    *
-    * `declIdx < 0` (index undeterminable — a non-case-class parent such as a NamedTuple) falls back
-    * to the literal `scalaName`, preserving the pre-#35 behaviour for those parents. Every other
-    * mismatch (path miss, non-record parent, index past the schema's field count) throws LOUDLY —
-    * never a silent miss — with the candidate names and a pointer at the `.fieldNamed` escape
-    * hatch.
-    *
-    * `probe` is the DIFFERENTIAL PROBE (issue #100) — see [[fieldNameAt]] for what it is and why it
-    * is consulted first. A caller with no probe passes `_ => None`.
-    */
-  def resolveFieldName(
-      root: Schema,
-      parentPath: Array[PathStep],
-      scalaName: String,
-      declIdx: Int,
-      caseNames: List[String],
-      who: String,
-      probe: Schema => Option[String],
-  ): String =
-    if declIdx < 0 then scalaName
-    else
-      schemaAt(root, parentPath) match
-        case Left(err) =>
-          throw new IllegalArgumentException(
-            s"$who('$scalaName'): cannot resolve the schema field — $err."
-              + " Navigate by explicit schema name with .fieldNamed(\"<name>\")."
-          )
-        case Right(parent) =>
-          fieldNameAt(parent, scalaName, declIdx, caseNames, who, probe)
-
   /** Schema field name for case field `scalaName` (declaration index `declIdx` among `caseNames`)
-    * in `record`, which must be a RECORD. Split out so [[AvroTraversal]] can resolve against an
-    * element record it computed itself.
+    * in the record `parent`. `parent` is BY NAME: `declIdx < 0` (index undeterminable
+    * — a non-case-class parent such as a NamedTuple) falls back to the literal `scalaName` without
+    * resolving the parent at all, preserving the pre-#35 behaviour for those parents. Every other
+    * mismatch (non-record parent, index past the schema's field count) throws LOUDLY — never a
+    * silent miss — with the candidate names and a pointer at the `.fieldNamed` escape hatch.
+    *
+    * `probe` is the DIFFERENTIAL PROBE (issue #100), consulted first; a caller with no probe passes
+    * `_ => None`.
     *
     * '''Two rungs, tried in order (issue #95), behind an optional PROBE (issue #100).'''
     *
@@ -465,36 +436,39 @@ private[avro] object AvroWalk:
     * slot the value lands in, so the shape is correct again.
     */
   def fieldNameAt(
-      record: Schema,
+      parent: => Schema,
       scalaName: String,
       declIdx: Int,
       caseNames: List[String],
       who: String,
       probe: Schema => Option[String],
   ): String =
-    if record.getType != Schema.Type.RECORD then
-      throw new IllegalArgumentException(
-        s"$who('$scalaName'): parent focus is a ${record.getType}, not a record."
-          + " Descend a nullable/union field with .union[Branch] first."
-      )
+    if declIdx < 0 then scalaName
     else
-      val fields = record.getFields
-      val probed = probe(record)
-      probed match
-        case Some(name) => name
-        case None       =>
-          val nominal = totalNominalIndex(record, caseNames, declIdx)
-          if nominal >= 0 then fields.get(nominal).name
-          else if declIdx >= fields.size then
-            throw new IllegalArgumentException(
-              s"$who('$scalaName'): case field #$declIdx has no matching schema field —"
-                + s" record '${record.getFullName}' has ${fields.size} field(s): "
-                + fields.asScala.map(_.name).mkString(", ")
-                + s", none named '$scalaName'"
-                + ". For a reordered hand-written codec, navigate by explicit schema name with"
-                + " .fieldNamed(\"<name>\")."
-            )
-          else fields.get(declIdx).name
+      val record = parent
+      if record.getType != Schema.Type.RECORD then
+        throw new IllegalArgumentException(
+          s"$who('$scalaName'): parent focus is a ${record.getType}, not a record."
+            + " Descend a nullable/union field with .union[Branch] first."
+        )
+      else
+        val fields = record.getFields
+        val probed = probe(record)
+        probed match
+          case Some(name) => name
+          case None       =>
+            val nominal = totalNominalIndex(record, caseNames, declIdx)
+            if nominal >= 0 then fields.get(nominal).name
+            else if declIdx >= fields.size then
+              throw new IllegalArgumentException(
+                s"$who('$scalaName'): case field #$declIdx has no matching schema field —"
+                  + s" record '${record.getFullName}' has ${fields.size} field(s): "
+                  + fields.asScala.map(_.name).mkString(", ")
+                  + s", none named '$scalaName'"
+                  + ". For a reordered hand-written codec, navigate by explicit schema name with"
+                  + " .fieldNamed(\"<name>\")."
+              )
+            else fields.get(declIdx).name
 
   /** Validate an EXPLICIT schema field name — the `.fieldNamed` escape hatch — against the record
     * it will be looked up in, at CONSTRUCTION time. Without this a typo, or the Scala name passed

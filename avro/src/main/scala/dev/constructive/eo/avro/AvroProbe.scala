@@ -68,6 +68,13 @@ trait AvroProbe[A]:
 /** Sentinel synthesis, and the differential probe built on it. See the [[AvroProbe]] scaladoc. */
 object AvroProbe extends AvroProbeLowPriority:
 
+  /** A probe whose `pair` evaluates `values` on each call (a derived instance is built once and
+    * asked only when a verdict is not cached yet, so the by-name thunk is off every hot path).
+    */
+  private[avro] def of[A](values: => Option[(A, A)]): AvroProbe[A] =
+    new AvroProbe[A]:
+      def pair: Option[(A, A)] = values
+
   def apply[A](using probe: AvroProbe[A]): AvroProbe[A] = probe
 
   /** The two sentinels of `A`, or `None`. */
@@ -241,8 +248,6 @@ object AvroProbe extends AvroProbeLowPriority:
 
   // ---- the probe ------------------------------------------------------
 
-  // The two verdict entry points differ only in the RULE they hand `verdict`; the guard, cache and
-  // sentinel path they share is the point of the pair.
   /** Strict verdict for `.field(_.x)`: `declIdx`'s schema field name, established by encoding two
     * sentinels of `codec`'s type and requiring the changed slot to hold `fieldCodec`'s encoding of
     * the perturbed value (and of the baseline value in the baseline record). `None` whenever the
@@ -269,19 +274,21 @@ object AvroProbe extends AvroProbeLowPriority:
     * from: the schema field name of `declIdx`, accepted only when EXACTLY ONE slot moved. Sound
     * because a positionally 1:1 codec — the population a wrong re-aim would break — can only move
     * the field's own slot, so the rule never disagrees with a resolution that is already correct.
+    * Returned as the probe [[AvroWalk.fieldNameAt]] takes, applied to the parent record.
     */
   private[avro] def fieldNameByChange[A](
       codec: AvroCodec[A],
       slots: => Option[Slots[A]],
       declIdx: Int,
-      parent: Schema,
-  ): Option[String] =
-    verdict(codec, declIdx, strict = false, parent, slots)((s, pairs) =>
-      run(codec, s, pairs, declIdx, None)
-    )
+  ): Schema => Option[String] =
+    parent =>
+      verdict(codec, declIdx, strict = false, parent, slots)((s, pairs) =>
+        run(codec, s, pairs, declIdx, None)
+      )
 
   /** The one path both verdict rules run: the parent guard, the cached verdict, the sentinels, then
-    * the rule.
+    * the rule. The rule runs only when the synthesiser is present, yields sentinels, and `declIdx`
+    * falls inside them; otherwise the probe abstains.
     *
     * The parent guard is a TYPE test first because `Schema.getField` THROWS `AvroRuntimeException`
     * on a non-record — it is not a null-returning lookup — and a union / primitive / array parent
@@ -292,8 +299,6 @@ object AvroProbe extends AvroProbeLowPriority:
     * at the optic's path. They are the same schema for any consistent codec, and this is what keeps
     * a hand-built inconsistent one from re-aiming a call site at a name the walk cannot reach.
     */
-  // `verdict` and `withPairs` are two steps of ONE pipeline (guard + cache, then sentinels +
-  // bounds); their `Option` plumbing is shared on purpose.
   private def verdict[A](
       codec: AvroCodec[A],
       declIdx: Int,
@@ -303,21 +308,13 @@ object AvroProbe extends AvroProbeLowPriority:
   )(rule: (Slots[A], Array[(Any, Any)]) => Option[String]): Option[String] =
     if parent.getType != Schema.Type.RECORD then None
     else
-      cached(codec, declIdx, strict)(withPairs(slots, declIdx)(rule))
-        .filter(name => parent.getField(name) != null)
-
-  /** Run `rule` on the parent's sentinel pairs, or abstain when the synthesiser is absent, yields
-    * none, or `declIdx` falls outside them.
-    */
-  private def withPairs[A](
-      slots: => Option[Slots[A]],
-      declIdx: Int,
-  )(rule: (Slots[A], Array[(Any, Any)]) => Option[String]): Option[String] =
-    slots.flatMap { s =>
-      pairsOf(s).flatMap { pairs =>
-        if declIdx < 0 || declIdx >= pairs.length then None else rule(s, pairs)
-      }
-    }
+      cached(codec, declIdx, strict)(
+        slots.flatMap { s =>
+          pairsOf(s).flatMap { pairs =>
+            if declIdx < 0 || declIdx >= pairs.length then None else rule(s, pairs)
+          }
+        }
+      ).filter(name => parent.getField(name) != null)
 
   /** One verdict per `(parent codec, case field, rule)`.
     *
@@ -534,38 +531,36 @@ private[avro] trait AvroProbeLowPriority:
 
   import AvroProbe.{AltProbes, FieldProbes}
 
-  // The two `Mirror` derivations (product / sum) share the `given` head and the `pair` shape; the
-  // bodies are the two different constructions.
   /** A case class: one sentinel pair per field, built through the `Mirror`. */
   given product[A](using
       m: Mirror.ProductOf[A],
       fp: FieldProbes[m.MirroredElemTypes],
   ): AvroProbe[A] =
-    new AvroProbe[A]:
-      def pair: Option[(A, A)] =
-        fp.pairs.map { pairs =>
-          val n = pairs.length
-          val base = new Array[Any](n)
-          val pert = new Array[Any](n)
-          @tailrec def fill(i: Int): Unit =
-            if i < n then
-              val (b, p) = pairs(i)
-              base(i) = b
-              pert(i) = p
-              fill(i + 1)
-          fill(0)
-          (m.fromProduct(Tuple.fromArray(base)), m.fromProduct(Tuple.fromArray(pert)))
-        }
+    AvroProbe.of(
+      fp.pairs.map { pairs =>
+        val n = pairs.length
+        val base = new Array[Any](n)
+        val pert = new Array[Any](n)
+        @tailrec def fill(i: Int): Unit =
+          if i < n then
+            val (b, p) = pairs(i)
+            base(i) = b
+            pert(i) = p
+            fill(i + 1)
+        fill(0)
+        (m.fromProduct(Tuple.fromArray(base)), m.fromProduct(Tuple.fromArray(pert)))
+      }
+    )
 
   /** A sum: one representative per alternative, so two DIFFERENT branches — a singleton enum case
     * yields one value, and two of them are still distinct.
     */
   given sum[A](using m: Mirror.SumOf[A], ap: AltProbes[m.MirroredElemTypes]): AvroProbe[A] =
-    new AvroProbe[A]:
-      def pair: Option[(A, A)] =
-        ap.values match
-          case Some(values) if values.length >= 2 =>
-            Some((values(0).asInstanceOf[A], values(1).asInstanceOf[A]))
-          case _ => None
+    AvroProbe.of(
+      ap.values match
+        case Some(values) if values.length >= 2 =>
+          Some((values(0).asInstanceOf[A], values(1).asInstanceOf[A]))
+        case _ => None
+    )
 
 end AvroProbeLowPriority

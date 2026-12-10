@@ -21,6 +21,16 @@ import cats.syntax.all.*
   */
 object DivergentCodecs:
 
+  /** An [[AvroCodec]] over kindlings' derived encoder, decoder and schema: the codec a `.fields`
+    * NamedTuple focus needs, there being no `vulcan.Codec` for a NamedTuple.
+    */
+  inline def kindlingsCodec[A]: AvroCodec[A] =
+    AvroCodec.derived(using
+      AvroEncoder.derived[A],
+      AvroDecoder.derived[A],
+      AvroSchemaFor.derived[A]
+    )
+
   def encodeBytes[A](a: A)(using c: AvroCodec[A]): Array[Byte] =
     AvroCodec.encodeValue(a).fold(f => throw new RuntimeException(f.toString), identity)
 
@@ -65,9 +75,7 @@ object ThreeNt:
 
   type AB = NamedTuple.NamedTuple[("a", "b"), (String, String)]
 
-  given AvroEncoder[AB] = AvroEncoder.derived
-  given AvroDecoder[AB] = AvroDecoder.derived
-  given AvroSchemaFor[AB] = AvroSchemaFor.derived
+  given AvroCodec[AB] = DivergentCodecs.kindlingsCodec
 
 end ThreeNt
 

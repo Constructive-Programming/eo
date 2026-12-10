@@ -32,37 +32,7 @@ private[avro] object AvroPrismMacro:
     MacroSelectors.requireCaseField[A]("AvroPrism.field", name)
     val declIdx = declIndexOf[A](name)
 
-    // The `.field` emission: same four resolver arguments at every selector site.
-    '{
-      $parent.widenPath[B](
-        ${ Expr(name) },
-        ${ Expr(declIdx) },
-        ${ Expr(caseNamesOf[A]) },
-        ${ slotsOf[A] },
-      )(using $codecB)
-    }
-
-  /** Drives `codecPrism[Person].name`. Looks `name` up on `A`'s schema, summons `AvroCodec[B]`,
-    * emits `widenPath`. Returns `Expr[Any]` so `transparent inline` refines per call site.
-    */
-  def selectFieldImpl[A: Type](
-      parent: Expr[AvroPrism[A]],
-      nameE: Expr[String],
-  )(using q: Quotes): Expr[Any] =
-    // The dynamic-sugar call: same backbone and the same four resolver arguments as `.field`.
-    selectDynamicCommon[A](
-      "AvroPrism selectDynamic",
-      nameE,
-    ) { [b] => (name: String, declIdx: Int, codecB: Expr[AvroCodec[b]]) =>
-      '{
-        $parent.widenPath[b](
-          ${ Expr(name) },
-          ${ Expr(declIdx) },
-          ${ Expr(caseNamesOf[A]) },
-          ${ slotsOf[A] },
-        )(using $codecB)
-      }
-    }
+    widenFieldCall[A, B, AvroPrism](parent, name, declIdx, codecB)
 
   /** Macro for `.at(i)`. Verifies `A <: Iterable`, extracts the element type, summons the codec,
     * emits `widenPathIndex`.
@@ -223,15 +193,7 @@ private[avro] object AvroPrismMacro:
     MacroSelectors.requireCaseField[A]("AvroTraversal.field", name)
     val declIdx = declIndexOf[A](name)
 
-    // The `.field` emission: same four resolver arguments at every selector site.
-    '{
-      $parent.widenSuffix[B](
-        ${ Expr(name) },
-        ${ Expr(declIdx) },
-        ${ Expr(caseNamesOf[A]) },
-        ${ slotsOf[A] },
-      )(using $codecB)
-    }
+    widenFieldCall[A, B, AvroTraversal](parent, name, declIdx, codecB)
 
   /** Traversal counterpart to [[atImpl]] — extends the suffix by an array index. */
   def atTraversalImpl[A: Type](
@@ -248,89 +210,19 @@ private[avro] object AvroPrismMacro:
         )
         '{ $parent.widenSuffixIndex[b]($iE)(using $codecB) }
 
-  // The two `.fields` emissions (prism / traversal) pass the same four resolver inputs to
-  // `toFieldsPrism` / `toFieldsTraversal`; the calls read alike by construction.
-  /** `.fields(_.a, _.b, ...)` — multi-field focus. Validates arity ≥ 2, duplicate-ness, known
-    * fields, non-nested. Synthesises an NT in SELECTOR order, summons `AvroCodec[NT]`, emits
-    * `toFieldsPrism`. Mirrors `JsonPrismMacro.fieldsImpl`.
+  /** `.fields(_.a, _.b, ...)` on either optic — multi-field focus. Validates arity ≥ 2,
+    * duplicate-ness, known fields, non-nested; synthesises an NT in SELECTOR order, summons
+    * `AvroCodec[NT]`, emits [[AvroFieldDrill.toFields]]. Mirrors `JsonPrismMacro.fieldsImpl`;
+    * validation + SELECTOR-order NamedTuple synthesis live in the shared
+    * `MacroSelectors.fieldsSelectorNT` (eo-generics); this stub owns the module-specific parts: the
+    * [[AvroCodec]] summon (vs circe's `Encoder` / `Decoder` pair, with the hint pointing at
+    * `AvroCodec.derived`) and the decl-index array (schema field names resolve by position at
+    * construction time — issue #35).
     */
-  def fieldsImpl[A: Type](
-      parent: Expr[AvroPrism[A]],
-      selectorsE: Expr[Seq[A => Any]],
-  )(using q: Quotes): Expr[Any] =
-    fieldsCommon[A]("AvroPrism.fields", selectorsE) {
-      [nt] => (
-          namesExpr: Expr[Array[String]],
-          declIdxsExpr: Expr[Array[Int]],
-          codecNT: Expr[AvroCodec[nt]],
-      ) =>
-        '{
-          $parent.toFieldsPrism[nt](
-            $namesExpr,
-            $declIdxsExpr,
-            ${ Expr(caseNamesOf[A]) },
-            ${ slotsOf[A] },
-          )(using $codecNT)
-        }
-    }
-
-  /** Traversal counterpart to [[fieldsImpl]]. */
-  def fieldsTraversalImpl[A: Type](
-      parent: Expr[AvroTraversal[A]],
-      selectorsE: Expr[Seq[A => Any]],
-  )(using q: Quotes): Expr[Any] =
-    fieldsCommon[A]("AvroTraversal.fields", selectorsE) {
-      [nt] => (
-          namesExpr: Expr[Array[String]],
-          declIdxsExpr: Expr[Array[Int]],
-          codecNT: Expr[AvroCodec[nt]],
-      ) =>
-        '{
-          $parent.toFieldsTraversal[nt](
-            $namesExpr,
-            $declIdxsExpr,
-            ${ Expr(caseNamesOf[A]) },
-            ${ slotsOf[A] },
-          )(using $codecNT)
-        }
-    }
-
-  /** Traversal counterpart to [[selectFieldImpl]] — drives Dynamic sugar by extending the suffix.
-    */
-  def selectFieldTraversalImpl[A: Type](
-      parent: Expr[AvroTraversal[A]],
-      nameE: Expr[String],
-  )(using q: Quotes): Expr[Any] =
-    // The dynamic-sugar call: same backbone and the same four resolver arguments as `.field`.
-    selectDynamicCommon[A](
-      "AvroTraversal selectDynamic",
-      nameE,
-    ) { [b] => (name: String, declIdx: Int, codecB: Expr[AvroCodec[b]]) =>
-      '{
-        $parent.widenSuffix[b](
-          ${ Expr(name) },
-          ${ Expr(declIdx) },
-          ${ Expr(caseNamesOf[A]) },
-          ${ slotsOf[A] },
-        )(using $codecB)
-      }
-    }
-
-  /** Shared backbone for [[fieldsImpl]] / [[fieldsTraversalImpl]] — validation + SELECTOR-order
-    * NamedTuple synthesis live in the shared `MacroSelectors.fieldsSelectorNT` (eo-generics); this
-    * stub owns the module-specific parts: the [[AvroCodec]] summon (vs circe's `Encoder` /
-    * `Decoder` pair, with the hint pointing at `AvroCodec.derived`) and the decl-index array
-    * (schema field names resolve by position at construction time — issue #35).
-    */
-  private def fieldsCommon[A: Type](
+  def fieldsCall[A: Type, S[_]: Type](
       who: String,
       selectorsE: Expr[Seq[A => Any]],
-  )(
-      emit: [nt] => (
-          Expr[Array[String]],
-          Expr[Array[Int]],
-          Expr[AvroCodec[nt]],
-      ) => Type[nt] ?=> Expr[Any]
+      parent: Expr[AvroFieldDrill[A, S]],
   )(using q: Quotes): Expr[Any] =
     val (selectedNames, declIdxs, ntTpe) = MacroSelectors.fieldsSelectorNT[A](who, selectorsE)
     ntTpe.asType match
@@ -344,23 +236,49 @@ private[avro] object AvroPrismMacro:
           '{ Array[String](${ Varargs(selectedNames.map(Expr(_))) }*) }
         val declIdxsExpr: Expr[Array[Int]] =
           '{ Array[Int](${ Varargs(declIdxs.map(Expr(_))) }*) }
-        emit[nt](namesExpr, declIdxsExpr, codecNT)
+        '{
+          $parent.toFields[nt](
+            $namesExpr,
+            $declIdxsExpr,
+            ${ Expr(caseNamesOf[A]) },
+            ${ slotsOf[A] },
+          )(using $codecNT)
+        }
 
   // ---- Shared helpers ----------------------------------------------------------
 
-  private def selectDynamicCommon[A: Type](
+  /** `selectDynamic` on either optic (`codecPrism[Person].name`): looks `name` up on `A`'s case
+    * fields, summons `AvroCodec[B]`, emits [[AvroFieldDrill.widenField]]. Returns `Expr[Any]` so
+    * `transparent inline` refines per call site.
+    */
+  def selectFieldCall[A: Type, S[_]: Type](
       who: String,
+      parent: Expr[AvroFieldDrill[A, S]],
       nameE: Expr[String],
-  )(emit: [b] => (String, Int, Expr[AvroCodec[b]]) => Type[b] ?=> Expr[Any])(using
-      q: Quotes
-  ): Expr[Any] =
+  )(using q: Quotes): Expr[Any] =
     val (name, declIdx, fieldTpe) = MacroSelectors.caseFieldType[A](who, nameE)
     fieldTpe.asType match
       case '[b] =>
         val codecB = summonCodec[b](
           s"$who: no given AvroCodec[${Type.show[b]}] in scope for field '$name' of ${Type.show[A]}."
         )
-        emit[b](name, declIdx, codecB)
+        widenFieldCall[A, b, S](parent, name, declIdx, codecB)
+
+  /** The one [[AvroFieldDrill.widenField]] emission, for `.field` and `selectDynamic` on both. */
+  private def widenFieldCall[A: Type, B: Type, S[_]: Type](
+      parent: Expr[AvroFieldDrill[A, S]],
+      name: String,
+      declIdx: Int,
+      codecB: Expr[AvroCodec[B]],
+  )(using q: Quotes): Expr[S[B]] =
+    '{
+      $parent.widenField[B](
+        ${ Expr(name) },
+        ${ Expr(declIdx) },
+        ${ Expr(caseNamesOf[A]) },
+        ${ slotsOf[A] },
+      )(using $codecB)
+    }
 
   /** The parent's sentinel-synthesiser for the differential codec probe (issue #100), or `None`.
     *
@@ -368,8 +286,8 @@ private[avro] object AvroPrismMacro:
     * parent has no case fields, so there is nothing to perturb), and the parent's case-field types
     * have no [[AvroProbe]] chain — an opaque or refined field type, a recursive ADT, a type with no
     * `Mirror` — which makes `Slots`'s all-or-nothing derivation drop out of implicit scope. Either
-    * way the probe abstains at the `widenPath` / `widenSuffix` call and resolution falls back to
-    * the name-then-position rule, which is the invariant this machinery must never break.
+    * way the probe abstains at the `widenField` / `toFields` call and resolution falls back to the
+    * name-then-position rule, which is the invariant this machinery must never break.
     */
   private def slotsOf[A: Type](using q: Quotes): Expr[Option[AvroProbe.Slots[A]]] =
     if caseNamesOf[A].isEmpty then '{ None }

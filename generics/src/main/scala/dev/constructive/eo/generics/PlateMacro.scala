@@ -150,8 +150,14 @@ final private class HearthPlateMacro(q: Quotes) extends HearthMacro(q):
       def leaf[W: Type](w: Expr[W])(using Quotes) = '{ Children.empty[S] }
 
     val arrayGen = new BranchGen[Array[Any]]:
+      // The engine's array view: the direct-fields fast path builds one fresh array itself (the
+      // `childrenArray` contract), everything else materialises from [[partsChildren]].
       def product[W: Type](b: Branch[W])(using Quotes) =
-        productChildrenArray[S, W](b._2, sTpe)
+        productView[S, W, Array[Any]](b._2, sTpe)(
+          empty = '{ PlateMacro.NoChildren },
+          direct = identity,
+          walk = kids => '{ Children.toAnyArray($kids) },
+        )
       def leaf[W: Type](w: Expr[W])(using Quotes) = '{ PlateMacro.NoChildren }
 
     def mapGen(g: Expr[S => S]) = new BranchGen[S]:
@@ -294,18 +300,6 @@ final private class HearthPlateMacro(q: Quotes) extends HearthMacro(q):
       case Nil         => '{ Children.empty[S] }
       case part :: Nil => part
       case _           => parts.reduceRight((a, b) => '{ Children.concat[S]($a, $b) })
-
-  /** The engine's array view of one product: the direct-fields fast path builds one fresh array
-    * itself (the `childrenArray` contract), everything else materialises from [[partsChildren]].
-    */
-  private def productChildrenArray[S: Type, V: Type](src: Expr[V], sTpe: TypeRepr)(using
-      Quotes
-  ): Expr[Array[Any]] =
-    productView[S, V, Array[Any]](src, sTpe)(
-      empty = '{ PlateMacro.NoChildren },
-      direct = identity,
-      walk = kids => '{ Children.toAnyArray($kids) },
-    )
 
   /** `mapChildren` for one product: a leaf (no child fields) comes back as is; otherwise one
     * constructor call (`new V(...)`, never `.copy`) whose child arguments are `g`'s guarded results
@@ -546,14 +540,14 @@ final private class HearthPlateMacro(q: Quotes) extends HearthMacro(q):
         case AppliedType(tycon, List(elemRaw)) =>
           val elem = elemRaw.widen.dealias
           val sym = tycon.typeSymbol
-          if sym == TypeRepr.of[Option[Any]].typeSymbol then
-            focusOf(elem, sTpe, visited).map(inner => Focus(w, FocusKind.Opt(elem, inner)))
+          // A container of `elem`: its `S` positions are `elem`'s, wrapped in the container's kind.
+          def container(kind: Focus => FocusKind): Option[Focus] =
+            focusOf(elem, sTpe, visited).map(inner => Focus(w, kind(inner)))
+          if sym == TypeRepr.of[Option[Any]].typeSymbol then container(FocusKind.Opt(elem, _))
           else if seqTycons.contains(sym) then
-            focusOf(elem, sTpe, visited).map(inner =>
-              Focus(w, FocusKind.SeqOf(elem, isList = sym == seqTycons.head, inner))
-            )
+            container(FocusKind.SeqOf(elem, isList = sym == seqTycons.head, _))
           else if sym == TypeRepr.of[Array[Any]].typeSymbol then
-            focusOf(elem, sTpe, visited).map(inner => Focus(w, FocusKind.ArrayOf(elem, inner)))
+            container(FocusKind.ArrayOf(elem, _))
           else traverseFocus(w, tycon, elem, sTpe, visited).orElse(holderFocus(w, sTpe, visited))
         case _ => holderFocus(w, sTpe, visited)
 

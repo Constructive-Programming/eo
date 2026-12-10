@@ -245,9 +245,7 @@ final class MendTearPrism[S, T, A, B](
   /** Fused `MendTearPrism.andThen(PickMendPrism)` — outer mono in focus; produces the more general
     * `MendTearPrism` shape (PickMendPrism's `T = S` invariant doesn't survive composition).
     */
-  def andThen[C, D](inner: PickMendPrism[A, C, D])(using
-      ev: A =:= B
-  ): MendTearPrism[S, T, C, D] =
+  def andThen[C, D](inner: PickMendPrism[A, C, D])(using ev: A =:= B): MendTearPrism[S, T, C, D] =
     fuseToMendTear(
       innerTear = a => Optional.pickOr(inner.pick(a))(mend(ev(a))),
       innerMend = d => ev(inner.mend(d)),

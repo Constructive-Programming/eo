@@ -113,15 +113,19 @@ class AvroNominalDoctrineSpec extends Specification:
   private def oracle(fields: List[String], caseNames: List[String], declIdx: Int): String =
     def positional: String =
       if declIdx >= fields.size then "throw:IllegalArgumentException"
-      else if declIdx < 0 then "throw:IndexOutOfBoundsException"
       else fields(declIdx)
     val arity = caseNames.size
-    if arity == 0 || declIdx < 0 || declIdx >= arity || arity > fields.size then positional
+    // No case-field index: the literal name `observed` passed, without consulting the schema.
+    if declIdx < 0 then scalaNameAt(caseNames, declIdx)
+    else if arity == 0 || declIdx >= arity || arity > fields.size then positional
     else
       val ix = caseNames.map(oracleIdx(fields, _))
       val total = ix.forall(_ >= 0)
       val injective = ix.distinct.sizeIs == ix.size
       if total && injective then fields(ix(declIdx)) else positional
+
+  private def scalaNameAt(caseNames: List[String], declIdx: Int): String =
+    caseNames.lift(declIdx).getOrElse("?")
 
   private def observed(schema: Schema, caseNames: List[String], declIdx: Int): String =
     try
@@ -129,7 +133,7 @@ class AvroNominalDoctrineSpec extends Specification:
       // differential probe abstains (issue #100).
       AvroWalk.fieldNameAt(
         schema,
-        caseNames.lift(declIdx).getOrElse("?"),
+        scalaNameAt(caseNames, declIdx),
         declIdx,
         caseNames,
         "test",
