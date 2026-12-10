@@ -50,7 +50,7 @@ writable-outer `Optic` extension, not a Glass Composer bridge;
 `modify.andThen(glass)` is not supported.
 
 <p align="center">
-  <a href="optics/indexed.md">Indexed reference</a> ·
+  <a href="optics/multifocus.md#fixed-index-spaces-indexed">Indexed reference</a> ·
   <a href="optics/multifocus.md#composition-limits">Composition limits</a>
 </p>
 

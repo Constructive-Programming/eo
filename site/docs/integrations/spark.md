@@ -221,10 +221,12 @@ These kits need no session. `Schemas` covers the mutually recursive `DataType` /
 [Multiplate](generics.md#multiplate-families) over both sorts at once — so `Schemas.everyField`
 (`everywhereIn[Node, DataType] ∘ structField`) rewrites every `StructField` at every nesting
 depth, `Plated.transform[Schemas.Node]` rewrites both `StructField`s and `DataType`s in one
-pass, and `Plated.transformM` runs effectful validation across the tree:
+pass, `Plated.transformM` runs effectful validation across the tree, and `Plated.transformC`
+validates it reporting every refusal instead of stopping at the first:
 
 ```scala mdoc:silent
 import org.apache.spark.sql.types.*
+import dev.constructive.eo.data.Conditional
 import dev.constructive.eo.optics.Plated
 import dev.constructive.eo.optics.Optic.*
 import Schemas.{platedDataType, platedNode}
@@ -241,6 +243,10 @@ Plated.transform[Schemas.Node] {
   case IntegerType    => LongType
   case other          => other
 }(schema).asInstanceOf[DataType].simpleString
+Plated.transformC[String, Schemas.Node] {
+  case f: StructField if f.dataType == StringType => Conditional.reject(s"${f.name}: no strings")
+  case other                                      => other
+}(schema).toEither
 ```
 
 `Rows` gives typed `field[A]` / `at[A]` access into untyped `Row`s, keeping the schema on writes.

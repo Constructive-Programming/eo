@@ -4,7 +4,7 @@ package schemes
 import cats.{Foldable, Functor, Traverse}
 
 import data.PSVec
-import optics.{Fold, ForgetFold, Plated, Unfold}
+import optics.{Fold, ForgetFold, Iso, Plated, Unfold}
 
 /** How a recursive type `S` splits into one layer of its pattern functor `F` and back. `F` is `S`
   * with each recursive position replaced by a type parameter:
@@ -35,6 +35,16 @@ trait Basis[F[_], S]:
     * `fa` (`case NodeF(l, r) => Node(f(l), f(r))`), which saves a build its mapped layer.
     */
   def embedMap[A](fa: F[A], f: A => S)(using F: Functor[F]): S = embed.embed(F.map(fa)(f))
+
+  /** The basis as one optic: the iso `S ≅ F[S]` that [[project]] (the read half) and [[embed]] (the
+    * build half) form, lawful by `BasisLaws`' round trips. Composing it with a prism on one of
+    * `F`'s cases gives a constructor prism on `S` for free:
+    * `basis.iso.andThen(prism[TreeF[Tree], NodeF[Tree]])` is `Tree ⇀ NodeF[Tree]`.
+    *
+    * A method, not a parent type: a `Basis` given that were itself an `Iso` would be found by the
+    * capability extensions (`s.get[F[S]]`) wherever the basis is in scope.
+    */
+  def iso: Iso[S, F[S]] = Iso[S, S, F[S], F[S]](project.read(_), embed.embed(_))
 
 /** Constructors for [[Basis]]: [[Basis.apply]] builds one from `project` / `embed` functions, and
   * [[Basis.plated]] derives the `Plated[S]` a basis implies.

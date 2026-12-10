@@ -3,16 +3,16 @@
 JMH numbers from [`benchmarks/`](https://github.com/Constructive-Programming/eo/tree/main/benchmarks),
 in six groups:
 
-1. **[Optic micro-benchmarks](optics.md)** — per-call overhead over
+1. **[Core performance](optics.md)** — per-call overhead over
    hand-written field access, with [Monocle](https://www.optics.dev/Monocle/)
    alongside as the other optics library on the operations both implement.
 2. **[Capability dispatch](capability-dispatch.md)** — what consuming an optic
    through a capability (`CanGet`, …) costs over calling the optic directly.
-3. **[Integration: edit without decoding](integrations.md)** —
+3. **[Zero-copy codecs](integrations.md)** —
    one realistic `Order` document edited through circe / avro / jsoniter,
    measured against the decode-modify-encode you'd write by hand (and Monocle,
    which pays the same round-trip).
-4. **[PowerSeries composition](powerseries.md)** —
+4. **[Traversal](powerseries.md)** —
    composed multi-focus traversal chains, measured against the hand-written
    `copy` + `map` and the equivalent Monocle composition.
 5. **[Plated recursion](plated.md)** —
@@ -45,7 +45,7 @@ of the two signals on a shared runner).
 > sub-nanosecond truth. See [Reproducing](#reproducing) and
 > [`benchmarks/README.md`](https://github.com/Constructive-Programming/eo/blob/main/benchmarks/README.md).
 
-The [blockchain smart contract compilation demo](../cookbook/uplc-jvm.md) has its own JMH suite — the Scalus CEK
+The [smart-contract compilation demo](../cookbook/uplc-jvm.md) has its own JMH suite — the Scalus CEK
 machine against the class files the demo compiles — reported on its page, not
 here.
 

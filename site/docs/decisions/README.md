@@ -33,5 +33,5 @@ morphing from one carrier to another, sometimes hand-rolling
   with only the instances it needs.
 
 Writes and builds that can refuse are a family of their own: see
-[Fallible writes and builds](../optics/fallible.md) in the optics
+[Fallible optics](../optics/conditional.md#fallible-optics) in the optics
 reference.

@@ -17,26 +17,35 @@ best:
    into type definitions: the optic pins *where*, the effect type
    decides *what happens* — abort, accumulate, audit, defer.
 
-A fourth page applies them to streams: **[Streaming with fs2](streaming-fs2.md)**
-— filter, rewrite and route the elements of an fs2 stream with optics and
-fs2's own combinators, no extra module.
+A fourth page puts the recursion schemes to work:
+**[Recursive codecs and validation](recursive-codecs.md)** — parse and
+render a small language as one prism, get constructor prisms from a
+`Basis`, and validate a whole tree reporting every failure.
 
-Two demos open the section: whole programs, with their own tests and
+The next pages apply them to streams and tables:
+
+- **[Streaming with fs2](streaming-fs2.md)** — filter, rewrite and route
+  the elements of an fs2 stream with optics and fs2's own combinators,
+  no extra module.
+- **[Spark tables](spark-nested-rewrite.md)** — normalize a field three
+  structs deep, through an optional level, with eo-spark column optics,
+  leaving every other column exactly as it is.
+
+Two demos close the section: whole programs, with their own tests and
 benchmarks, that put these recipes to work.
 
-- **[Allocation-free stream triage](grpc-filter.md)** — an fs2 filter
+- **[Allocation-free data processing](grpc-filter.md)** — an fs2 filter
   that classifies and filters a gRPC stream of 64-field JSON messages
   straight off a socket, reading the few values it needs with
   eo-jsoniter instead of decoding each message.
-- **[Blockchain smart contract compilation](uplc-jvm.md)** — a compiler
+- **[Smart-contract compilation](uplc-jvm.md)** — a compiler
   from Cardano's Plutus Core to JVM class files, built as a chain of
   lawful prisms and an iso, and checked against the reference
   evaluator on every program.
 
-One recipe then works on a Spark table:
-**[Rewriting a deeply nested field in a Spark table](spark-nested-rewrite.md)**
-— normalize a field three structs deep, through an optional level, with
-eo-spark column optics, leaving every other column exactly as it is.
+Coming from Monocle? **[Migrating from Monocle](migration-from-monocle.md)**
+translates the familiar optics, call by call, and shows where eo
+differs.
 
 The framing follows Hansen — *We Need More Optics*
 (<https://medium.com/swlh/we-need-more-optics-8ddf1d2d9468>) and
@@ -51,10 +60,13 @@ If you arrive with a task rather than an optic in mind, start here:
 |-------------------------------------------------------------|--------|
 | edit one branch of a sum type, misses passing through       | [Visit contingent fields](navigating-structures.md#visit-contingent-fields) |
 | apply one edit at every node of a recursive tree            | [Visit across whole trees](navigating-structures.md#visit-across-whole-trees) |
+| parse and render a recursive format as one prism            | [A codec prism](recursive-codecs.md#a-codec-prism-parse-with-hylom-render-with-cata) |
+| get a prism for each constructor of a recursive type        | [Constructor prisms from the basis](recursive-codecs.md#constructor-prisms-from-the-basis) |
+| validate a whole tree and report every failure              | [`transformC`](recursive-codecs.md#validate-every-node-report-every-failure-transformc) |
 | update only the matching elements of a collection           | [Visit through arbitrary structure](navigating-structures.md#visit-through-arbitrary-structure) |
 | fold several fields into one number                         | [Isolate what you need](navigating-structures.md#isolate-what-you-need) |
 | rewrite every slot of a fixed shape, or summarise a batch   | [Compute aggregations](navigating-structures.md#compute-aggregations) |
-| update a grid coordinate or preserve device labels           | [Indexed: Grates and Glasses](../optics/indexed.md) |
+| update a grid coordinate or preserve device labels           | [Indexed: Grates and Glasses](../optics/multifocus.md#fixed-index-spaces-indexed) |
 | change a field deep in JSON without decoding the payload    | [Edit JSON without decoding](navigating-structures.md#edit-json-without-decoding) |
 | depend on a relationship instead of a data type             | [Require the optic, not the type](decoupling.md#require-the-optic-not-the-type) |
 | ask for the weakest capability a function needs             | [Depend only on what's needed](decoupling.md#depend-only-on-what-s-needed) |
@@ -87,8 +99,6 @@ If you arrive with a task rather than an optic in mind, start here:
 - [Avro integration](../integrations/avro.md) — cursor-backed Avro optics;
   [failure flow](../integrations/avro.md#failure-flow) for how schema-driven
   reads (`Ior`) and writes (`Conditional`) report what went wrong.
-- [Migrating from Monocle](../migration-from-monocle.md) —
-  side-by-side translation guide.
 - Hansen — *We Need More Optics*, The Startup,
   <https://medium.com/swlh/we-need-more-optics-8ddf1d2d9468> — the
   article this section's three pages follow.

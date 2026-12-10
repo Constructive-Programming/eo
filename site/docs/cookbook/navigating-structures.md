@@ -108,7 +108,9 @@ bottom-up and stack-safe to any depth (a million-node tree, or a
 100k-deep degenerate spine, won't overflow). When the rewrite is easier
 as a plain per-node function, `Plated.transform(f)` is the same engine
 (and `Plated.transformM(f)` runs an effectful `S => M[S]` bottom-up
-over any lawful `Monad[M]`, stack-safely via `tailRecM`);
+over any lawful `Monad[M]`, stack-safely via `tailRecM`, and
+`Plated.transformC(f)` a fallible `S => Conditional[E, S]` that reports
+every refused node — see [Recursive codecs and validation](recursive-codecs.md));
 `Plated.universe` / `children` are the read side (every sub-term /
 immediate children); `rewrite` repeats an `Expr => Option[Expr]` rule
 to a fixpoint. `plate[S]` descends into direct `S` fields, containers
@@ -272,7 +274,7 @@ open. For effectful per-element rewrites, use container traversal.
 
 For nested environment/channel settings, type-changing writes, and
 labelled sensor grids that retain per-row metadata, continue with
-[Indexed: Grates and Glasses](../optics/indexed.md).
+[Indexed: Grates and Glasses](../optics/multifocus.md#fixed-index-spaces-indexed).
 
 **Source:** Penner — *Grate: yet another optic*,
 <https://chrispenner.ca/posts/grate>.

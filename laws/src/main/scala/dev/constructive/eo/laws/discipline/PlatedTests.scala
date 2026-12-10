@@ -2,6 +2,7 @@ package dev.constructive.eo
 package laws
 package discipline
 
+import _root_.dev.constructive.eo.data.Conditional
 import org.scalacheck.Arbitrary
 import org.scalacheck.Prop.forAll
 import org.typelevel.discipline.Laws
@@ -48,6 +49,16 @@ abstract class PlatedTests[S] extends Laws:
         forAll((s: S) => laws.transformIdentity(s)),
       "transformM[Id](f) == transform(f)" ->
         forAll((s: S, a1: S, k: Int) => laws.transformMIdConsistent(s, gated(k, choose(a1)))),
+      "transformC(f) == transform(f) for an f that never refuses" ->
+        forAll((s: S, a1: S, k: Int) => laws.transformCTotalConsistent(s, gated(k, choose(a1)))),
+      "transformC's first failure == transformM[Either]'s failure" ->
+        forAll { (s: S, a1: S, k1: Int, k2: Int) =>
+          val rewrite = gated(k1, choose(a1))
+          laws.transformCFirstFailureIsTransformM(
+            s,
+            x => if ((x.## ^ k2) & 3) == 0 then Conditional.reject(x) else rewrite(x),
+          )
+        },
       "universe == self :: children.flatMap(universe)" ->
         forAll((s: S) => laws.universeDecomposition(s)),
       "children.length == plate.length" ->

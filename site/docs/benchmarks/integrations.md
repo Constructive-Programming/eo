@@ -1,4 +1,4 @@
-# Integration: edit without decoding
+# Zero-copy codecs
 
 The three integration benches share **one realistic `Order` document** — deep
 (`customer.address.street`, depth 3), wide (≥5 fields per level), and arrayed

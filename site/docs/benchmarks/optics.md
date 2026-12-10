@@ -1,4 +1,4 @@
-# Optic micro-benchmarks
+# Core performance
 
 For a single operation the hand-written baseline is direct field access
 (`order.id`) or a `copy` — sub-nanosecond, the floor any optic adds overhead

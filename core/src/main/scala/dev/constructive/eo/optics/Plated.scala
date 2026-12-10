@@ -4,9 +4,10 @@ package optics
 import scala.annotation.tailrec
 import scala.collection.mutable.{ArrayBuffer, ListBuffer}
 
+import cats.data.{Chain, NonEmptyChain}
 import cats.{Eval, Monad}
 
-import data.{MultiFocus, ObjArrBuilder, PSVec}
+import data.{Conditional, MultiFocus, ObjArrBuilder, PSVec}
 
 /** A self-similar structure: a value of `S` whose immediate sub-terms are themselves `S`. The
   * single member [[plate]] is a `Traversal[S, S]` focusing those immediate children — the eo
@@ -204,17 +205,29 @@ object Plated:
 
     override private[eo] def rebuildArray(parent: S, kids: Array[Any]): S = build(parent, kids)
 
-  /** One internal node on a heap machine's stack ([[transform]] / [[transformM]] past their depth
-    * budgets): the node's fresh children array, whose slot `i - 1` is overwritten with the
-    * rewritten child as each one completes, so the node rebuilds from that same array.
+  /** One internal node on a heap machine's stack ([[transform]] / [[transformM]] / [[transformC]]
+    * past their depth budgets): the node's fresh children array, whose slot `i - 1` is overwritten
+    * with the rewritten child as each one completes, so the node rebuilds from that same array.
     */
   final private class Frame[S](node: S, kids: Array[Any]):
     private var i = 0
+
+    /** [[transformC]] only: the failures of the children refused so far. */
+    private var failed: Chain[Any] = Chain.nil
 
     /** Record `done` as the rewritten previous child (if any); `true` while children remain. */
     def offer(done: Any): Boolean =
       if i > 0 then kids(i - 1) = done
       i < kids.length
+
+    /** [[offer]] for [[transformC]]: a refused child adds its failures instead of its value. */
+    def offerConditional(done: Conditional[Any, Any]): Boolean =
+      if i > 0 then done.fold(es => failed = failed ++ es.toChain, kids(i - 1) = _)
+      i < kids.length
+
+    /** [[transformC]]'s end of a node: `f` on the rebuilt node, or the children's failures. */
+    def finish[E](f: S => Conditional[E, S])(using Plated[S]): Conditional[E, S] =
+      finishConditional(node, kids, failed.asInstanceOf[Chain[E]], f)
 
     def next(): S =
       i += 1
@@ -344,19 +357,12 @@ object Plated:
     // The stack-safe fallback: [[transform]]'s heap machine, driven through `M.tailRecM` so
     // neither descent nor rebuild touches the call stack.
     def machine(start: S, startKids: Array[Any]): M[S] =
-      // ArrayBuffer, not java.util.ArrayDeque: Scala.js 1.22's ArrayDeque returns null from peek()
-      // on a non-empty deque once it has grown and wrapped (reproduced), so the machine would NPE.
-      val stack = new ArrayBuffer[Frame[S]]()
-      stack.append(new Frame(start, startKids))
+      val stack = machineStack(start, startKids)
       M.tailRecM[S, S](start) { last =>
         val fr = stack.last
         if fr.offer(last) then
           val child = fr.next()
-          val kids = P.childrenArray(child)
-          if kids.length == 0 then M.map(f(child))(Left(_))
-          else
-            stack.append(new Frame(child, kids))
-            M.pure(Left(child))
+          if pushed(stack, child) then M.pure(Left(child)) else M.map(f(child))(Left(_))
         else
           val _ = stack.dropRightInPlace(1)
           val done = stack.isEmpty // read now: a lazy monad runs the map callback later
@@ -364,6 +370,90 @@ object Plated:
       }
 
     rec(root, 0)
+
+  /** Fallible bottom-up rewrite: [[transform]] with an `f` that may refuse a node, collecting
+    * '''every''' refusal — the recursive form of `Traversal#conditional`'s all-or-nothing write.
+    *
+    * Children are rewritten first, left to right. Siblings accumulate: every child is visited even
+    * after one is refused, and their failures are concatenated in order. The spine short-circuits:
+    * a node with a refused child is not rebuilt and `f` is not called on it (it has no rewritten
+    * children to work on), so the result carries exactly the failures of the lowest refusing nodes
+    * on each branch. With an `f` that never refuses it equals [[transform]]. A plain `S => S`
+    * conforms to `S => Conditional[E, S]`.
+    *
+    * [[transformM]] cannot do this: `Conditional`'s `Applicative` accumulates and it has no
+    * `Monad`, and `transformM` at `Either` stops at the first failure.
+    *
+    * Stack-safe like [[transform]]: it recurses on the call stack while shallow and hands a deeper
+    * subtree to the heap machine. A success allocates nothing beyond the children arrays; only a
+    * refusal builds its failure chain.
+    */
+  def transformC[E, S](f: S => Conditional[E, S])(root: S)(using P: Plated[S]): Conditional[E, S] =
+    def rec(s: S, depth: Int): Conditional[E, S] =
+      val kids = P.childrenArray(s) // fresh: each slot is overwritten with its rewritten child
+      if kids.length == 0 then f(s)
+      else if depth >= transformRecursionLimit then machine(s, kids)
+      else
+        @tailrec def fill(i: Int, failed: Chain[E]): Conditional[E, S] =
+          if i < kids.length then
+            val c = rec(kids(i).asInstanceOf[S], depth + 1)
+            fill(
+              i + 1,
+              c.fold(
+                es => failed ++ es.toChain,
+                ok =>
+                  kids(i) = ok
+                  failed
+              )
+            )
+          else finishConditional(s, kids, failed, f)
+        fill(0, Chain.nil)
+
+    // The stack-safe fallback: [[transform]]'s heap machine, each frame collecting the failures of
+    // its refused children.
+    def machine(start: S, startKids: Array[Any]): Conditional[E, S] =
+      val stack = machineStack(start, startKids)
+      @tailrec def drive(last: Conditional[E, S]): Conditional[E, S] =
+        val fr = stack.last
+        if fr.offerConditional(last) then
+          val child = fr.next()
+          // a pushed frame records nothing on its first offer, so `child` is only a placeholder
+          if pushed(stack, child) then drive(child) else drive(f(child))
+        else
+          val _ = stack.dropRightInPlace(1)
+          val r = fr.finish(f)
+          if stack.isEmpty then r else drive(r)
+      drive(start)
+
+    rec(root, 0)
+
+  /** The end of one [[transformC]] node: `f` on the node rebuilt from `kids`, or, if any child was
+    * refused, a rejection carrying `failed`.
+    */
+  private def finishConditional[E, S](
+      s: S,
+      kids: Array[Any],
+      failed: Chain[E],
+      f: S => Conditional[E, S],
+  )(using P: Plated[S]): Conditional[E, S] =
+    if failed.isEmpty then f(P.rebuildArray(s, kids))
+    else Conditional.rejectAll(NonEmptyChain.fromChainUnsafe(failed))
+
+  /** A heap machine's stack ([[transformM]] / [[transformC]]), holding `start`'s frame. */
+  private def machineStack[S](start: S, startKids: Array[Any]): ArrayBuffer[Frame[S]] =
+    // ArrayBuffer, not java.util.ArrayDeque: Scala.js 1.22's ArrayDeque returns null from peek()
+    // on a non-empty deque once it has grown and wrapped (reproduced), so the machine would NPE.
+    val stack = new ArrayBuffer[Frame[S]]()
+    stack.append(new Frame(start, startKids))
+    stack
+
+  /** Push `child`'s frame if it has children; `false` for a leaf, which the caller rewrites. */
+  private def pushed[S](stack: ArrayBuffer[Frame[S]], child: S)(using P: Plated[S]): Boolean =
+    val kids = P.childrenArray(child)
+    kids.length > 0 && {
+      stack.append(new Frame(child, kids))
+      true
+    }
 
   /** Call-stack budget for [[transformM]]'s recursive fast path — lower than
     * `transformRecursionLimit` because each unit costs several JVM frames (`fill` → `flatMap` →
@@ -435,6 +525,10 @@ object Plated:
     /** [[Plated.transformM]] over this optic — effectful bottom-up rewrite of every sub-term. */
     def transformAllM[M[_]: Monad](f: S => M[S])(s: S): M[S] =
       Plated.transformM(f)(s)(using summon[Monad[M]], asPlated)
+
+    /** [[Plated.transformC]] over this optic — fallible bottom-up rewrite, every refusal kept. */
+    def transformAllC[E](f: S => Conditional[E, S])(s: S): Conditional[E, S] =
+      Plated.transformC(f)(s)(using asPlated)
 
     /** [[Plated.rewrite]] over this optic — bottom-up rewrite to a fixpoint. */
     def rewriteAll(f: S => Option[S])(s: S): S = Plated.rewrite(f)(s)(using asPlated)

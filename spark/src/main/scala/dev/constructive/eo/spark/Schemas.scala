@@ -11,7 +11,8 @@ import optics.{MendTearPrism, Modify, Optional, PickMendPrism, Plated, Prism}
   * session: the kit for schema evolution, validation, and inspection
   * (`field("address").andThen(nullable("zip"))`, `everyField.andThen(fieldNullable).replace(true)`,
   * a whole-schema `Plated.transform` widening every `IntegerType` to `LongType` and normalising
-  * field names in one pass, or an effectful `Plated.transformM` validating types, …).
+  * field names in one pass, an effectful `Plated.transformM` validating types, or a
+  * `Plated.transformC` reporting every invalid field at once, …).
   *
   *   - '''Constructor prisms''' ([[struct]], [[array]], [[map]], plus [[dataType]] and
   *     [[structField]] on [[Node]]) — one per node kind.

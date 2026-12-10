@@ -95,7 +95,7 @@ Look at what's picked here and what's not.
   A strict miss is an `Affine.Miss` whose pass-through *is* the
   rejection; a focus that is already a rejection is returned by
   `from` unwritten (`Conditional.rebuildWith`). See
-  [Writes that can fail](../optics/fallible.md).
+  [Writes that can fail](../optics/conditional.md#fallible-optics).
 - **Composition.** JsonPrism composes with every other optic
   family through the existing `Affine` composers. A Lens chain over
   native Scala values joins it with `.andThen` (which implies
