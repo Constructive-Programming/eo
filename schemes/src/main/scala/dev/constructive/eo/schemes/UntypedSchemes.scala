@@ -90,26 +90,21 @@ object UntypedSchemes:
     // unfoldFold engine it replaced (SchemesBench.eoHylo, -prof gc).
     Getter[Seed, A](unfoldCoalg[Seed, A](seed => (expand(seed), rs => alg(seed, rs))))
 
-  /** Depth at which the on-stack recursion hands a subtree to the heap machine — mirrors
-    * `Plated.transformRecursionLimit`. Balanced trees (depth ~log n) never reach it.
-    */
-  final private val OnStackLimit = 512
-
   /** Engine for the *build* scheme ([[ana]]) and — via a per-node `(children, combine)` bundling of
     * `expand` + `alg` — for the fused [[hylo]]. One [[Coalg]] call per node yields its children and
     * its combiner closure (stored in the frame on the heap path). On-stack fast path below
-    * [[OnStackLimit]], heap `ArrayBuffer` machine past it; stack-safe for any terminating
+    * `Engine.OnStackLimit`, heap `ArrayBuffer` machine past it; stack-safe for any terminating
     * coalgebra.
     */
   private def unfoldCoalg[N, R](coalg: Coalg[N, R]): N => R =
     n0 => unfoldCoalgRec(coalg, n0, 0)
 
   /** On-stack fast path for [[unfoldCoalg]]: one [[Coalg]] call per node yields its children and
-    * combiner; recurses directly up to [[OnStackLimit]], then defers to [[unfoldCoalgHeap]]. The
-    * inner `@tailrec loop` fills the child-result slots left to right.
+    * combiner; recurses directly up to `Engine.OnStackLimit`, then defers to [[unfoldCoalgHeap]].
+    * The inner `@tailrec loop` fills the child-result slots left to right.
     */
   private def unfoldCoalgRec[N, R](coalg: Coalg[N, R], n: N, depth: Int): R =
-    if depth >= OnStackLimit then unfoldCoalgHeap(coalg, n)
+    if depth >= Engine.OnStackLimit then unfoldCoalgHeap(coalg, n)
     else
       val (children, combine) = coalg(n)
       val k = children.length
@@ -169,9 +164,9 @@ object UntypedSchemes:
   private def foldInPlace[S, A](childrenOf: S => Array[Any], alg: (S, PSVec[A]) => A): S => A =
     s0 => foldInPlaceRec(childrenOf, alg, s0, 0)
 
-  /** On-stack fast path for [[foldInPlace]]: post-order recursion up to [[OnStackLimit]] that folds
-    * each child **into its own slot** of the freshly-owned children array (reusing it as the result
-    * accumulator), then defers deep subtrees to [[foldInPlaceHeap]].
+  /** On-stack fast path for [[foldInPlace]]: post-order recursion up to `Engine.OnStackLimit` that
+    * folds each child **into its own slot** of the freshly-owned children array (reusing it as the
+    * result accumulator), then defers deep subtrees to [[foldInPlaceHeap]].
     */
   private def foldInPlaceRec[S, A](
       childrenOf: S => Array[Any],
@@ -179,7 +174,7 @@ object UntypedSchemes:
       s: S,
       depth: Int,
   ): A =
-    if depth >= OnStackLimit then foldInPlaceHeap(childrenOf, alg, s)
+    if depth >= Engine.OnStackLimit then foldInPlaceHeap(childrenOf, alg, s)
     else
       val arr = childrenOf(s)
       val k = arr.length

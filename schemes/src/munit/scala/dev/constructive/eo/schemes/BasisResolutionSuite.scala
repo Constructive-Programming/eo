@@ -30,6 +30,14 @@ class BasisResolutionSuite extends munit.FunSuite:
     assert(compileErrors("summon[CanFold[Unit, Unit]]").nonEmpty)
   }
 
+  test("a missing Basis names the derivation, and Schemes.untyped for a type with only a Plated") {
+    // a 1.x call: a Plated type folded by a PSVec algebra
+    val errors = compileErrors(
+      "Schemes.cata[data.PSVec, Bin, Int](optics.Unfold.algebra[Int, Int, data.PSVec](_ => 0))"
+    )
+    assert(errors.contains("No Basis[") && errors.contains("Schemes.untyped.cata"), errors)
+  }
+
   test("explicit type arguments select the scheme's own parameters") {
     assertEquals(Schemes.cata[BinF, Bin, Int](binSum).get(tree), 6)
     assertEquals(Schemes.hylo(Fold.coalgebra[Int, BinF, Int](_ => BinF.LeafF(3)), binSum).get(0), 3)

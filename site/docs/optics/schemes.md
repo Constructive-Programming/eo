@@ -235,10 +235,11 @@ shallow and hand deeper or wider subtrees to a heap walk driven by `M.tailRecM` 
 stack-safe whenever that is — every cats instance, `Eval` included); in `Id` they give the pure
 schemes' results, slower, so call the pure scheme there. They sequence every step and every
 algebra call before visiting the next node, so a short-circuiting `M` (`None`, `Left`) stops the
-walk at the first failure: no further node is projected, no further seed unfolded. They are
-single-shot — a monad that re-runs a continuation (`List`) is not supported. `Basis.plated` turns a `Basis` into
-a `Plated[S]`, so the same type also gets `Schemes.untyped` and core's `Plated.transform` /
-`rewrite` / `universe`.
+walk at the first failure: no further node is projected, no further seed unfolded. The `M` they
+return can be run again (an `Eval` forced twice, a `State` run twice, an `IO` retried): each run
+walks from a fresh state. Within one run they are single-shot — a monad that re-runs a
+continuation (`List`) is not supported. `Basis.plated` turns a `Basis` into a `Plated[S]`, so the
+same type also gets `Schemes.untyped` and core's `Plated.transform` / `rewrite` / `universe`.
 
 Keep algebras as plain values, not `given`s: a given `Unfold` is found by the capability
 extensions as a fold over `Unit`, and its read side throws.

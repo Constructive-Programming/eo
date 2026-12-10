@@ -871,6 +871,9 @@ lazy val schemes = eoCrossMacro(
 )
   .settings(
     name := "eo-schemes",
+    // the fused schemes inline engine code into the caller: an accessor the compiler would make
+    // for a private member there is binary API it names itself, so `-Werror` refuses it
+    scalacOptions += "-WunstableInlineAccessors",
     libraryDependencies += cats.value,
     // `Basis.derived` / `Basis.traverse` are Hearth macros (as eo-generics' are).
     libraryDependencies += hearth.value,
@@ -891,6 +894,7 @@ lazy val schemesLaws = eoCross(
 )
   .settings(
     name := "eo-schemes-laws",
+    scalacOptions += "-WunstableInlineAccessors",
     Compile / scalafixConfig := Some((ThisBuild / baseDirectory).value / ".scalafix.conf"),
     libraryDependencies += cats.value,
     libraryDependencies += disciplineCore.value,

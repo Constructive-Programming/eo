@@ -18,6 +18,12 @@ import Schemes.*
   *   - '''effects''': every `…M` scheme run in `Id` is its pure twin.
   *
   * Compared with `==`, so `S` and `A` need structural equality.
+  *
+  * These laws check the unfused engines. `cata`, `ana` and `hylo` are written here with `F` a type
+  * parameter, so the macro cannot read `F`'s cases and they run `cataRun` / `anaRun` / `hyloRun`
+  * (over a derived basis, its own loops) even where your call sites are fused. To check the fused
+  * code your call sites get, compare each fused scheme at your concrete `F` with the same scheme
+  * over a basis that was not derived (`Basis(b.project.read, b.embed.embed)`), which never fuses.
   */
 trait SchemesLaws[F[_], Seed, S, A](using val B: Basis[F, S], val F: Traverse[F]):
 
