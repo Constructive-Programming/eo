@@ -5,7 +5,7 @@ import higherkindness.droste.data.Fix
 import higherkindness.droste.scheme
 
 import fixture.*
-import optics.Fold
+import optics.{Fold, Unfold}
 import fixture.PlatedTrees.eoBin // given Plated[Bin]
 import cats.{Eval, Id}
 
@@ -51,6 +51,12 @@ class SchemesBench extends JmhDefaults:
   val eoTypedAnaR = Schemes.ana[BinF, Int, Bin](typedBuild)
   val eoDerivedCataG = Schemes.cata(derivedSum)
   val eoDerivedAnaR = Schemes.ana[BinD, Int, Bin](derivedBuild)
+  val eoDerivedParaG = Schemes.para(derivedParaSum)
+
+  // the algebra / coalgebra written in place: fused with no layer built
+  val eoFusedCataG = Schemes.cata[BinD, Bin, Int](derivedSumInPlace)
+  val eoFusedAnaR = Schemes.ana[BinD, Int, Bin](derivedBuildInPlace)
+  val eoFusedHyloG = Schemes.hylo[BinD, Int, Int](derivedBuildInPlace, derivedSumInPlace)
 
   val eoParaG = Schemes.para(sumOf[(Bin, Int)](_._2))
   val eoZygoG = Schemes.zygo(typedSum, sumOf[(Int, Int)](_._2))
@@ -71,9 +77,11 @@ class SchemesBench extends JmhDefaults:
   @Benchmark def eoCata: Int = eoCataG.get(eoTree)
   @Benchmark def eoTypedCata: Int = eoTypedCataG.get(eoTree)
   @Benchmark def eoDerivedCata: Int = eoDerivedCataG.get(eoTree)
+  @Benchmark def eoFusedCata: Int = eoFusedCataG.get(eoTree)
   @Benchmark def drosteCata: Int = drosteCataF(fixTree)
   @Benchmark def handCata: Int = handSum(eoTree)
   @Benchmark def eoTypedPara: Int = eoParaG.get(eoTree)
+  @Benchmark def eoDerivedPara: Int = eoDerivedParaG.get(eoTree)
   @Benchmark def eoTypedZygo: Int = eoZygoG.get(eoTree)
   @Benchmark def eoTypedMutu: Int = eoMutuG.get(eoTree)
   @Benchmark def eoTypedHisto: Int = eoHistoG.get(eoTree)
@@ -90,6 +98,7 @@ class SchemesBench extends JmhDefaults:
   // ----- hylo: build + fold from a seed, fused (no intermediate tree) --------
   @Benchmark def eoHylo: Int = eoHyloG.get(Depth)
   @Benchmark def eoTypedHylo: Int = eoTypedHyloG.get(Depth)
+  @Benchmark def eoFusedHylo: Int = eoFusedHyloG.get(Depth)
   @Benchmark def drosteHylo: Int = drosteHyloF(Depth)
   @Benchmark def handHylo: Int = SchemesFixtures.handHylo(Depth)
   @Benchmark def eoTypedElgot: Int = eoElgotG.get(Depth)
@@ -104,6 +113,7 @@ class SchemesBench extends JmhDefaults:
   @Benchmark def eoAna: Bin = eoAnaR.reverseGet(Depth)
   @Benchmark def eoTypedAna: Bin = eoTypedAnaR.reverseGet(Depth)
   @Benchmark def eoDerivedAna: Bin = eoDerivedAnaR.reverseGet(Depth)
+  @Benchmark def eoFusedAna: Bin = eoFusedAnaR.reverseGet(Depth)
   @Benchmark def drosteAna: Fix[BinF] = drosteAnaF(Depth)
   @Benchmark def handAna: Bin = handBuild(Depth)
   @Benchmark def eoTypedApo: Bin = eoApoR.reverseGet(Depth)

@@ -8,10 +8,15 @@ import cats.{Applicative, Eval, Foldable, Traverse}
 import optics.{Fold, ForgetFold, Unfold}
 
 /** The parent of the `Basis[F, S]` that [[Basis.derived]] derives. The generated subclass writes
-  * each direction as one pattern match: `projectAny` / `embedAny` here, and overrides of
-  * `projectMap` / `embedMap` that build their one layer or node straight from the input.
+  * each direction as one pattern match: `projectAny` / `embedAny` here, overrides of `projectMap` /
+  * `embedMap` that build their one layer or node straight from the input, and the loops `foldAny` /
+  * `buildAny` that [[Schemes]]' folds and builds run on a derived basis.
+  *
+  * Only the macro extends it (the constructor is private to the package), so a basis of this class
+  * is known to pair each case of `S` with its namesake in `F`: the fused schemes rely on that.
   */
-abstract class DerivedBasis[F[_], S](using Foldable[F]) extends Basis[F, S]:
+abstract class DerivedBasis[F[_], S] @publicInBinary private[schemes] (using Foldable[F])
+    extends Basis[F, S]:
 
   // `S` and `F[S]` are passed as `Any`, so the generated overrides need no bridge methods.
 
@@ -19,8 +24,43 @@ abstract class DerivedBasis[F[_], S](using Foldable[F]) extends Basis[F, S]:
 
   protected def embedAny(fa: Any): Any
 
+  /** `combine(s, layer)`, the layer's children each folded by this same loop one level deeper; at
+    * `Engine.OnStackLimit` levels, `deep(s)` instead (the heap engine).
+    */
+  protected def foldAny(s: Any, combine: (Any, Any) => Any, deep: Any => Any, depth: Int): Any
+
+  /** The node built from `step(n)`, its children each built by this same loop one level deeper, or
+    * the value of a [[Stop]] that `step` returns; at `Engine.OnStackLimit` levels, `deep(n)`.
+    */
+  protected def buildAny(n: Any, step: Any => Any, deep: Any => Any, depth: Int): Any
+
   val project: ForgetFold[S, F, S] = Fold.coalgebra(s => projectAny(s).asInstanceOf[F[S]])
   val embed: Unfold[S, S, F] = Unfold.algebra(fs => embedAny(fs).asInstanceOf[S])
+
+  /** The fold whose node `s` with its layer of results `l` is `combine(s, l)`. */
+  final private[schemes] def foldWith[R](combine: (S, F[R]) => R, deep: S => R): S => R =
+    val c = combine.asInstanceOf[(Any, Any) => Any]
+    val d = deep.asInstanceOf[Any => Any]
+    s => foldAny(s, c, d, 0).asInstanceOf[R]
+
+  /** The build reading each seed by `step`: a layer of seeds, or a [[Stop]] holding a finished `S`.
+    */
+  final private[schemes] def buildWith[N](step: N => Any, deep: N => S): N => S =
+    val st = step.asInstanceOf[Any => Any]
+    val d = deep.asInstanceOf[Any => Any]
+    n => buildAny(n, st, d, 0).asInstanceOf[S]
+
+object DerivedBasis:
+
+  /** Whether `b` was derived: the fused schemes' test at the call site. */
+  @publicInBinary private[schemes] def is(b: Basis[?, ?]): Boolean = b match
+    case _: DerivedBasis[?, ?] => true
+    case _                     => false
+
+/** What a build step returns in place of a layer for a subtree it finished early (`apo`'s grafted
+  * `S`, `elgot`'s result).
+  */
+final private[schemes] class Stop(val value: Any)
 
 /** What derived code calls on a container field `G[A]`, given its `Traverse[G]` as `t`. Every type
   * is erased to `Any`, so the generated code needs no type arguments.

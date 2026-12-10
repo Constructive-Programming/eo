@@ -115,13 +115,24 @@ object SchemesFixtures:
 
   // ----- eo typed (over BinF via Basis[BinF, Bin]) ---------------------------
 
-  val derivedSum: Unfold[Int, Int, BinD] = Unfold.algebra {
+  /** The leaf sum written in place: a scheme given it is fused with no layer built. */
+  inline def derivedSumInPlace: Unfold[Int, Int, BinD] = Unfold.algebra {
     case BinD.Leaf(v)    => v
     case BinD.Node(l, r) => l + r
   }
 
-  val derivedBuild: optics.ForgetFold[Int, BinD, Int] =
+  /** The same sum as a value: a scheme given it calls it on each built layer. */
+  val derivedSum: Unfold[Int, Int, BinD] = derivedSumInPlace
+
+  val derivedParaSum: Unfold[Int, (Bin, Int), BinD] = Unfold.algebra {
+    case BinD.Leaf(v)              => v
+    case BinD.Node((_, l), (_, r)) => l + r
+  }
+
+  inline def derivedBuildInPlace: optics.ForgetFold[Int, BinD, Int] =
     Fold.coalgebra(d => if d <= 0 then BinD.Leaf(1) else BinD.Node(d - 1, d - 1))
+
+  val derivedBuild: optics.ForgetFold[Int, BinD, Int] = derivedBuildInPlace
 
   // the droste algebra / coalgebra above, as eo optics
   val typedSum: Unfold[Int, Int, BinF] = Unfold.algebra(drosteSum.run)

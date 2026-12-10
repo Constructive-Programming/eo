@@ -1,10 +1,12 @@
 package dev.constructive.eo
 package schemes
 
+import scala.annotation.publicInBinary
+
 import cats.{Id, Monad, Traverse}
 
 import optics.{ForgetFold, Getter, Review, Unfold}
-import Engine.{layered, refold, Alg, Step, Walk}
+import Engine.{heap, layered, refold, Alg, Step, Walk}
 
 /** A fold result decorating one layer of already-decorated children — what [[Schemes.histo]]'s
   * algebra sees for each child: its result (`head`) and its whole decorated history (`tail`).
@@ -38,8 +40,22 @@ object Schemes:
 
   // ----- folds ------------------------------------------------------------------------------
 
-  /** Fold: `alg` sees each node's layer with the children already folded. */
-  def cata[F[_]: Traverse, S, A](alg: Unfold[A, A, F])(using Basis[F, S]): Getter[S, A] =
+  /** Fold: `alg` sees each node's layer with the children already folded.
+    *
+    * Fused at the call site over a derived basis ([[Basis.derived]]): one recursive method, the way
+    * the fold would be written by hand. With the algebra written in place
+    * (`Schemes.cata(Unfold.algebra { case … })`), each case is matched at compile time against the
+    * node it meets, so no layer is built.
+    */
+  inline def cata[F[_], S, A](inline alg: Unfold[A, A, F])(using
+      T: Traverse[F],
+      B: Basis[F, S],
+  ): Getter[S, A] = ${ FuseMacro.cata[F, S, A]('alg, 'alg, 'T, 'B) }
+
+  /** [[cata]] where it is not fused. */
+  @publicInBinary private[schemes] def cataRun[F[_]: Traverse, S, A](alg: Unfold[A, A, F])(using
+      Basis[F, S]
+  ): Getter[S, A] =
     fold[F, S, A, A]((_, l) => alg.embed(l), identity)
 
   /** Fold whose algebra also sees each child's original subtree. */
@@ -87,16 +103,42 @@ object Schemes:
 
   // ----- builds and refolds -----------------------------------------------------------------
 
-  /** Unfold a seed and fold it in one pass, building no `S`. */
-  def hylo[F[_]: Traverse, A, B](coalg: ForgetFold[A, F, A], alg: Unfold[B, B, F]): Getter[A, B] =
+  /** Unfold a seed and fold it in one pass, building no `S`.
+    *
+    * Fused at the call site into one recursive method when `F`'s cases can be read. A coalgebra
+    * written in place (`Fold.coalgebra(n => …)`) has each layer it returns met by the algebra
+    * directly, and an algebra written in place is matched at compile time, so with both no layer is
+    * built at all.
+    */
+  inline def hylo[F[_], A, B](inline coalg: ForgetFold[A, F, A], inline alg: Unfold[B, B, F])(using
+      T: Traverse[F]
+  ): Getter[A, B] = ${ FuseMacro.hylo[F, A, B]('coalg, 'coalg, 'alg, 'alg, 'T) }
+
+  /** [[hylo]] where it is not fused. */
+  @publicInBinary private[schemes] def hyloRun[F[_]: Traverse, A, B](
+      coalg: ForgetFold[A, F, A],
+      alg: Unfold[B, B, F],
+  ): Getter[A, B] =
     Getter(refoldWith(Step.Layer(coalg.read), alg))
 
   /** [[hylo]] whose unfold may stop early: `Left(b)` is that subtree's result. */
   def elgot[F[_]: Traverse, A, B](coalg: A => Either[B, F[A]], alg: Unfold[B, B, F]): Getter[A, B] =
     Getter(refoldWith(Step.Early(coalg), alg))
 
-  /** Build an `S` from a seed. */
-  def ana[F[_]: Traverse, A, S](coalg: ForgetFold[A, F, A])(using Basis[F, S]): Review[S, A] =
+  /** Build an `S` from a seed.
+    *
+    * Fused at the call site over a derived basis, like [[cata]]: with the coalgebra written in
+    * place, each layer it returns becomes the node directly.
+    */
+  inline def ana[F[_], A, S](inline coalg: ForgetFold[A, F, A])(using
+      T: Traverse[F],
+      B: Basis[F, S],
+  ): Review[S, A] = ${ FuseMacro.ana[F, A, S]('coalg, 'coalg, 'T, 'B) }
+
+  /** [[ana]] where it is not fused. */
+  @publicInBinary private[schemes] def anaRun[F[_]: Traverse, A, S](coalg: ForgetFold[A, F, A])(
+      using Basis[F, S]
+  ): Review[S, A] =
     Review(build[F, A, S](Step.Layer(coalg.read)))
 
   /** Build an `S` where a coalgebra step may emit several layers at once ([[Coattr]]). */
@@ -152,16 +194,28 @@ object Schemes:
     }
     Review(refold(Walk[M, F, Either[S, A], S](Step.EarlyM(step), embedAlg)).compose(Right(_)))
 
+  // ----- the heap engine alone: where a fused scheme hands a subtree too deep for the stack -----
+
+  /** Each seed read by `coalg`, each layer folded by `alg`, on the heap engine alone. A fused
+    * [[cata]] passes the basis' `project`, a fused [[ana]] its `embed`.
+    */
+  @publicInBinary private[schemes] def deep[F[_]: Traverse, N, R](
+      coalg: ForgetFold[N, F, N],
+      alg: Unfold[R, R, F],
+  ): N => R =
+    heap(Walk[Id, F, N, R](Step.Layer(coalg.read), Alg.Pure((_, l) => alg.embed(l))))
+
   // ----- the schemes' shapes on the engines -------------------------------------------------
 
   /** A fold over `S`'s layers, each read through `projectMap`, finished by `out`. */
   private def fold[F[_]: Traverse, S, R, A](combine: (S, F[R]) => R, out: R => A)(using
       B: Basis[F, S]
   ): Getter[S, A] =
-    val body: (S, S => R) => R = (s, rec) => combine(s, B.projectMap(s, rec))
-    Getter(
-      layered(body, Walk[Id, F, S, R](Step.Layer(B.project.read), Alg.Pure(combine))).andThen(out)
-    )
+    val walk = Walk[Id, F, S, R](Step.Layer(B.project.read), Alg.Pure(combine))
+    val run = B match
+      case d: DerivedBasis[F, S] @unchecked => d.foldWith(combine, heap(walk))
+      case _ => layered[S, R]((s, rec) => combine(s, B.projectMap(s, rec)), walk)
+    Getter(run.andThen(out))
 
   /** [[fold]] with an effectful `combine`, on the effectful engine. */
   private def foldM[M[_], F[_]: Traverse, S, R, A](
@@ -188,7 +242,20 @@ object Schemes:
 
   /** A build: [[refoldPure]] into `S`, each node made by `embedMap`. */
   private def build[F[_]: Traverse, N, S](step: Step[Id, F, N, S])(using B: Basis[F, S]): N => S =
-    refoldPure(Walk[Id, F, N, S](step, embedAlg), embedMap)
+    val walk = Walk[Id, F, N, S](step, embedAlg)
+    B match
+      case d: DerivedBasis[F, S] @unchecked =>
+        def early(f: N => Either[S, F[N]]): N => Any = n =>
+          f(n) match
+            case Left(s)  => Stop(s)
+            case Right(l) => l
+        val read: N => Any = step match
+          case Step.Layer(f)  => f
+          case Step.LayerM(f) => f
+          case Step.Early(f)  => early(f)
+          case Step.EarlyM(f) => early(f)
+        d.buildWith(read, heap(walk))
+      case _ => refoldPure(walk, embedMap)
 
   /** [[hylo]] / [[elgot]]: [[refoldPure]] reading each seed by `step`, folding by `alg`. */
   private def refoldWith[F[_]: Traverse, A, B](

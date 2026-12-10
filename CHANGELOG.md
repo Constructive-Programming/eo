@@ -151,6 +151,22 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
 - **schemes: `Basis#prism[C]`**, the prism from `S` onto one case `C` of its layer:
   `TermF.basis.prism[AddF[Term]]` is `basis.iso.andThen(prism[TermF[Term], AddF[Term]])` built
   in one step.
+- **schemes: fused `cata` / `ana` / `hylo`, and direct loops on a derived basis.**
+  `Schemes.cata`, `ana` and `hylo` are now `inline`: a macro (`FuseMacro`) writes each call as
+  one recursive method over the input, the way the scheme would be written by hand, and hands a
+  subtree deeper than 512 levels to the heap engine, so it stays stack-safe. An algebra written
+  in place (`Schemes.cata(Unfold.algebra { case … })`) is matched at compile time against the node
+  the fold has in hand (case-of-known-constructor), so no layer is built; a coalgebra written in
+  place has each layer it returns made straight into the node (`ana`) or handed to the algebra
+  (`hylo`). `cata` / `ana` fuse over a derived basis only; over a hand-written basis, or with an
+  abstract `F`, they run the engine as before. The derived basis also gains its own recursive
+  fold and build loops, which every other fold and build over it runs (`para`, `zygo`, `mutu`,
+  `histo`, `apo`, `futu`). `SchemesBench` (4 096 leaves), fused against the hand-written
+  recursion: `cata` 19 µs / 0 B vs 18 µs / 0 B (the engine over a hand-written basis: 56 µs /
+  165 KB), `hylo` 18 µs / 0 B vs 18 µs / 0 B (was 73 µs / 329 KB), `ana` 27 µs / 164 KB vs
+  26 µs / 164 KB (was 57 µs / 328 KB); a derived `para` 58 µs vs 75 µs over a hand-written basis.
+  New rows `eoFusedCata`, `eoFusedHylo`, `eoFusedAna` and `eoDerivedPara`. The fused schemes need
+  Hearth at compile time, which eo-schemes already brings in.
 - **docs:** cookbook page *Recursive codecs and validation*: a parse / render prism from
   `hyloM` and `cata`, constructor prisms from `basis.prism`, and `transformC`.
 

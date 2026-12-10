@@ -89,7 +89,9 @@ object Basis:
     *
     * The macro writes a class like a hand-written instance: `projectMap` and `embedMap` come fused,
     * so a fold builds one layer per node and a build one node, with no function object in between.
-    * Needs `F`'s `Foldable` (the derived `Traverse` serves).
+    * It also carries its own recursive fold and build loops, which every fold and build of
+    * [[Schemes]] over it runs, and [[Schemes.cata]] / [[Schemes.ana]] fuse at the call site only
+    * over a derived basis. Needs `F`'s `Foldable` (the derived `Traverse` serves).
     */
   inline def derived[F[_], S](using F: Foldable[F]): Basis[F, S] = ${ BasisMacro.basis[F, S]('F) }
 

@@ -21,9 +21,9 @@ from a node to its children:
   those names to the typed schemes.)
 
 The API is stable from 2.0: the 2.x binary-compatibility check covers it.
-Every scheme runs on one stack-safe engine. Variants that skip the stack-safety
-machinery for inputs known to be shallow may come in a later 2.x release, as new
-names next to these, not changes to them.
+Every scheme is stack-safe. `cata`, `ana` and `hylo` are also **fused** at the call site into one
+recursive method, the way the scheme would be written by hand (see
+[Fusion](#fusion-cata-ana-and-hylo-at-the-call-site)).
 
 Use the typed layer when you own the recursive type and want the
 compiler to check each algebra. Use the untyped layer when a
@@ -72,7 +72,7 @@ position replaced by a type parameter. You declare the functor; two macros write
 and the `Basis`, how one node splits into one layer and back. Put both in the functor's
 companion, so a scheme finds them from the algebra's type alone.
 
-```scala mdoc:silent
+```scala mdoc:silent:reset-object
 import cats.Traverse
 import dev.constructive.eo.optics.{Fold, Getter, Review, Unfold}
 import dev.constructive.eo.optics.Optic.*   // get, andThen, cross
@@ -124,8 +124,13 @@ object ExprF:
 ```
 
 The macros write a class each, as a hand-written instance would be: `projectMap` / `embedMap` are
-fused, and `traverse` builds each case with one `mapN`. In `SchemesBench` (the `eoDerived*` rows)
-the derived `cata` and `ana` match the hand-written fused basis in time and allocation.
+fused, and `traverse` builds each case with one `mapN`. The derived basis also carries its own
+recursive fold and build loops, which every fold (`para`, `zygo`, `mutu`, `histo`) and build
+(`apo`, `futu`) over it runs instead of the generic engine: in `SchemesBench` a derived `para` is
+about 20% faster than the same `para` over a hand-written basis (`eoDerivedPara` vs `eoTypedPara`),
+and a derived `cata` with its algebra in a `val` about twice as fast (`eoDerivedCata` vs
+`eoTypedCata`). `cata`, `ana` and `hylo` go further: see
+[Fusion](#fusion-cata-ana-and-hylo-at-the-call-site).
 
 ### Writing them by hand
 
@@ -240,6 +245,59 @@ a `Plated[S]`, so the same type also gets `Schemes.untyped` and core's `Plated.t
 
 Keep algebras as plain values, not `given`s: a given `Unfold` is found by the capability
 extensions as a fold over `Unit`, and its read side throws.
+
+### Fusion: `cata`, `ana` and `hylo` at the call site
+
+`Schemes.cata`, `ana` and `hylo` are `inline`: a macro writes each call as one recursive method
+over the input, the way the scheme would be written by hand. Each child is a direct call one
+level deeper, and at 512 levels the subtree goes to the heap engine, so the fused scheme is as
+stack-safe as the rest.
+
+Write the algebra or coalgebra **in place**, as the scheme's argument, and the macro reads it too.
+An algebra written as a pattern match (`Unfold.algebra { case … }`) is matched at compile time
+against the node the fold has in hand, so the case's binders become the children's results and no
+layer is built. A coalgebra written in place has each layer it returns turned straight into the
+node (`ana`) or handed to the algebra (`hylo`):
+
+```scala mdoc:silent
+val fusedSum: Getter[Tree, Int] = Schemes.cata(Unfold.algebra[Int, Int, TreeF] {
+  case LeafF(n)    => n
+  case NodeF(l, r) => l + r
+})
+val fusedCount = Schemes.hylo(
+  Fold.coalgebra[Int, TreeF, Int](d => if d <= 0 then LeafF(1) else NodeF(d - 1, d - 1)),
+  Unfold.algebra[Int, Int, TreeF] {
+    case LeafF(n)    => n
+    case NodeF(l, r) => l + r
+  },
+)
+```
+
+```scala mdoc
+fusedSum.get(grow.reverseGet(3))
+fusedCount.get(20)
+```
+
+An algebra kept in a `val` (like `leafSum` above) still runs in the fused method, called on each
+layer. An `inline def` returning the algebra counts as written in place. A case the macro cannot
+read that way (a nested pattern, a type test) is not an error: the algebra is called on the built
+layer for that case.
+
+`cata` and `ana` fuse over a **derived** basis (`Basis.derived`), whose cases pair with the
+functor's by name as the macro reads them. Over a hand-written basis, or where `F` is abstract (a
+scheme called inside a method generic in `F`), the call runs the stack-safe engine instead.
+`hylo` needs no basis and fuses whenever `F`'s cases can be read.
+
+In `SchemesBench` (a perfect tree of 4096 leaves; time and bytes allocated per call):
+
+| Row | Fused | Hand-written recursion | Engine, hand-written basis |
+|-----|-------|------------------------|----------------------------|
+| `cata` | 19 µs, 0 B | 18 µs, 0 B | 56 µs, 165 KB |
+| `hylo` | 18 µs, 0 B | 18 µs, 0 B | 73 µs, 329 KB |
+| `ana` | 27 µs, 164 KB | 26 µs, 164 KB | 57 µs, 328 KB |
+
+The fused rows are `eoFusedCata` / `eoFusedHylo` / `eoFusedAna`, the hand-written ones
+`handCata` / `handHylo` / `handAna`.
 
 ## Recipes
 

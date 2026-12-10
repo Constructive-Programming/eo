@@ -10,7 +10,7 @@ import cats.{Functor, Id, Monad, Traverse}
 private[schemes] object Engine:
 
   /** Depth past which [[layered]] hands a subtree to the heap engine. */
-  final private val OnStackLimit = 512
+  final private[schemes] val OnStackLimit = 512
 
   /** How the heap engine reads a node: its layer, or (`Either`) a finished result in its place —
     * plainly, or in `M`.
@@ -37,8 +37,11 @@ private[schemes] object Engine:
     * hands a subtree past 512 levels to the heap engine, which reads the same node through `walk`.
     */
   def layered[N, R](body: (N, N => R) => R, walk: Walk[Id, ?, N, R]): N => R =
-    val deep: N => R = n => new Run(walk).from(n)
+    val deep = heap(walk)
     n => new Layered(body, deep).apply(n)
+
+  /** The heap engine alone, for a subtree too deep for the stack. */
+  def heap[N, R](walk: Walk[Id, ?, N, R]): N => R = n => new Run(walk).from(n)
 
   /** One run of [[layered]]'s on-stack path; `depth` is per run, so a scheme is thread-safe. */
   final private class Layered[N, R](body: (N, N => R) => R, deep: N => R) extends (N => R):
