@@ -12,128 +12,131 @@ private[schemes] object BasisMacro:
   sealed trait Slot
   sealed trait Other
 
-  def traverse[F[_]: Type](using Quotes): Expr[Traverse[F]] = Derive().traverse[F]
+  def traverse[F[_]: Type](using q: Quotes): Expr[Traverse[F]] = new BasisMacro(q).traverse[F]
 
-  def basis[F[_]: Type, S: Type](foldable: Expr[Foldable[F]])(using Quotes): Expr[Basis[F, S]] =
-    Derive().basis[F, S](foldable)
+  def basis[F[_]: Type, S: Type](foldable: Expr[Foldable[F]])(using q: Quotes): Expr[Basis[F, S]] =
+    new BasisMacro(q).basis[F, S](foldable)
 
-final private class Derive(using val q: Quotes):
-  import q.reflect.*
+/** Hearth reads the types: a sum's cases (nested sealed types flattened), each case's type with the
+  * parent's arguments carried over (`LitF[N]` for `ExprF[N, A]`), singletons, the pattern match
+  * over the cases and the constructor calls. Field types come from `memberType`, which substitutes
+  * the case's own type parameters; the derived functions are reflect `Lambda`s with explicit
+  * owners.
+  */
+final private class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsScala3(using q):
+  import quotes.reflect.*
+  import _root_.hearth.fp.Id
+  import _root_.hearth.fp.instances.given
 
   private val any = TypeRepr.of[Any]
+  private val slotT = TypeRepr.of[BasisMacro.Slot]
+  private val otherT = TypeRepr.of[BasisMacro.Other]
 
   private def sh(t: TypeRepr): String = t.show(using Printer.TypeReprShortCode)
+
+  private def fail(msg: String): Nothing = report.errorAndAbort(s"cannot derive: $msg")
+
+  // ----- reading the types --------------------------------------------------------------------
+
+  /** One case of a sum, or the product itself: its type, and its fields' names and types. */
+  final case class Case(
+      name: String,
+      tpe: TypeRepr,
+      singleton: Boolean,
+      fields: List[(String, TypeRepr)],
+  )
+
+  /** `t`'s cases: the leaves of a sealed type or enum, or `t` itself when it is a case class. */
+  private def casesOf(t: TypeRepr, role: String): List[Case] =
+    def children(e: Enum[?]): List[Case] =
+      e.directChildren.toList.flatMap { (n, ch) =>
+        import ch.Underlying as U
+        leaves(n, TypeRepr.of[U])
+      }
+    def leaves(name: String, c: TypeRepr): List[Case] =
+      c.asType match
+        case '[c] =>
+          if SingletonValue.parse[c].toOption.isDefined then List(Case(name, c, true, Nil))
+          else if CaseClass.parse[c].toOption.isDefined then
+            List(Case(name, c, false, fieldsOf(c, role)))
+          else
+            Enum.parse[c].toOption match
+              case Some(e) => children(e)
+              case None    => fail(s"${sh(c)} in $role ${sh(t)} is neither a case nor sealed")
+    t.asType match
+      case '[a] =>
+        Enum.parse[a].toOption match
+          case Some(e) => children(e)
+          case None    =>
+            if CaseClass.parse[a].toOption.isDefined then
+              List(Case(t.typeSymbol.name, t, false, fieldsOf(t, role)))
+            else fail(s"$role ${sh(t)} is neither a sealed type nor a case class")
+
+  private def fieldsOf(c: TypeRepr, role: String): List[(String, TypeRepr)] =
+    val cls = c.typeSymbol
+    if cls.primaryConstructor.paramSymss.count(!_.exists(_.isTypeParam)) > 1 then
+      fail(s"${cls.name} in $role has more than one parameter list")
+    cls.caseFields.map(f => f.name -> c.memberType(f))
 
   /** Where a pattern-functor field holds the argument `A`. */
   enum Kind:
     case Const
     case Rec
 
-    /** `G[A]`, with `G`'s `Traverse` instance. */
-    case Within(g: TypeRepr, traverse: Term)
+    /** `G[…A…]`: the children sit inside type constructors, each with a `Traverse`. */
+    case Via(shape: Shape)
 
-  final case class Field(sym: Symbol, kind: Kind)
+  /** A field type's layers down to `A`: `List[Option[A]]` is `List`, then `Option`. */
+  final case class Shape(traverse: Term, inner: Option[Shape])
 
-  /** One case of a sum (or the product itself). `term` is set for a singleton case. */
-  final case class Case(sym: Symbol, term: Option[Symbol], tparams: Int, fields: List[Field]):
-    def name: String = term.getOrElse(sym).name
+  /** `F`'s cases with their fields classified, and `F` applied to a type. */
+  final case class Functor(cases: List[(Case, List[Kind])], fOf: TypeRepr => TypeRepr)
 
-    /** The type a pattern tests: the class with wildcard arguments. */
-    def pattern: TypeRepr =
-      if tparams == 0 then sym.typeRef
-      else sym.typeRef.appliedTo(List.fill(tparams)(TypeBounds.empty))
-
-    /** The case's type when its parent is applied to `args`. */
-    def at(args: List[TypeRepr]): TypeRepr =
-      if tparams == 0 then sym.typeRef else sym.typeRef.appliedTo(args)
-
-  // ----- analysis ---------------------------------------------------------------------------
-
-  private def argsOf(t: TypeRepr): List[TypeRepr] = t.dealias.simplified match
-    case AppliedType(_, args) => args
-    case _                    => Nil
-
-  private def typeParams(cls: Symbol): Int =
-    cls.primaryConstructor.paramSymss.headOption.filter(_.exists(_.isTypeParam)).fold(0)(_.size)
-
-  /** The cases of `t`: a sealed type's leaves (nested sealed types flattened), or `t` itself when
-    * it is a case class. Fields are left for the caller to classify.
-    */
-  private def rawCases(t: TypeRepr, role: String): List[(Symbol, Option[Symbol])] =
-    val sym = t.dealias.simplified.typeSymbol
-    def leaves(s: Symbol): List[(Symbol, Option[Symbol])] =
-      if s.isTerm then List((s, Some(s)))
-      else if s.flags.is(Flags.Module) then List((s, Some(s.companionModule)))
-      else if s.flags.is(Flags.Case) then List((s, None))
-      else if s.flags.is(Flags.Sealed) then s.children.flatMap(leaves)
-      else
-        report.errorAndAbort(
-          s"cannot derive: ${s.fullName} in $role ${sh(t)} is neither a case nor sealed"
-        )
-    if sym.flags.is(Flags.Sealed) then sym.children.flatMap(leaves)
-    else if sym.flags.is(Flags.Case) && !sym.flags.is(Flags.Module) then List((sym, None))
-    else
-      report.errorAndAbort(
-        s"cannot derive: $role ${sh(t)} is neither a sealed type nor a case class"
-      )
-
-  private def caseFields(cls: Symbol, role: String): List[Symbol] =
-    val clauses = cls.primaryConstructor.paramSymss.filterNot(_.exists(_.isTypeParam))
-    if clauses.size > 1 then
-      report.errorAndAbort(s"cannot derive: ${cls.name} in $role has more than one parameter list")
-    cls.caseFields
-
-  /** `t`'s cases, a class case taking `t`'s type parameters or none, with `fields` classified. */
-  private def casesOf(t: TypeRepr, role: String)(fields: Case => List[Field]): List[Case] =
-    rawCases(t, role).map {
-      case (sym, term @ Some(_)) => Case(sym, term, 0, Nil)
-      case (sym, None)           =>
-        val n = typeParams(sym)
-        if n != 0 && n != argsOf(t).size then
-          report.errorAndAbort(
-            s"cannot derive: case ${sym.name} of $role ${sh(t)} must take its type parameters or none"
-          )
-        val c = Case(sym, None, n, Nil)
-        c.copy(fields = fields(c))
-    }
-
-  /** A pattern functor: its cases, each field classified by where `A` occurs in it, and `F[Any]`
-    * (the type every derived function works on) with its arguments.
-    */
-  final case class Functor(cases: List[Case], anyArgs: List[TypeRepr], fAny: TypeRepr)
-
-  private def functor[F[_]: Type]: Functor =
+  private def functor[F[_]](using scala.quoted.Type[F]): Functor =
     val fOf = (t: TypeRepr) => TypeRepr.of[F].appliedTo(t).dealias.simplified
-    val slotT = TypeRepr.of[BasisMacro.Slot]
-    val otherT = TypeRepr.of[BasisMacro.Other]
-    val slot = argsOf(fOf(slotT))
-    val other = argsOf(fOf(otherT))
     val role = "pattern functor"
-    val cases = casesOf(fOf(slotT), role) { c =>
-      val sym = c.sym
-      caseFields(sym, role).map { f =>
-        val a = c.at(slot).memberType(f)
-        val b = c.at(other).memberType(f)
-        val kind =
-          if a =:= slotT then Kind.Rec
-          else if a =:= b then Kind.Const
-          else
-            a.dealias match
-              case AppliedType(g, List(x)) if x =:= slotT && b =:= g.appliedTo(otherT) =>
-                Implicits.search(TypeRepr.of[Traverse].appliedTo(g)) match
-                  case ok: ImplicitSearchSuccess => Kind.Within(g, ok.tree)
-                  case _                         =>
-                    report.errorAndAbort(
-                      s"cannot derive: field ${f.name} of ${sym.name} is ${sh(g)}[A], but no Traverse[${sh(g)}] is in scope"
-                    )
-              case _ =>
-                report.errorAndAbort(
-                  s"cannot derive: field ${f.name} of ${sym.name} has type ${sh(a).replace(sh(slotT), "A")}; a field must be A, G[A] with a Traverse[G], or not mention A"
-                )
-        Field(f, kind)
-      }
+    val atOther = casesOf(fOf(otherT), role).map(c => c.name -> c).toMap
+    val cases = casesOf(fOf(slotT), role).map { c =>
+      val other = atOther(c.name)
+      c -> c.fields.zip(other.fields).map { case ((name, a), (_, b)) => kind(c.name, name, a, b) }
     }
-    Functor(cases, argsOf(fOf(any)), TypeRepr.of[F[Any]])
+    Functor(cases, fOf)
+
+  /** A field seen at `Slot` (`a`) and at `Other` (`b`): `A` itself, constant, or containers. */
+  private def kind(cse: String, field: String, a: TypeRepr, b: TypeRepr): Kind =
+    if a =:= slotT then Kind.Rec
+    else if a =:= b then Kind.Const
+    else Kind.Via(shape(cse, field, a, b))
+
+  private def shape(cse: String, field: String, a: TypeRepr, b: TypeRepr): Shape =
+    def shown = sh(a).replace(sh(slotT), "A")
+    def unsupported =
+      fail(
+        s"field $field of $cse has type $shown; a field must be A, built from A by type " +
+          "constructors that each have a Traverse (List[A], Either[E, A], List[Option[A]], …), " +
+          "or not mention A"
+      )
+    (a.dealias, b.dealias) match
+      case (AppliedType(tc, as), AppliedType(_, bs)) if as.size == bs.size =>
+        as.indices.filterNot(i => as(i) =:= bs(i)).toList match
+          case List(i) =>
+            // the type constructor with every argument fixed but the one holding A
+            val g =
+              if as.size == 1 then tc
+              else
+                TypeLambda(
+                  List("x"),
+                  _ => List(TypeBounds.empty),
+                  tl => tc.appliedTo(as.updated(i, tl.param(0))),
+                )
+            val traverse = Implicits.search(TypeRepr.of[Traverse].appliedTo(g)) match
+              case ok: ImplicitSearchSuccess => ok.tree
+              case _                         =>
+                fail(s"field $field of $cse is $shown, but no Traverse[${sh(g)}] is in scope")
+            val inner = if as(i) =:= slotT then None else Some(shape(cse, field, as(i), bs(i)))
+            Shape(traverse, inner)
+          case _ => unsupported
+      case _ => unsupported
 
   // ----- tree helpers ------------------------------------------------------------------------
 
@@ -142,43 +145,6 @@ final private class Derive(using val q: Quotes):
 
   private def call(fn: Term, args: Term*): Term =
     Select.unique(fn, "apply").appliedToArgs(args.toList)
-
-  /** `scrut match { case x: C => body(C, x) ... }`, `x` cast to `C` at `args`. */
-  private def dispatch(
-      owner: Symbol,
-      scrut: Term,
-      cases: List[Case],
-      args: List[TypeRepr],
-      result: TypeRepr,
-  )(body: (Case, Term) => Term): Term =
-    Match(
-      scrut,
-      cases.map { c =>
-        c.term match
-          case Some(t) => CaseDef(Ref(t), None, cast(body(c, Ref(t)), result))
-          case None    =>
-            val b = Symbol.newBind(owner, "x", Flags.EmptyFlags, c.pattern)
-            CaseDef(
-              Bind(b, TypedOrTest(Wildcard(), Inferred(c.pattern))),
-              None,
-              cast(body(c, cast(Ref(b), c.at(args))), result),
-            )
-      },
-    )
-
-  /** A new `c` at `args`, from one term per field. */
-  private def make(c: Case, args: List[TypeRepr], values: List[Term]): Term =
-    c.term match
-      case Some(t) => Ref(t)
-      case None    =>
-        val exact = c.at(args)
-        val ctor = Select(New(Inferred(c.sym.typeRef)), c.sym.primaryConstructor)
-        val typed = if c.tparams == 0 then ctor else ctor.appliedToTypes(args)
-        typed.appliedToArgs(
-          values.zip(c.fields).map((v, f) => cast(v, exact.memberType(f.sym)))
-        )
-
-  private def get(x: Term, f: Field): Term = Select(x, f.sym)
 
   private val ops = Ref(Symbol.requiredModule("dev.constructive.eo.schemes.DerivedOps"))
 
@@ -193,34 +159,118 @@ final private class Derive(using val q: Quotes):
       .appliedToType(any)
       .appliedTo(rest)
 
-  /** A lambda owned by `owner`, its body built from the method symbol and the parameters. */
+  /** A lambda owned by `owner`, its body built from the method symbol and the parameters. The
+    * definitions the body made at the splice owner (Hearth's match binds) move into the lambda.
+    */
   private def lambda(owner: Symbol, params: List[TypeRepr], result: TypeRepr)(
       body: (Symbol, List[Term]) => Term
   ): Term =
     val mt = MethodType(List.tabulate(params.size)(i => s"a$i"))(_ => params, _ => result)
-    Lambda(owner, mt, (meth, ps) => body(meth, ps.map(_.asInstanceOf[Term])).changeOwner(meth))
+    Lambda(
+      owner,
+      mt,
+      (meth, ps) => body(meth, ps.map(_.asInstanceOf[Term])).changeOwner(meth),
+    )
+
+  /** `scrut match { case x: C => body(C, x) … }` over `t`'s cases (Hearth's `matchOn`, nested
+    * sealed types matched again inside), or the body alone when `t` is a single case class.
+    */
+  private def dispatch(scrut: Term, t: TypeRepr, cases: List[Case], result: TypeRepr)(
+      body: (Case, Term) => Term
+  ): Term =
+    def caseFor(c: TypeRepr) = cases.find(_.tpe =:= c)
+    t.asType match
+      case '[a] =>
+        result.asType match
+          case '[b] =>
+            dispatchAs[a, b](scrut, cases, result, caseFor, body)
+
+  private def dispatchAs[a: Type, b: Type](
+      scrut: Term,
+      cases: List[Case],
+      result: TypeRepr,
+      caseFor: TypeRepr => Option[Case],
+      body: (Case, Term) => Term,
+  ): Term =
+    def on[x: Type](value: Expr[x], e: Enum[x]): Expr[b] =
+      e.matchOn[Id, b](value) { matched =>
+        import matched.{Underlying as C, value as v}
+        caseFor(TypeRepr.of[C]) match
+          case Some(c) => cast(body(c, v.asTerm), result).asExprOf[b]
+          case None    =>
+            Enum.parse[C].toOption match
+              case Some(sub) => on[C](v, sub)
+              case None      => fail(s"no case for ${sh(TypeRepr.of[C])}")
+      }.getOrElse(fail(s"${sh(TypeRepr.of[x])} has no cases"))
+    Enum.parse[a].toOption match
+      case Some(e) => on[a](scrut.asExprOf[a], e).asTerm
+      case None    => cast(body(cases.head, scrut), result)
+
+  /** A new value of case `c`, from one term per field. */
+  private def make(c: Case, values: List[Term]): Term =
+    c.tpe.asType match
+      case '[t] =>
+        if c.singleton then SingletonValue.parse[t].toOption.get.singletonExpr.asTerm
+        else
+          val args = c.fields.zip(values).map { case ((n, tpe), v) => n -> cast(v, tpe) }.toMap
+          CaseClass
+            .parse[t]
+            .toOption
+            .get
+            .construct[Id] { param =>
+              val arg = args(param.name)
+              arg.tpe.widen.asType match
+                case '[p] => Existential[Expr, p](arg.asExprOf[p])
+            }
+            .getOrElse(fail(s"the constructor of ${sh(c.tpe)} is not accessible"))
+            .asTerm
+
+  private def get(x: Term, field: String): Term = Select.unique(x, field)
+
+  /** One `val` per container field holding its `Traverse` (composed for nested containers), so the
+    * derived functions summon and compose nothing per call. Keyed by case and field name.
+    */
+  private def hoist(cases: List[(Case, List[Kind])]): (List[ValDef], Map[(String, String), Term]) =
+    def term(s: Shape): Term = s.inner.fold(s.traverse)(i => op("compose", s.traverse, term(i)))
+    val defs = for
+      (c, kinds) <- cases
+      case ((field, _), Kind.Via(s)) <- c.fields.zip(kinds)
+    yield
+      val sym = Symbol.newVal(
+        Symbol.spliceOwner,
+        s"traverse$$${c.name}$$$field",
+        TypeRepr.of[AnyRef],
+        Flags.EmptyFlags,
+        Symbol.noSymbol,
+      )
+      (c.name, field) -> ValDef(sym, Some(term(s).changeOwner(sym)))
+    (defs.map(_._2), defs.map((k, d) => k -> Ref(d.symbol)).toMap)
 
   // ----- Traverse ----------------------------------------------------------------------------
 
-  def traverse[F[_]: Type]: Expr[Traverse[F]] =
-    val Functor(cases, anyArgs, fAny) = functor[F]
+  def traverse[F[_]](using scala.quoted.Type[F]): Expr[Traverse[F]] =
+    val Functor(kinded, fOf) = functor[F]
+    val fAny = fOf(any)
+    val (vals, traverses) = hoist(kinded)
+    val anyCases = casesOf(fAny, "pattern functor")
+    val kinds = kinded.map((c, ks) => c.name -> ks).toMap
     val owner = Symbol.spliceOwner
-    def slots(c: Case) = c.fields.filter(_.kind != Kind.Const)
+    def fields(c: Case) = c.fields.map(_._1).zip(kinds(c.name))
+    def slots(c: Case) = fields(c).filter(_._2 != Kind.Const)
+    def via(c: Case, field: String) = traverses((c.name, field))
 
-    val map = lambda(owner, List(fAny, TypeRepr.of[Any => Any]), fAny) { (m, ps) =>
+    val map = lambda(owner, List(fAny, TypeRepr.of[Any => Any]), fAny) { (_, ps) =>
       val fa = ps(0)
       val f = ps(1)
-      dispatch(m, fa, cases, anyArgs, fAny) { (c, x) =>
+      dispatch(fa, fAny, anyCases, fAny) { (c, x) =>
         if slots(c).isEmpty then fa
         else
           make(
             c,
-            anyArgs,
-            c.fields.map { fld =>
-              fld.kind match
-                case Kind.Const        => get(x, fld)
-                case Kind.Rec          => call(f, get(x, fld))
-                case Kind.Within(_, t) => op("map", t, get(x, fld), f)
+            fields(c).map {
+              case (field, Kind.Const) => get(x, field)
+              case (field, Kind.Rec)   => call(f, get(x, field))
+              case (field, _)          => op("map", via(c, field), get(x, field), f)
             },
           )
       }
@@ -234,24 +284,18 @@ final private class Derive(using val q: Quotes):
       val fa = ps(0)
       val f = ps(1)
       val g = ps(2)
-      dispatch(m, fa, cases, anyArgs, any) { (c, x) =>
-        val effects = slots(c).map { fld =>
-          fld.kind match
-            case Kind.Within(_, t) => op("traverse", t, get(x, fld), f, g)
-            case _                 => call(f, get(x, fld))
+      dispatch(fa, fAny, anyCases, any) { (c, x) =>
+        val effects = slots(c).map {
+          case (field, Kind.Rec) => call(f, get(x, field))
+          case (field, _)        => op("traverse", via(c, field), get(x, field), f, g)
         }
         effects.size match
           case 0           => Select.unique(g, "pure").appliedToType(any).appliedTo(fa)
-          case n if n > 22 =>
-            report.errorAndAbort(s"cannot derive: case ${c.name} has more than 22 recursive fields")
-          case n =>
+          case n if n > 22 => fail(s"case ${c.name} has more than 22 fields holding A")
+          case n           =>
             val rebuild = lambda(m, List.fill(n)(any), any) { (_, params) =>
               val it = params.iterator
-              make(
-                c,
-                anyArgs,
-                c.fields.map(fld => if fld.kind == Kind.Const then get(x, fld) else it.next()),
-              )
+              make(c, fields(c).map((fld, k) => if k == Kind.Const then get(x, fld) else it.next()))
             }
             val method = n match
               case 1 => "map"
@@ -265,16 +309,14 @@ final private class Derive(using val q: Quotes):
       }
     }
 
-    val foldLeft = lambda(owner, List(fAny, any, TypeRepr.of[(Any, Any) => Any]), any) { (m, ps) =>
+    val foldLeft = lambda(owner, List(fAny, any, TypeRepr.of[(Any, Any) => Any]), any) { (_, ps) =>
       val fa = ps(0)
       val b = ps(1)
       val f = ps(2)
-
-      dispatch(m, fa, cases, anyArgs, any) { (c, x) =>
-        slots(c).foldLeft(b) { (acc, fld) =>
-          fld.kind match
-            case Kind.Within(_, t) => op("foldLeft", t, get(x, fld), acc, f)
-            case _                 => call(f, acc, get(x, fld))
+      dispatch(fa, fAny, anyCases, any) { (c, x) =>
+        slots(c).foldLeft(b) {
+          case (acc, (field, Kind.Rec)) => call(f, acc, get(x, field))
+          case (acc, (field, _))        => op("foldLeft", via(c, field), get(x, field), acc, f)
         }
       }
     }
@@ -282,24 +324,24 @@ final private class Derive(using val q: Quotes):
     val evalAny = TypeRepr.of[Eval[Any]]
     val foldRight =
       lambda(owner, List(fAny, evalAny, TypeRepr.of[(Any, Eval[Any]) => Eval[Any]]), evalAny) {
-        (m, ps) =>
+        (_, ps) =>
           val fa = ps(0)
           val lb = ps(1)
           val f = ps(2)
-
-          dispatch(m, fa, cases, anyArgs, evalAny) { (c, x) =>
+          dispatch(fa, fAny, anyCases, evalAny) { (c, x) =>
             // Every step but the last gets the rest of the fold deferred, so an `f` that never
             // forces its second argument stops the fold there (cats' `foldRight` laziness law).
-            slots(c).foldRight(lb) { (fld, rest) =>
-              val later = if rest eq lb then rest else defer(rest)
-              fld.kind match
-                case Kind.Within(_, t) => op("foldRight", t, get(x, fld), later, f)
-                case _                 => call(f, get(x, fld), later)
+            slots(c).foldRight(lb) {
+              case ((field, k), rest) =>
+                val later = if rest eq lb then rest else defer(rest)
+                k match
+                  case Kind.Rec => call(f, get(x, field), later)
+                  case _        => op("foldRight", via(c, field), get(x, field), later, f)
             }
           }
       }
 
-    '{
+    val built = '{
       new DerivedTraverse[F](
         ${ map.asExprOf[(F[Any], Any => Any) => F[Any]] },
         ${ traverse.asExprOf[(F[Any], Any => Any, Applicative[DerivedOps.Ap]) => Any] },
@@ -307,90 +349,84 @@ final private class Derive(using val q: Quotes):
         ${ foldRight.asExprOf[(F[Any], Eval[Any], (Any, Eval[Any]) => Eval[Any]) => Eval[Any]] },
       )
     }
+    Block(vals, built.asTerm).asExprOf[Traverse[F]]
 
   // ----- Basis -------------------------------------------------------------------------------
 
-  def basis[F[_]: Type, S: Type](foldable: Expr[Foldable[F]]): Expr[Basis[F, S]] =
+  def basis[F[_], S](
+      foldable: Expr[Foldable[F]]
+  )(using scala.quoted.Type[F], Type[S]): Expr[Basis[F, S]] =
     val s = TypeRepr.of[S]
-    val sArgs = argsOf(s)
-    val Functor(fCases, anyArgs, fAny) = functor[F]
-    val role = "recursive type"
-    val sCases = casesOf(s, role)(c => caseFields(c.sym, role).map(Field(_, Kind.Const)))
+    val Functor(kinded, fOf) = functor[F]
+    val fAny = fOf(any)
+    val (vals, traverses) = hoist(kinded)
+    val sCases = casesOf(s, "recursive type")
+    val anyCases = casesOf(fAny, "pattern functor").map(c => c.name -> c).toMap
+    val atS = casesOf(fOf(s), "pattern functor").map(c => c.name -> c).toMap
 
-    /** Each case of `S` with its case in `F`: `Add` pairs with `AddF`, or with `Add`. */
+    /** Each case of `S` with its case in `F` (at `Any`) and that case's field kinds. */
     val pairs = sCases.map { sc =>
-      val fc = fCases
-        .find(_.name == sc.name + "F")
-        .orElse(fCases.find(_.name == sc.name))
+      val (fc, kinds) = kinded
+        .find(_._1.name == sc.name + "F")
+        .orElse(kinded.find(_._1.name == sc.name))
         .getOrElse(
-          report.errorAndAbort(
-            s"cannot derive: ${sh(s)}'s case ${sc.name} has no case ${sc.name}F (or ${sc.name}) in ${sh(TypeRepr.of[F])}"
-          )
+          fail(s"${sh(s)}'s case ${sc.name} has no case ${sc.name}F (or ${sc.name}) in ${sh(fAny)}")
         )
-      if sc.term.isDefined != fc.term.isDefined || sc.fields.size != fc.fields.size then
-        report.errorAndAbort(
-          s"cannot derive: ${sc.name} and ${fc.name} differ in shape (${sc.fields.size} fields vs ${fc.fields.size})"
+      if sc.singleton != fc.singleton || sc.fields.size != fc.fields.size then
+        fail(
+          s"${sc.name} and ${fc.name} differ in shape (${sc.fields.size} fields vs ${fc.fields.size})"
         )
-      sc.fields.zip(fc.fields).foreach { (sf, ff) =>
-        val actual = sc.at(sArgs).memberType(sf.sym)
-        val expected = ff.kind match
-          case Kind.Rec          => s
-          case Kind.Within(g, _) => g.appliedTo(s)
-          case Kind.Const        => fc.at(anyArgs).memberType(ff.sym)
-        if !(actual =:= expected) then
-          report.errorAndAbort(
-            s"cannot derive: field ${sc.name}.${sf.sym.name}: ${sh(actual)} does not match ${fc.name}.${ff.sym.name}, which needs ${sh(expected)}"
-          )
+      sc.fields.zip(atS(fc.name).fields).foreach {
+        case ((sf, actual), (ff, expected)) =>
+          if !(actual =:= expected) then
+            fail(
+              s"field ${sc.name}.$sf: ${sh(actual)} does not match ${fc.name}.$ff, which needs ${sh(expected)}"
+            )
       }
-      (sc, fc)
+      (sc, anyCases(fc.name), kinds)
     }
-    fCases.filterNot(fc => pairs.exists(_._2 == fc)).foreach { fc =>
-      report.errorAndAbort(
-        s"cannot derive: ${sh(TypeRepr.of[F])}'s case ${fc.name} has no case in ${sh(s)}"
-      )
+    kinded.filterNot((fc, _) => pairs.exists(_._2.name == fc.name)).foreach { (fc, _) =>
+      fail(s"${sh(fAny)}'s case ${fc.name} has no case in ${sh(s)}")
     }
-
     val owner = Symbol.spliceOwner
 
-    /** One layer from `S`'s case, each recursive field passed through `rec` / `within`. */
-    def projectBody(m: Symbol, sv: Term, rec: Term => Term, within: (Term, Term) => Term): Term =
-      dispatch(m, sv, pairs.map(_._1), sArgs, fAny) { (sc, x) =>
-        val fc = pairs.find(_._1 == sc).get._2
+    /** `f` (when `mapped`) applied to each child: plain, or through the field's `Traverse`. */
+    def walk(mapped: Boolean, in: TypeRepr, out: TypeRepr, fn: TypeRepr)(
+        body: (Term, Term => Term, (Term, Term) => Term) => Term
+    ): Term =
+      lambda(owner, if mapped then List(in, fn) else List(in), out) { (_, ps) =>
+        val f = ps.lift(1)
+        body(ps(0), v => f.fold(v)(call(_, v)), (t, v) => f.fold(v)(op("map", t, v, _)))
+      }
+
+    def projectBody(sv: Term, rec: Term => Term, within: (Term, Term) => Term): Term =
+      dispatch(sv, s, sCases, fAny) { (sc, x) =>
+        val (_, fc, kinds) = pairs.find(_._1 == sc).get
         make(
           fc,
-          anyArgs,
-          sc.fields.zip(fc.fields).map { (sf, ff) =>
-            ff.kind match
-              case Kind.Const        => get(x, sf)
-              case Kind.Rec          => rec(get(x, sf))
-              case Kind.Within(_, t) => within(t, get(x, sf))
+          sc.fields.zip(fc.fields).zip(kinds).map {
+            case (((sf, _), (ff, _)), k) =>
+              k match
+                case Kind.Const => get(x, sf)
+                case Kind.Rec   => rec(get(x, sf))
+                case _          => within(traverses((fc.name, ff)), get(x, sf))
           },
         )
       }
 
-    /** One node from `F[Any]`'s case, each recursive field passed through `rec` / `within`. */
-    def embedBody(m: Symbol, fv: Term, rec: Term => Term, within: (Term, Term) => Term): Term =
-      dispatch(m, fv, fCases, anyArgs, s) { (fc, y) =>
-        val sc = pairs.find(_._2 == fc).get._1
+    def embedBody(fv: Term, rec: Term => Term, within: (Term, Term) => Term): Term =
+      dispatch(fv, fAny, pairs.map(_._2), s) { (fc, y) =>
+        val (sc, _, kinds) = pairs.find(_._2 == fc).get
         make(
           sc,
-          sArgs,
-          fc.fields.map { ff =>
-            ff.kind match
-              case Kind.Const        => get(y, ff)
-              case Kind.Rec          => rec(get(y, ff))
-              case Kind.Within(_, t) => within(t, get(y, ff))
+          fc.fields.zip(kinds).map {
+            case ((ff, _), k) =>
+              k match
+                case Kind.Const => get(y, ff)
+                case Kind.Rec   => rec(get(y, ff))
+                case _          => within(traverses((fc.name, ff)), get(y, ff))
           },
         )
-      }
-
-    /** `body` with `f` (when `mapped`) applied to each recursive field: plain or through `G`. */
-    def walk(mapped: Boolean, in: TypeRepr, out: TypeRepr, f: TypeRepr)(
-        body: (Symbol, Term, Term => Term, (Term, Term) => Term) => Term
-    ): Term =
-      lambda(owner, if mapped then List(in, f) else List(in), out) { (m, ps) =>
-        val g = ps.lift(1)
-        body(m, ps(0), v => g.fold(v)(call(_, v)), (t, v) => g.fold(v)(op("map", t, v, _)))
       }
 
     val toS = TypeRepr.of[Function1].appliedTo(List(any, s))
@@ -399,7 +435,7 @@ final private class Derive(using val q: Quotes):
     val projectMap = walk(true, s, fAny, TypeRepr.of[Any => Any])(projectBody)
     val embedMap = walk(true, fAny, s, toS)(embedBody)
 
-    '{
+    val built = '{
       new DerivedBasis[F, S](
         ${ project.asExprOf[S => F[Any]] },
         ${ embed.asExprOf[F[Any] => S] },
@@ -407,3 +443,4 @@ final private class Derive(using val q: Quotes):
         ${ embedMap.asExprOf[(F[Any], Any => S) => S] },
       )(using $foldable)
     }
+    Block(vals, built.asTerm).asExprOf[Basis[F, S]]

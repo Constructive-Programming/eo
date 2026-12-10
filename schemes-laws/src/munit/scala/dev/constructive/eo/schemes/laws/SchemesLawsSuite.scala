@@ -7,7 +7,7 @@ import cats.laws.discipline.TraverseTests
 import org.scalacheck.{Arbitrary, Gen}
 
 import optics.{ForgetFold, Unfold}
-import samples.{Bin, BinF, Rose, RoseF, Tm, TmF}
+import samples.{Bin, BinF, Poly, PolyF, Rose, RoseF, Tm, TmF}
 import samples.TypedFixtures.{*, given}
 import schemes.laws.discipline.{BasisTests, SchemesTests}
 
@@ -35,6 +35,20 @@ class SchemesLawsSuite extends munit.DisciplineSuite:
   checkAll(
     "Traverse[TmF] (derived)",
     TraverseTests[TmF].traverse[Int, Int, Int, Int, Option, Option],
+  )
+
+  checkAll(
+    "Basis[PolyF[Int, *], Poly[Int]] (derived: the functor has a type parameter of its own)",
+    new BasisTests[[x] =>> PolyF[Int, x], Poly[Int]]:
+      val laws = new BasisLaws[[x] =>> PolyF[Int, x], Poly[Int]] {}
+    .basis,
+  )
+
+  given [A]: Eq[PolyF[Int, A]] = Eq.fromUniversalEquals
+
+  checkAll(
+    "Traverse[PolyF[Int, *]] (derived)",
+    TraverseTests[[x] =>> PolyF[Int, x]].traverse[Int, Int, Int, Int, Option, Option],
   )
 
   checkAll(

@@ -872,6 +872,8 @@ lazy val schemes = eoCrossMacro(
   .settings(
     name := "eo-schemes",
     libraryDependencies += cats.value,
+    // `Basis.derived` / `Basis.traverse` are Hearth macros (as eo-generics' are).
+    libraryDependencies += hearth.value,
     libraryDependencies += scalacheck.value % Test,
   )
 

@@ -4,7 +4,7 @@ package schemes
 import cats.Traverse
 
 import optics.Unfold
-import samples.{Tm, TmF}
+import samples.{Poly, PolyF, Tm, TmF}
 import samples.TmF.*
 
 /** What the laws suites cannot show about [[Basis.derived]] and [[Basis.traverse]]: the schemes run
@@ -17,16 +17,39 @@ class DerivedBasisSuite extends munit.FunSuite:
   private val maybe = Tm.Maybe(Some(Tm.Zero))
   private val term = Tm.Add(call, maybe)
 
+  private val sum = Schemes.cata[TmF, Tm, Int](Unfold.algebra {
+    case NumF(n)           => n
+    case NegF(t)           => -t
+    case AddF(l, r)        => l + r
+    case CallF(_, as)      => as.sum
+    case MaybeF(t)         => t.getOrElse(0)
+    case BlockF(ss)        => ss.flatten.sum
+    case AttemptF(r)       => r.getOrElse(100)
+    case TaggedF((tag, t)) => tag * t
+    case ZeroF             => 0
+  })
+
   test("cata over a derived basis visits List and Option children") {
-    val sum = Schemes.cata[TmF, Tm, Int](Unfold.algebra {
-      case NumF(n)      => n
-      case NegF(t)      => -t
-      case AddF(l, r)   => l + r
-      case CallF(_, as) => as.sum
-      case MaybeF(t)    => t.getOrElse(0)
-      case ZeroF        => 0
-    })
     assertEquals(sum.get(term), -1)
+  }
+
+  test("children nested in containers, and in containers of two arguments, are visited") {
+    val block = Tm.Block(List(Some(Tm.Num(1)), None, Some(Tm.Attempt(Right(Tm.Num(2))))))
+    assertEquals(sum.get(block), 3)
+    assertEquals(sum.get(Tm.Attempt(Left("no"))), 100)
+    assertEquals(sum.get(Tm.Tagged((3, Tm.Neg(Tm.Num(2))))), -6)
+  }
+
+  test("a functor with a type parameter of its own derives, through `[x] =>> PolyF[N, x]`") {
+    val labels = Schemes.cata[[x] =>> PolyF[String, x], Poly[String], String](Unfold.algebra {
+      case PolyF.LitF(s)    => s
+      case PolyF.AddF(l, r) => l + r
+      case PolyF.SeqF(xs)   => xs.mkString("[", ",", "]")
+    })
+    assertEquals(
+      labels.get(Poly.Add(Poly.Lit("a"), Poly.Seq(Vector(Poly.Lit("b"), Poly.Lit("c"))))),
+      "a[b,c]"
+    )
   }
 
   test("map leaves a case without children as it is") {
@@ -75,6 +98,7 @@ class DerivedBasisSuite extends munit.FunSuite:
   test("a field holding A in an unsupported shape is a compile error") {
     assert(compileErrors("Basis.traverse[FnF]").contains("a field must be A, G[A]"))
     assert(compileErrors("Basis.traverse[SetF]").contains("no Traverse["))
+    assert(compileErrors("Basis.traverse[BothF]").contains("a field must be A"))
   }
 
 enum Missing:
@@ -98,6 +122,7 @@ object MismatchF:
 
 final case class FnF[A](f: Int => A)
 final case class SetF[A](s: Set[A])
+final case class BothF[A](p: (A, A))
 
 sealed trait Js
 

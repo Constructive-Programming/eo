@@ -69,6 +69,10 @@ private[schemes] object DerivedOps:
 
   private inline def ops(t: AnyRef): Traverse[Ap] = t.asInstanceOf[Traverse[Ap]]
 
+  /** `outer` composed with `inner`: the `Traverse` of `G[H[_]]` for a nested container field. */
+  @publicInBinary private[schemes] def compose(outer: AnyRef, inner: AnyRef): AnyRef =
+    ops(outer).compose[Ap](using ops(inner))
+
   @publicInBinary private[schemes] def map(t: AnyRef, ga: Any, f: Any => Any): Any =
     ops(t).map(ga)(f)
 
