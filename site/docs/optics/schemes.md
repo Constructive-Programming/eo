@@ -1,34 +1,32 @@
 # Recursion schemes
 
-`eo-schemes` ships two layers. They differ in how a scheme navigates
-from a node to its children:
+`eo-schemes` ships two layers. They differ in how a scheme navigates from a node to its children,
+and so in which types they serve:
 
-- **Typed — `Schemes`.** Navigation goes through a **pattern functor**
-  `F` with a `Basis[F, S]`: one layer of the recursive type, with each
-  recursive position replaced by a type parameter. Algebras match `F`'s
-  constructors by name, so the compiler checks their arity and their
-  types. The whole zoo is typed: `cata`, `para`, `zygo`, `mutu`,
-  `histo`, `ana`, `hylo`, `apo`, `futu`, `elgot`, and the effectful
-  `cataM` / `paraM` / `histoM` / `hyloM` / `anaM` / `apoM` / `futuM` /
+- **Typed — `Schemes`: for recursive types you own.** Navigation goes through a **pattern
+  functor** `F` with a `Basis[F, S]`: one layer of the recursive type, with each recursive
+  position replaced by a type parameter. You declare the functor; `Basis.derived` and
+  `Basis.traverse` write the rest. Algebras match `F`'s constructors by name, so the compiler
+  checks their arity and their types. `cata`, `ana` and `hylo` are **fused** at the call site into
+  one recursive method, and with the algebra written in place they run as fast as the recursion
+  you would write by hand and allocate as little (see [Fusion](#fusion-cata-ana-and-hylo-at-the-call-site)).
+  The whole zoo is typed: `cata`, `para`, `zygo`, `mutu`, `histo`, `ana`, `hylo`, `apo`, `futu`,
+  `elgot`, and the effectful `cataM` / `paraM` / `histoM` / `hyloM` / `anaM` / `apoM` / `futuM` /
   `elgotM`.
-- **Untyped — `Schemes.untyped`.** Navigation goes through `PSVec`, the
-  children vector a `Plated[S]` hands out (an `Array[AnyRef]`-backed
-  vector); no pattern functor is needed. It has `cata` / `ana` / `hylo`.
-  Children are positional: the combiner indexes child results by
-  position, so an arity mismatch is a runtime error, not a compile
-  error. See [Untyped schemes](#untyped-schemes) below. (Before 2.0
-  these were `Schemes.cata` / `ana` / `hylo` / `Coalg`; 2.0 gives
-  those names to the typed schemes.)
+- **Untyped — `Schemes.untyped`: for types that only have a `Plated`.** Navigation goes through
+  `PSVec`, the children vector a `Plated[S]` hands out; no pattern functor is needed. This is the
+  layer for recursive types you cannot give a pattern functor: third-party trees eo ships a
+  `Plated` for (circe `Json`, Spark `DataType` and `Row`, kyo `Structure.Value`, zio-schema
+  `DynamicValue`, Spark `VariantVal`), and mutually recursive families derived as one
+  `plate[A | B]` (a *Multiplate*), which no single functor describes. It has `cata` / `ana` /
+  `hylo`. Children are positional: the combiner indexes child results by position, so an arity
+  mismatch is a runtime error, not a compile error. It is never fused: on a shallow tree it runs three to
+  five times slower than a fused typed scheme. Choose it because the type has nothing but a
+  `Plated`, not for speed. See [Untyped schemes](#untyped-schemes) below. (Before 2.0 these were `Schemes.cata` /
+  `ana` / `hylo` / `Coalg`; 2.0 gives those names to the typed schemes.)
 
-The API is stable from 2.0: the 2.x binary-compatibility check covers it.
-Every scheme runs on one stack-safe engine. Variants that skip the stack-safety
-machinery for inputs known to be shallow may come in a later 2.x release, as new
-names next to these, not changes to them.
-
-Use the typed layer when you own the recursive type and want the
-compiler to check each algebra. Use the untyped layer when a
-`Plated[S]` already exists (`Plated[Json]`, a `plate[S]` derivation)
-and writing a pattern functor is not worth it.
+The API is stable from 2.0: the 2.x binary-compatibility check covers it. Every scheme, in both
+layers, is stack-safe.
 
 `eo-schemes` expresses the recursion schemes **as optics**, so they compose with the rest
 of the optic algebra rather than living in a separate world:
@@ -124,8 +122,12 @@ object ExprF:
 ```
 
 The macros write a class each, as a hand-written instance would be: `projectMap` / `embedMap` are
-fused, and `traverse` builds each case with one `mapN`. In `SchemesBench` (the `eoDerived*` rows)
-the derived `cata` and `ana` match the hand-written fused basis in time and allocation.
+fused, and `traverse` builds each case with one `mapN`. The derived basis also carries its own
+recursive fold and build loops, which every fold (`para`, `zygo`, `mutu`, `histo`) and build
+(`apo`, `futu`) over it runs instead of the generic engine, as do `cata` and `ana` called where
+`F` is a type parameter: in `SchemesBench` a derived `para` takes about 25% less time than the
+same `para` over a hand-written basis (`eoDerivedPara` vs `eoTypedPara`). `cata`, `ana` and `hylo`
+go further, fused at the call site: see [Fusion](#fusion-cata-ana-and-hylo-at-the-call-site).
 
 ### Writing them by hand
 
@@ -241,6 +243,73 @@ a `Plated[S]`, so the same type also gets `Schemes.untyped` and core's `Plated.t
 Keep algebras as plain values, not `given`s: a given `Unfold` is found by the capability
 extensions as a fold over `Unit`, and its read side throws.
 
+### Fusion: `cata`, `ana` and `hylo` at the call site
+
+`Schemes.cata`, `ana` and `hylo` are `inline`: a macro writes each call as one recursive method
+over the input, the way the scheme would be written by hand. Each child is a direct call one
+level deeper, and at 512 levels the subtree goes to the heap engine, so the fused scheme is as
+stack-safe as the rest.
+
+Write the algebra or coalgebra **in place**, as the scheme's argument, and the macro reads it too.
+An algebra written as a pattern match (`Unfold.algebra { case … }`) is matched at compile time
+against the node the fold has in hand, so the case's binders become the children's results and no
+layer is built. A coalgebra written in place has each layer it returns turned straight into the
+node (`ana`) or handed to the algebra (`hylo`):
+
+```scala mdoc:silent
+val fusedSum: Getter[Tree, Int] = Schemes.cata(Unfold.algebra[Int, Int, TreeF] {
+  case LeafF(n)    => n
+  case NodeF(l, r) => l + r
+})
+val fusedCount = Schemes.hylo(
+  Fold.coalgebra[Int, TreeF, Int](d => if d <= 0 then LeafF(1) else NodeF(d - 1, d - 1)),
+  Unfold.algebra[Int, Int, TreeF] {
+    case LeafF(n)    => n
+    case NodeF(l, r) => l + r
+  },
+)
+```
+
+```scala mdoc
+fusedSum.get(grow.reverseGet(3))
+fusedCount.get(20)
+```
+
+An algebra kept in a `val` (like `leafSum` above) still runs in the fused method, called on each
+layer. An `inline def` returning the algebra counts as written in place. A case the macro cannot
+read that way (a nested pattern, a type test) is not an error: the algebra is called on the built
+layer for that case.
+
+`cata` and `ana` fuse over a **derived** basis (`Basis.derived`), whose cases pair with the
+functor's by name as the macro reads them. Where the call cannot fuse, it falls back one tier at a
+time:
+
+| Call site | What runs |
+|-----------|-----------|
+| derived basis, algebra / coalgebra written in place | fused, no layer built |
+| derived basis, algebra / coalgebra in a `val` | fused, the algebra called on each built layer |
+| `F` a type parameter (a method generic in the functor), derived basis | the derived basis' own fold / build loops |
+| hand-written basis | the generic engine |
+
+`hylo` needs no basis: it fuses whenever `F`'s cases can be read, and runs the generic engine
+where `F` is a type parameter.
+
+On a perfect tree of 4 096 leaves (`SchemesTiersBench`, time and bytes allocated per call):
+
+| Scheme | Fused, written in place | Fused, `val` algebra | Hand-written basis (engine) | Plain recursion |
+|--------|------|------|------|------|
+| `cata` | 19 µs, 0 B | 25 µs, 0 B | 56 µs, 165 KB | 18 µs, 0 B |
+| `ana` | 27 µs, 164 KB | 40 µs, 262 KB | 56 µs, 328 KB | 27 µs, 164 KB |
+| `hylo` | 19 µs, 0 B | 43 µs, 98 KB | — | 18 µs, 0 B |
+
+Past 512 levels the subtree goes to the heap engine, which costs more per node: on a spine
+4 096 levels deep, the fused `cata` takes about 4.5 times plain recursion's time, and still
+allocates nothing: each thread reuses the engine's arrays from run to run. A fused scheme
+gets its own copy of the heap engine's walk, inlined at the call site: it folds each node with
+the algebra matched in place, building no layer of results, and an `Int` result is never boxed.
+That is the price of stack safety; the [benchmarks page](../benchmarks/schemes.md) prices every
+path on both shapes.
+
 ## Recipes
 
 The rest of the classical zoo is one line on top of these:
@@ -285,14 +354,20 @@ Wire them with `discipline.BasisTests` / `SchemesTests` as for `HyloTests` below
 
 ## Untyped schemes
 
-`Schemes.untyped` needs no pattern functor: `Plated[S]` is the **entire** requirement. The
-examples below use the circe `Plated[Json]` from `eo-circe` as a concrete recursive `S` — but that
-is only an example convenience. Any recursive type gets one: derive it with
-[`generics.plate[S]`](../integrations/generics.md#plate-s-recursive-self-traversal-plated) — including a
-mutually recursive family via a union `S` (a *Multiplate*,
-[`plate[Stm | Expr | Var]`](../integrations/generics.md#multiplate-families)) — hand-write it via
-`Plated.fromChildren`, call `.asPlated` on an already-built self-traversal optic, or derive it
-from a `Basis` with `Basis.plated`.
+`Schemes.untyped` needs no pattern functor: `Plated[S]` is the **entire** requirement. That makes
+it the layer for recursive types you cannot give one: a third-party tree eo already ships a
+`Plated` for (the examples below use circe's `Json`, through `eo-circe`'s `Plated[Json]`; Spark,
+kyo and zio-schema have theirs), or a mutually recursive family derived as one `Plated` over a
+union (a *Multiplate*,
+[`plate[Stm | Expr | Var]`](../integrations/generics.md#multiplate-families)). A `Plated` can also
+be hand-written with `Plated.fromChildren`, taken from a self-traversal optic with `.asPlated`, or
+derived with [`generics.plate[S]`](../integrations/generics.md#plate-s-recursive-self-traversal-plated).
+
+For a recursive type you own, prefer the typed layer: declare the pattern functor, derive its
+`Basis`, and the schemes are checked by the compiler and fused. The untyped schemes are never
+fused: they run on their own stack-safe engine, three to five times slower than a fused typed
+scheme on a shallow tree (see the [benchmarks](../benchmarks/schemes.md), which also price every
+path on a deep one).
 
 | droste / Matryoshka | `Schemes.untyped` |
 |---------------------|-------------------|

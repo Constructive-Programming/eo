@@ -5,25 +5,30 @@ import higherkindness.droste.data.Fix
 import higherkindness.droste.scheme
 
 import fixture.*
-import optics.Fold
+import optics.{Fold, Unfold}
 import fixture.PlatedTrees.eoBin // given Plated[Bin]
 import cats.{Eval, Id}
 
 import schemes.{Attr, Coattr, Schemes}
 
-/** Recursion schemes — `cata` / `ana` / `hylo` — three ways, on the same workload:
+/** Recursion schemes — `cata` / `ana` / `hylo` and the rest of the zoo — on the same workload, eo
+  * against droste and plain recursion:
   *
-  *   - **eo** — schemes as optics over the *native* `Bin` (`cata` driven by `Plated[Bin]`, `ana` a
-  *     `Review`, fused `hylo` a `Getter`), all on one stack-safe heap machine.
-  *   - **eoTyped** — the same schemes over the pattern functor `BinF` (`Schemes`, through a
-  *     `Basis[BinF, Bin]`): algebras match `BinF`'s constructors instead of indexing a `PSVec`.
-  *     Also every other typed scheme on the same workloads — `para` / `zygo` / `mutu` / `histo` on
-  *     the cata tree, `elgot` on the hylo seed, `apo` / `futu` on the ana seed — and every `…M`
-  *     scheme in `Id`, `Option` and `Eval` (forced).
-  *   - **eoDerived** — `cata` / `ana` again over `BinD`, whose `Traverse` and `Basis` the macros
-  *     derive (`Basis.traverse` / `Basis.derived`), against the hand-written fused `BinF` ones.
+  *   - **eo** — `Schemes.untyped` over the native `Bin` through `Plated[Bin]`, no pattern functor.
+  *   - **eoTyped** — the typed schemes over the pattern functor `BinF` and its hand-written fused
+  *     `Basis[BinF, Bin]`, algebras in `val`s: `cata` / `ana` run the generic engine (fusion needs
+  *     a derived basis), `hylo` (no basis) is fused. Also every other typed scheme on the same
+  *     workloads — `para` / `zygo` / `mutu` / `histo` on the cata tree, `elgot` on the hylo seed,
+  *     `apo` / `futu` on the ana seed — and every `…M` scheme in `Id`, `Option` and `Eval`
+  *     (forced).
+  *   - **eoDerived** — over `BinD`, whose `Traverse` and `Basis` the macros derive: `cata` / `ana`
+  *     fused with the algebra in a `val`, `para` on the derived basis' own fold loop.
+  *   - **eoFused** — over `BinD` with the algebra / coalgebra written in place: fused, no layer
+  *     built.
   *   - **droste** — the pattern-functor + `Fix[BinF]` encoding (`scheme.cata/ana/hylo`).
   *   - **hand** — plain recursion on `Bin`, the baseline you'd write without either library.
+  *
+  * [[SchemesTiersBench]] sets every eo path side by side, on a balanced tree and a deep spine.
   *
   * Workload is a perfect binary tree of `2^Depth` `Leaf(1)`s (Depth = 12 ⇒ 4096 leaves, 8191
   * nodes). `cata` folds a prebuilt tree to its leaf-sum; `ana` builds the tree from a seed; `hylo`
@@ -51,6 +56,12 @@ class SchemesBench extends JmhDefaults:
   val eoTypedAnaR = Schemes.ana[BinF, Int, Bin](typedBuild)
   val eoDerivedCataG = Schemes.cata(derivedSum)
   val eoDerivedAnaR = Schemes.ana[BinD, Int, Bin](derivedBuild)
+  val eoDerivedParaG = Schemes.para(derivedParaSum)
+
+  // the algebra / coalgebra written in place: fused with no layer built
+  val eoFusedCataG = Schemes.cata[BinD, Bin, Int](derivedSumInPlace)
+  val eoFusedAnaR = Schemes.ana[BinD, Int, Bin](derivedBuildInPlace)
+  val eoFusedHyloG = Schemes.hylo[BinD, Int, Int](derivedBuildInPlace, derivedSumInPlace)
 
   val eoParaG = Schemes.para(sumOf[(Bin, Int)](_._2))
   val eoZygoG = Schemes.zygo(typedSum, sumOf[(Int, Int)](_._2))
@@ -71,9 +82,11 @@ class SchemesBench extends JmhDefaults:
   @Benchmark def eoCata: Int = eoCataG.get(eoTree)
   @Benchmark def eoTypedCata: Int = eoTypedCataG.get(eoTree)
   @Benchmark def eoDerivedCata: Int = eoDerivedCataG.get(eoTree)
+  @Benchmark def eoFusedCata: Int = eoFusedCataG.get(eoTree)
   @Benchmark def drosteCata: Int = drosteCataF(fixTree)
   @Benchmark def handCata: Int = handSum(eoTree)
   @Benchmark def eoTypedPara: Int = eoParaG.get(eoTree)
+  @Benchmark def eoDerivedPara: Int = eoDerivedParaG.get(eoTree)
   @Benchmark def eoTypedZygo: Int = eoZygoG.get(eoTree)
   @Benchmark def eoTypedMutu: Int = eoMutuG.get(eoTree)
   @Benchmark def eoTypedHisto: Int = eoHistoG.get(eoTree)
@@ -90,6 +103,7 @@ class SchemesBench extends JmhDefaults:
   // ----- hylo: build + fold from a seed, fused (no intermediate tree) --------
   @Benchmark def eoHylo: Int = eoHyloG.get(Depth)
   @Benchmark def eoTypedHylo: Int = eoTypedHyloG.get(Depth)
+  @Benchmark def eoFusedHylo: Int = eoFusedHyloG.get(Depth)
   @Benchmark def drosteHylo: Int = drosteHyloF(Depth)
   @Benchmark def handHylo: Int = SchemesFixtures.handHylo(Depth)
   @Benchmark def eoTypedElgot: Int = eoElgotG.get(Depth)
@@ -104,6 +118,7 @@ class SchemesBench extends JmhDefaults:
   @Benchmark def eoAna: Bin = eoAnaR.reverseGet(Depth)
   @Benchmark def eoTypedAna: Bin = eoTypedAnaR.reverseGet(Depth)
   @Benchmark def eoDerivedAna: Bin = eoDerivedAnaR.reverseGet(Depth)
+  @Benchmark def eoFusedAna: Bin = eoFusedAnaR.reverseGet(Depth)
   @Benchmark def drosteAna: Fix[BinF] = drosteAnaF(Depth)
   @Benchmark def handAna: Bin = handBuild(Depth)
   @Benchmark def eoTypedApo: Bin = eoApoR.reverseGet(Depth)

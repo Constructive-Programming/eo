@@ -8,8 +8,14 @@ import data.PSVec
 import optics.{Getter, Plated, Review, Unfold}
 
 /** Recursion schemes over any `Plated[S]`, with no pattern functor: an algebra sees the node and
-  * its children's results as a `PSVec` (an `Array[AnyRef]`-backed vector). Fast, but the children
-  * are indexed by position, so an arity mismatch is a runtime error.
+  * its children's results as a `PSVec` (an `Array[AnyRef]`-backed vector). The children are indexed
+  * by position, so an arity mismatch is a runtime error.
+  *
+  * The layer for recursive types that have a `Plated` and no pattern functor: third-party trees
+  * (circe `Json`, Spark `DataType` / `Row`, kyo `Structure.Value`, zio-schema `DynamicValue`) and
+  * Multiplate families (`plate[A | B]`). For a type you own, prefer the typed [[Schemes]] over a
+  * derived `Basis`: its algebras are checked by the compiler, and its `cata` / `ana` / `hylo` are
+  * fused, several times faster than these, which are never fused.
   *
   * The *fold* schemes ([[cata]] / [[hylo]]) take an algebra `(N, PSVec[R]) => R` — a node plus its
   * already-folded children. The *build* scheme ([[ana]]) takes a [[Coalg]]: a seed yields its child

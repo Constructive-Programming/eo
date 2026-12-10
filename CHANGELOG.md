@@ -147,10 +147,42 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   derived at one of them (`given [N]: Basis[[x] =>> ExprF[N, x], Expr[N]] = Basis.derived`).
   The macros (built on Hearth) generate a class like a hand-written instance, with the fused
   `projectMap` / `embedMap`: the derived `cata` and `ana` match the hand-written fused basis in
-  time and allocation (new `eoDerived*` rows in `SchemesBench`). The derived `Traverse` passes cats' `TraverseTests`, including `foldRight`'s laziness law.
+  time and allocation (new `eoDerived*` rows in `SchemesBench`). The derived `Traverse` passes cats' `TraverseTests`, including `foldRight`'s laziness law. Both work for types declared inside a class instance (a spec class, mdoc's wrapper), reaching each case through the instance.
 - **schemes: `Basis#prism[C]`**, the prism from `S` onto one case `C` of its layer:
   `TermF.basis.prism[AddF[Term]]` is `basis.iso.andThen(prism[TermF[Term], AddF[Term]])` built
   in one step.
+- **schemes: fused `cata` / `ana` / `hylo`, and direct loops on a derived basis.**
+  `Schemes.cata`, `ana` and `hylo` are now `inline`: a macro (`FuseMacro`) writes each call as
+  one recursive method over the input, the way the scheme would be written by hand, and hands a
+  subtree deeper than 512 levels to the heap engine, so it stays stack-safe. An algebra written
+  in place (`Schemes.cata(Unfold.algebra { case … })`) is matched at compile time against the node
+  the fold has in hand (case-of-known-constructor), so no layer is built; a coalgebra written in
+  place has each layer it returns made straight into the node (`ana`) or handed to the algebra
+  (`hylo`). `cata` / `ana` fuse over a derived basis only; over a hand-written basis, or with an
+  abstract `F`, they run the engine as before. The derived basis also gains its own recursive
+  fold and build loops, which every other fold and build over it runs (`para`, `zygo`, `mutu`,
+  `histo`, `apo`, `futu`). The new `SchemesTiersBench` prices every path a call can take (fused
+  with the algebra in place, fused with it in a `val`, generic `F`, hand-written basis, untyped,
+  plain recursion) on a balanced tree and on a spine 4 096 levels deep. Balanced, fused against
+  plain recursion: `cata` 19 µs / 0 B vs 18 µs / 0 B (hand-written basis: 56 µs / 165 KB), `hylo`
+  18 µs / 0 B vs 17 µs / 0 B, `ana` 28 µs / 164 KB vs 26 µs / 164 KB. On the spine every eo path
+  runs mostly on its heap machine, four to fifteen times plain recursion. The pure heap engine is
+  rewritten (`HeapStack.run`): no object per open node, no phase machine, and each child's result
+  written over the child's slot. It is an `inline` walk with `open` / `close` inlined, after
+  FArray's playbook: a fused scheme gets its own copy at the call site, so its calls stay
+  monomorphic and an `Int`, `Long` or `Double` result is kept as raw bits on a primitive stack,
+  never boxed; it folds each deep node with the algebra matched in place again (`ana`: makes the
+  node from the coalgebra's layer). Each thread reuses the engine's arrays from run to run (up to
+  16 384 slots; a run started inside another's algebra takes fresh ones), and where every case's
+  child count is known a frame keeps one mark, not two. The other paths share one copy; a derived basis pushes a
+  node's children straight from its fields and rebuilds through its `projectMap` / `embedMap`. On
+  the spine, fused `cata` went from 223 µs / 527 KB to 66 µs / 0 B (untyped: 120 µs), `hylo`
+  from 226 µs / 583 KB to 93 µs / 199 KB, `ana` from 236 µs / 691 KB to 123 µs / 363 KB.
+  `SchemesBench` gains
+  `eoFusedCata`, `eoFusedHylo`, `eoFusedAna` and `eoDerivedPara`. The fused schemes need Hearth at
+  compile time, which eo-schemes already brings in. The docs now set the two layers apart by the
+  types they serve: typed `Schemes` for recursive types you own, `Schemes.untyped` for types that
+  only have a `Plated` (third-party trees, Multiplate families).
 - **docs:** cookbook page *Recursive codecs and validation*: a parse / render prism from
   `hyloM` and `cata`, constructor prisms from `basis.prism`, and `transformC`.
 
