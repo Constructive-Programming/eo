@@ -128,9 +128,8 @@ object Basis:
       */
     def rebuilt(parent: S, next: () => Any): S =
       B.embed.embed(F.map(B.project.read(parent))(_ => next().asInstanceOf[S]))
-    Plated.fromChildren[S](
+    Plated.derived[S](
       s => Children.fromTraverse(B.project.read(s)),
-      (parent, kids) => rebuilt(parent, kids.iterator.next),
       (s, g) => B.embed.embed(B.projectMap(s, g)),
       (parent, kids) => rebuilt(parent, kids.iterator.next),
       s => PSVec.from(B.project.read(s)).unsafeShareableArray,
