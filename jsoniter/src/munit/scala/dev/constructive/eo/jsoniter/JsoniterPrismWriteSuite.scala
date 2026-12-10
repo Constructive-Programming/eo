@@ -60,6 +60,7 @@ class JsoniterPrismWriteSuite extends munit.DisciplineSuite:
         new ConditionalTraversalTests[JsonSlice, JsoniterFailure, Long]:
           val laws = new ConditionalTraversalLaws[JsonSlice, JsoniterFailure, Long]:
             val traversal = JsoniterTraversal.path[Long]("$.items[*].n", m).inPlace
+            override def elementRefusals(s: JsonSlice) = Some(itemRefusals(s, m))
         .fallibleTraversal,
       )
   }
@@ -188,4 +189,76 @@ class JsoniterPrismWriteSuite extends munit.DisciplineSuite:
     assertEquals(lenientRoot.raw.conditionalMode, ConditionalMode.Lenient)
     assertEquals(lenientRoot.inPlace.conditionalMode, ConditionalMode.Lenient)
     assertEquals(idP.inPlace.raw.conditionalMode, ConditionalMode.Strict)
+  }
+
+  // covers: a malformed array element is ONE refusal — the element walk reports it, and the
+  //   array loop that then fails to skip it does not report it again
+  test("a malformed element is reported once") {
+    val each = JsoniterTraversal.path[Long]("$[*]")
+    assertEquals(
+      each.replace(0L)(bytes("[1, tru]")).refusals,
+      List(JsoniterFailure.Malformed(List(PathStep.Wildcard))),
+    )
+    assertEquals(
+      JsoniterTraversal.path[Long]("$[*].a").replace(0L)(bytes("""[{"a":1}, tru]""")).refusals,
+      List(JsoniterFailure.WrongShape(List(PathStep.Wildcard, PathStep.Field("a")))),
+    )
+    // The element's own walk found its focus, then the element turns out truncated: still refused.
+    assertEquals(
+      JsoniterTraversal.path[Long]("$[*].a").replace(0L)(bytes("""[{"a":1,""")).refusals,
+      List(JsoniterFailure.Malformed(List(PathStep.Wildcard))),
+    )
+  }
+
+  // covers: traversal `create`'s branches — a strict miss (prefix and per element) refuses with
+  //   exactly where it missed, a lenient one returns the input itself, an empty array writes
+  //   nothing, a refused encode refuses the whole write, and the in-place face splices a slice at a
+  //   non-zero offset into a fresh array without touching the source
+  test("traversal create: strict / lenient misses, empty array, refused encode, in place") {
+    val each = JsoniterTraversal.path[Long]("$.items[*].n")
+    val noItems = bytes("""{"other":1}""")
+    val oneMiss = bytes("""{"items":[{"n":1},{}]}""")
+    assertEquals(
+      each.create(7L)(noItems).refusals,
+      List(JsoniterFailure.PathMissing(List(PathStep.Field("items")))),
+    )
+    assertEquals(
+      each.create(7L)(oneMiss).refusals,
+      List(
+        JsoniterFailure.PathMissing(
+          List(PathStep.Field("items"), PathStep.Wildcard, PathStep.Field("n"))
+        )
+      ),
+    )
+    val lenient = each.withConditionalMode(ConditionalMode.Lenient)
+    assert(lenient.create(7L)(noItems) == noItems) // by reference
+    assertEquals(str(lenient.create(7L)(oneMiss).written), """{"items":[{"n":7},{}]}""")
+    val empty = bytes("""{"items":[]}""")
+    assert(each.create(7L)(empty) == empty) // by reference
+    JsoniterTraversal
+      .path[Even]("$.items[*].n")
+      .create(Even(5))(bytes("""{"items":[{"n":2}]}"""))
+      .refusals match
+      case List(JsoniterFailure.EncodeRefused(_, cause)) => assertEquals(cause.getMessage, "odd: 5")
+      case other => fail(s"expected EncodeRefused, got $other")
+
+    val buffer = bytes("""xx{"items":[{"n":1},{"n":2}]}yy""")
+    val before = buffer.clone()
+    val written = each.inPlace.create(7L)(JsonSlice(buffer, 2, buffer.length - 4)).written
+    assertEquals(written, slice("""{"items":[{"n":7},{"n":7}]}"""))
+    assertEquals(written.offset, 0)
+    assert(!(written.array eq buffer))
+    assertEquals(buffer.toSeq, before.toSeq)
+    assertEquals(
+      each.inPlace.create(7L)(JsonSlice(oneMiss)).refusals,
+      each.create(7L)(oneMiss).refusals,
+    )
+  }
+
+  // covers: `JsoniterFailure` has a cats `Eq`, as eo-circe's and eo-avro's failures do
+  test("JsoniterFailure: cats Eq resolves, for a chain of failures too") {
+    import cats.syntax.eq.*
+    val f = JsoniterFailure.PathMissing(List(PathStep.Field("a")))
+    assert(cats.data.NonEmptyChain.one(f) === cats.data.NonEmptyChain.one(f))
+    assert(f =!= JsoniterFailure.WrongShape(List(PathStep.Field("a"))))
   }

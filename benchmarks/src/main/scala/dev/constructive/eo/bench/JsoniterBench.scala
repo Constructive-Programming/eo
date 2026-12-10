@@ -24,7 +24,9 @@ import fixture.DomainJsoniter.Written
   *     so this is the case where the gap is narrowest.
   *   - **miss `$.customer.absent`** — eo-jsoniter only. A typed circe codec can't drill a
   *     non-existent field, so there's no honest circe peer; this row is the byte-walker's own
-  *     hit-vs-miss cost, not a cross-library comparison.
+  *     hit-vs-miss cost, not a cross-library comparison. `jMiss` is `Lenient`, `jMissStrict` the
+  *     default `Strict` (a read builds no rejection in either), and `jSumAbsentStrict` a strict
+  *     traversal fold over `$.lines[*].absent`, every element a miss.
   *   - **`.replace` / `.modify` `$.id`** — jsoniter splices the byte span; eo-circe modifies the
   *     AST and re-emits via `noSpaces`. A jsoniter write returns `Conditional[JsoniterFailure,
   *     Array[Byte]]`: the new document, or the `Rejection` saying why it was refused.
@@ -75,6 +77,14 @@ class JsoniterBench extends JmhDefaults:
   // ---- miss $.customer.absent (eo-jsoniter only — see scaladoc) -----
 
   @Benchmark def jMiss: Long = DomainJsoniter.absentPrism.foldMap(identity[Long])(bytes)
+
+  // The same read miss in the default `Strict` mode: a read pays for no write's rejection.
+  @Benchmark def jMissStrict: Long =
+    DomainJsoniter.absentPrismStrict.foldMap(identity[Long])(bytes)
+
+  // A strict traversal read where every element misses.
+  @Benchmark def jSumAbsentStrict: Long =
+    DomainJsoniter.absentTraversalStrict.foldMap(identity[Long])(bytes)
 
   // ---- .replace / .modify $.id --------------------------------------
 

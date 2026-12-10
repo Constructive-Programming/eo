@@ -21,7 +21,7 @@ import dev.constructive.eo.generics.MacroSelectors
   *     JsoniterPrism.inPlace[Person].field(_.address).field(_.street)
   * }}}
   */
-object JsoniterPrismMacro:
+private[jsoniter] object JsoniterPrismMacro:
 
   // ---- `JsoniterPrism.path` / `JsoniterTraversal.path` ----------------
   //
