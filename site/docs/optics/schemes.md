@@ -97,13 +97,37 @@ import TreeF.{LeafF, NodeF}
 (`Node` with `NodeF`), or of the same name. Paired cases list the same fields in the same order:
 
 - where the type has itself, the functor has `A`;
-- where the type has `G[Tree]`, the functor has `G[A]`, for any `G` with a `Traverse` (`List`,
-  `Option`, `Vector`, …);
+- where the type builds on itself with type constructors that each have a `Traverse`, the
+  functor has the same type with `A` in its place: `List[Tree]` and `List[A]`, but also
+  `List[Option[Tree]]`, `Either[String, Tree]` or `(Int, Tree)`;
 - every other field has the same type in both.
 
 Anything else is a compile error that names the field. `Basis.traverse` reads the same three
-shapes off the functor alone. Both work on enums, sealed traits (case objects included) and a
-single case class.
+shapes off the functor alone, composing the containers' `Traverse` instances for a nested field.
+Both work on enums, sealed traits (case objects included) and a single case class.
+
+A functor with more type parameters is derived at one of them, the way a recursive type with its
+own parameters needs:
+
+```scala
+enum Expr[N]:
+  case Lit(n: N)
+  case Add(l: Expr[N], r: Expr[N])
+
+enum ExprF[N, +A]:
+  case LitF[N](n: N) extends ExprF[N, Nothing]
+  case AddF(l: A, r: A)
+
+object ExprF:
+  given [N]: Traverse[[x] =>> ExprF[N, x]] = Basis.traverse
+  given [N]: Basis[[x] =>> ExprF[N, x], Expr[N]] = Basis.derived
+```
+
+The macros write a class each, as a hand-written instance would be: `projectMap` / `embedMap` are
+fused, and `traverse` builds each case with one `mapN`. In `SchemesBench` (the `eoDerived*` rows)
+a derived `cata` matches the hand-written basis and a derived `ana` allocates the same but runs
+about 15% slower: its `embedMap` is the same match, and the difference is in how the JIT inlines
+the recursion around it.
 
 ### Writing them by hand
 

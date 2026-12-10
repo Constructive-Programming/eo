@@ -81,17 +81,23 @@ object Basis:
     * }}}
     * Each case of `S` pairs with the case of `F` named the same plus `F` (`Add` with `AddF`), or
     * named the same. Paired cases have the same fields in the same order: where `S` has an `S`, `F`
-    * has `A`; where `S` has a `G[S]`, `F` has `G[A]` (`List`, `Option`, … any `G` with a
-    * `Traverse`); every other field has the same type in both. A mismatch is a compile error naming
-    * the field. `projectMap` and `embedMap` come fused: a fold builds one layer per node and a
-    * build one node. Needs `F`'s `Foldable` (the derived `Traverse` serves).
+    * has `A`; where `S` builds on `S` with type constructors that each have a `Traverse`
+    * (`List[S]`, `List[Option[S]]`, `Either[String, S]`, `(Int, S)`), `F` has the same type with
+    * `A` for `S`; every other field has the same type in both. A mismatch is a compile error naming
+    * the field. A functor with more type parameters is derived at one of them:
+    * `given [N]: Basis[[x] =>> ExprF[N, x], Expr[N]] = Basis.derived`.
+    *
+    * The macro writes a class like a hand-written instance: `projectMap` and `embedMap` come fused,
+    * so a fold builds one layer per node and a build one node, with no function object in between.
+    * Needs `F`'s `Foldable` (the derived `Traverse` serves).
     */
   inline def derived[F[_], S](using F: Foldable[F]): Basis[F, S] = ${ BasisMacro.basis[F, S]('F) }
 
-  /** The `Traverse[F]` of a pattern functor, written by a macro. A field of type `A` is a child, a
-    * field of type `G[A]` holds children through `G`'s own `Traverse`, and any other field is
-    * carried over unchanged; a case with no children is returned as is by `map`. Children are
-    * visited in field order.
+  /** The `Traverse[F]` of a pattern functor, written by a macro. A field of type `A` is a child; a
+    * field that builds on `A` with type constructors (`List[Option[A]]`, `Either[E, A]`) holds
+    * children through their `Traverse` instances, composed, and any other field is carried over
+    * unchanged; a case with no children is returned as is by `map`. Children are visited in field
+    * order.
     */
   inline def traverse[F[_]]: Traverse[F] = ${ BasisMacro.traverse[F] }
 

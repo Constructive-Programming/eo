@@ -23,8 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `given Basis[TermF, Term] = Basis.derived`). Cases pair by name (`Add` with `AddF`, or the
   same name); a field that is `S`, `G[S]` (any `G` with a `Traverse`) or neither must be `A`,
   `G[A]` or the same type in the functor, and anything else is a compile error naming the field.
-  The derived basis has the fused `projectMap` / `embedMap`: it allocates what a hand-written
-  fused one does (new `eoDerived*` rows in `SchemesBench`). The derived `Traverse` passes cats'
+  `G` may be any chain of type constructors that each have a `Traverse`, of any arity:
+  `List[Option[A]]`, `Either[String, A]`, `(Int, A)`. A functor with more type parameters is
+  derived at one of them (`given [N]: Basis[[x] =>> ExprF[N, x], Expr[N]] = Basis.derived`).
+  The macros (built on Hearth) generate a class like a hand-written instance, with the fused
+  `projectMap` / `embedMap` (new `eoDerived*` rows in `SchemesBench`): a derived `cata` matches
+  the hand-written fused basis in time and allocation, a derived `ana` in allocation, with about
+  15% more time from how the JIT inlines the recursion around the same `embedMap` match. The derived `Traverse` passes cats'
   `TraverseTests`, including `foldRight`'s laziness law.
 - **schemes: `Basis#prism[C]`**, the prism from `S` onto one case `C` of its layer:
   `TermF.basis.prism[AddF[Term]]` is `basis.iso.andThen(prism[TermF[Term], AddF[Term]])` built

@@ -20,8 +20,8 @@ private[schemes] object BasisMacro:
 /** Hearth reads the types: a sum's cases (nested sealed types flattened), each case's type with the
   * parent's arguments carried over (`LitF[N]` for `ExprF[N, A]`), singletons, the pattern match
   * over the cases and the constructor calls. Field types come from `memberType`, which substitutes
-  * the case's own type parameters; the derived functions are reflect `Lambda`s with explicit
-  * owners.
+  * the case's own type parameters. The output is a local class overriding the instance's methods
+  * directly (see `instance`), so a derived call costs what a hand-written one does.
   */
 final private class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsScala3(using q):
   import quotes.reflect.*
@@ -172,6 +172,65 @@ final private class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsScal
       (meth, ps) => body(meth, ps.map(_.asInstanceOf[Term])).changeOwner(meth),
     )
 
+  /** `{ class $Derived extends parent { override def …; … }; new $Derived }`: each `(name, params,
+    * body)` overrides the parent's method of that name, polymorphic or not, the way a hand-written
+    * instance would, so a derived call costs what a hand-written one does. The body sees the
+    * method's term parameters cast to `params` (types over `Any`); its result is cast back.
+    */
+  private def instance(
+      parent: TypeRepr,
+      args: List[Term],
+      defs: List[(String, List[TypeRepr], (Symbol, List[Term]) => Term)],
+  ): Term =
+    val pcls = parent.typeSymbol
+    val trait_ = pcls.flags.is(Flags.Trait)
+    def member(name: String) = pcls.methodMember(name).head
+    def flags(name: String) =
+      if member(name).flags.is(Flags.Protected) then Flags.Override | Flags.Protected
+      else Flags.Override
+    val cls = Symbol.newClass(
+      Symbol.spliceOwner,
+      "$Derived",
+      _ => if trait_ then List(TypeRepr.of[Object], parent) else List(parent),
+      c =>
+        defs.map((n, _, _) =>
+          Symbol.newMethod(c, n, parent.memberType(member(n)), flags(n), Symbol.noSymbol)
+        ),
+      None,
+      Flags.Final,
+      Symbol.noSymbol,
+      Nil,
+    )
+    def result(t: TypeRepr, targs: List[TypeRepr]): TypeRepr = t match
+      case pt: PolyType   => result(pt.appliedTo(targs), Nil)
+      case mt: MethodType => result(mt.resType, targs)
+      case r              => r
+    val methods = defs.map { (n, params, body) =>
+      val m = cls.declaredMethod(n).head
+      DefDef(
+        m,
+        argss =>
+          val targs = argss.flatten.collect { case t: TypeTree => t.tpe }
+          val terms = argss.flatten.collect { case t: Term => t }
+          val cast_ = terms.zipAll(params, terms.head, any).take(terms.size).map(cast)
+          Some(cast(body(m, cast_), result(parent.memberType(member(n)), targs)).changeOwner(m))
+      )
+    }
+    def init(t: TypeRepr, args: List[Term]) =
+      val ctor = t.typeSymbol.primaryConstructor
+      ctor
+        .paramSymss
+        .filterNot(_.exists(_.isTypeParam))
+        .foldLeft(Select(New(Inferred(t)), ctor).appliedToTypes(t.typeArgs)) { (t, ps) =>
+          if ps.isEmpty then t.appliedToNone else t.appliedToArgs(args)
+        }
+    val parents =
+      if trait_ then List(init(TypeRepr.of[Object], Nil), Inferred(parent))
+      else List(init(parent, args))
+    val made =
+      Typed(Apply(Select(New(TypeIdent(cls)), cls.primaryConstructor), Nil), Inferred(parent))
+    Block(List(ClassDef(cls, parents, methods)), made)
+
   /** `scrut match { case x: C => body(C, x) … }` over `t`'s cases (Hearth's `matchOn`, nested
     * sealed types matched again inside), or the body alone when `t` is a single case class.
     */
@@ -246,57 +305,56 @@ final private class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsScal
       (c.name, field) -> ValDef(sym, Some(term(s).changeOwner(sym)))
     (defs.map(_._2), defs.map((k, d) => k -> Ref(d.symbol)).toMap)
 
+  /** What both derivations start from: `F`'s classified cases, `F[Any]`, and the hoisted vals. */
+  final case class Setup(
+      kinded: List[(Case, List[Kind])],
+      fOf: TypeRepr => TypeRepr,
+      fAny: TypeRepr,
+      vals: List[ValDef],
+      traverses: Map[(String, String), Term],
+  )
+
+  private def setup[F[_]](using scala.quoted.Type[F]): Setup =
+    val Functor(kinded, fOf) = functor[F]
+    val (vals, traverses) = hoist(kinded)
+    Setup(kinded, fOf, fOf(any), vals, traverses)
+
   // ----- Traverse ----------------------------------------------------------------------------
 
   def traverse[F[_]](using scala.quoted.Type[F]): Expr[Traverse[F]] =
-    val Functor(kinded, fOf) = functor[F]
-    val fAny = fOf(any)
-    val (vals, traverses) = hoist(kinded)
+    val Setup(kinded, _, fAny, vals, traverses) = setup[F]
     val anyCases = casesOf(fAny, "pattern functor")
     val kinds = kinded.map((c, ks) => c.name -> ks).toMap
-    val owner = Symbol.spliceOwner
     def fields(c: Case) = c.fields.map(_._1).zip(kinds(c.name))
     def slots(c: Case) = fields(c).filter(_._2 != Kind.Const)
     def via(c: Case, field: String) = traverses((c.name, field))
 
-    val map = lambda(owner, List(fAny, TypeRepr.of[Any => Any]), fAny) { (_, ps) =>
-      val fa = ps(0)
-      val f = ps(1)
-      dispatch(fa, fAny, anyCases, fAny) { (c, x) =>
-        if slots(c).isEmpty then fa
-        else
-          make(
-            c,
-            fields(c).map {
-              case (field, Kind.Const) => get(x, field)
-              case (field, Kind.Rec)   => call(f, get(x, field))
-              case (field, _)          => op("map", via(c, field), get(x, field), f)
-            },
-          )
-      }
-    }
+    /** One term per field of `c` holding `A`: `rec` of a child, `inner` of a container's. */
+    def each(c: Case, x: Term)(rec: Term => Term, inner: (Term, Term) => Term): List[Term] =
+      slots(c).map((field, k) =>
+        if k == Kind.Rec then rec(get(x, field)) else inner(via(c, field), get(x, field))
+      )
 
-    val traverse = lambda(
-      owner,
-      List(fAny, TypeRepr.of[Any => Any], TypeRepr.of[Applicative[DerivedOps.Ap]]),
-      any,
-    ) { (m, ps) =>
-      val fa = ps(0)
-      val f = ps(1)
-      val g = ps(2)
+    /** A new `c` from one value per field holding `A`; the constants are copied from `x`. */
+    def fill(c: Case, x: Term, values: List[Term]): Term =
+      val it = values.iterator
+      make(c, fields(c).map((fld, k) => if k == Kind.Const then get(x, fld) else it.next()))
+
+    val map = (_: Symbol, ps: List[Term]) =>
+      dispatch(ps(0), fAny, anyCases, fAny) { (c, x) =>
+        if slots(c).isEmpty then ps(0)
+        else fill(c, x, each(c, x)(call(ps(1), _), op("map", _, _, ps(1))))
+      }
+
+    val traverse = (m: Symbol, ps: List[Term]) =>
+      val List(fa, f, g) = ps.take(3): @unchecked
       dispatch(fa, fAny, anyCases, any) { (c, x) =>
-        val effects = slots(c).map {
-          case (field, Kind.Rec) => call(f, get(x, field))
-          case (field, _)        => op("traverse", via(c, field), get(x, field), f, g)
-        }
+        val effects = each(c, x)(call(f, _), op("traverse", _, _, f, g))
         effects.size match
           case 0           => Select.unique(g, "pure").appliedToType(any).appliedTo(fa)
           case n if n > 22 => fail(s"case ${c.name} has more than 22 fields holding A")
           case n           =>
-            val rebuild = lambda(m, List.fill(n)(any), any) { (_, params) =>
-              val it = params.iterator
-              make(c, fields(c).map((fld, k) => if k == Kind.Const then get(x, fld) else it.next()))
-            }
+            val rebuild = lambda(m, List.fill(n)(any), any)((_, params) => fill(c, x, params))
             val method = n match
               case 1 => "map"
               case 2 => "map2"
@@ -307,9 +365,8 @@ final private class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsScal
               .appliedToArgs(effects)
               .appliedTo(rebuild)
       }
-    }
 
-    val foldLeft = lambda(owner, List(fAny, any, TypeRepr.of[(Any, Any) => Any]), any) { (_, ps) =>
+    val foldLeft = (_: Symbol, ps: List[Term]) =>
       val fa = ps(0)
       val b = ps(1)
       val f = ps(2)
@@ -319,37 +376,36 @@ final private class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsScal
           case (acc, (field, _))        => op("foldLeft", via(c, field), get(x, field), acc, f)
         }
       }
-    }
 
     val evalAny = TypeRepr.of[Eval[Any]]
-    val foldRight =
-      lambda(owner, List(fAny, evalAny, TypeRepr.of[(Any, Eval[Any]) => Eval[Any]]), evalAny) {
-        (_, ps) =>
-          val fa = ps(0)
-          val lb = ps(1)
-          val f = ps(2)
-          dispatch(fa, fAny, anyCases, evalAny) { (c, x) =>
-            // Every step but the last gets the rest of the fold deferred, so an `f` that never
-            // forces its second argument stops the fold there (cats' `foldRight` laziness law).
-            slots(c).foldRight(lb) {
-              case ((field, k), rest) =>
-                val later = if rest eq lb then rest else defer(rest)
-                k match
-                  case Kind.Rec => call(f, get(x, field), later)
-                  case _        => op("foldRight", via(c, field), get(x, field), later, f)
-            }
-          }
+    val foldRight = (_: Symbol, ps: List[Term]) =>
+      val fa = ps(0)
+      val lb = ps(1)
+      val f = ps(2)
+      dispatch(fa, fAny, anyCases, evalAny) { (c, x) =>
+        // Every step but the last gets the rest of the fold deferred, so an `f` that never
+        // forces its second argument stops the fold there (cats' `foldRight` laziness law).
+        slots(c).foldRight(lb) {
+          case ((field, k), rest) =>
+            val later = if rest eq lb then rest else defer(rest)
+            k match
+              case Kind.Rec => call(f, get(x, field), later)
+              case _        => op("foldRight", via(c, field), get(x, field), later, f)
+        }
       }
 
-    val built = '{
-      new DerivedTraverse[F](
-        ${ map.asExprOf[(F[Any], Any => Any) => F[Any]] },
-        ${ traverse.asExprOf[(F[Any], Any => Any, Applicative[DerivedOps.Ap]) => Any] },
-        ${ foldLeft.asExprOf[(F[Any], Any, (Any, Any) => Any) => Any] },
-        ${ foldRight.asExprOf[(F[Any], Eval[Any], (Any, Eval[Any]) => Eval[Any]) => Eval[Any]] },
-      )
-    }
-    Block(vals, built.asTerm).asExprOf[Traverse[F]]
+    val fn = TypeRepr.of[Any => Any]
+    val built = instance(
+      TypeRepr.of[Traverse].appliedTo(TypeRepr.of[F]),
+      Nil,
+      List(
+        ("map", List(fAny, fn), map),
+        ("traverse", List(fAny, fn, TypeRepr.of[Applicative[DerivedOps.Ap]]), traverse),
+        ("foldLeft", List(fAny, any, TypeRepr.of[(Any, Any) => Any]), foldLeft),
+        ("foldRight", List(fAny, evalAny, TypeRepr.of[(Any, Eval[Any]) => Eval[Any]]), foldRight),
+      ),
+    )
+    Block(vals, built).asExprOf[Traverse[F]]
 
   // ----- Basis -------------------------------------------------------------------------------
 
@@ -357,9 +413,7 @@ final private class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsScal
       foldable: Expr[Foldable[F]]
   )(using scala.quoted.Type[F], Type[S]): Expr[Basis[F, S]] =
     val s = TypeRepr.of[S]
-    val Functor(kinded, fOf) = functor[F]
-    val fAny = fOf(any)
-    val (vals, traverses) = hoist(kinded)
+    val Setup(kinded, fOf, fAny, vals, traverses) = setup[F]
     val sCases = casesOf(s, "recursive type")
     val anyCases = casesOf(fAny, "pattern functor").map(c => c.name -> c).toMap
     val atS = casesOf(fOf(s), "pattern functor").map(c => c.name -> c).toMap
@@ -388,16 +442,14 @@ final private class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsScal
     kinded.filterNot((fc, _) => pairs.exists(_._2.name == fc.name)).foreach { (fc, _) =>
       fail(s"${sh(fAny)}'s case ${fc.name} has no case in ${sh(s)}")
     }
-    val owner = Symbol.spliceOwner
 
-    /** `f` (when `mapped`) applied to each child: plain, or through the field's `Traverse`. */
-    def walk(mapped: Boolean, in: TypeRepr, out: TypeRepr, fn: TypeRepr)(
-        body: (Term, Term => Term, (Term, Term) => Term) => Term
+    /** `f` (when given) applied to each child: plain, or through the field's `Traverse`. */
+    def walk(mapped: Boolean)(body: (Term, Term => Term, (Term, Term) => Term) => Term)(
+        @annotation.unused m: Symbol,
+        ps: List[Term],
     ): Term =
-      lambda(owner, if mapped then List(in, fn) else List(in), out) { (_, ps) =>
-        val f = ps.lift(1)
-        body(ps(0), v => f.fold(v)(call(_, v)), (t, v) => f.fold(v)(op("map", t, v, _)))
-      }
+      val f = if mapped then Some(ps(1)) else None
+      body(ps(0), v => f.fold(v)(call(_, v)), (t, v) => f.fold(v)(op("map", t, v, _)))
 
     def projectBody(sv: Term, rec: Term => Term, within: (Term, Term) => Term): Term =
       dispatch(sv, s, sCases, fAny) { (sc, x) =>
@@ -429,18 +481,15 @@ final private class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsScal
         )
       }
 
-    val toS = TypeRepr.of[Function1].appliedTo(List(any, s))
-    val project = walk(false, s, fAny, any)(projectBody)
-    val embed = walk(false, fAny, s, any)(embedBody)
-    val projectMap = walk(true, s, fAny, TypeRepr.of[Any => Any])(projectBody)
-    val embedMap = walk(true, fAny, s, toS)(embedBody)
-
-    val built = '{
-      new DerivedBasis[F, S](
-        ${ project.asExprOf[S => F[Any]] },
-        ${ embed.asExprOf[F[Any] => S] },
-        ${ projectMap.asExprOf[(S, Any => Any) => F[Any]] },
-        ${ embedMap.asExprOf[(F[Any], Any => S) => S] },
-      )(using $foldable)
-    }
-    Block(vals, built.asTerm).asExprOf[Basis[F, S]]
+    val fn = TypeRepr.of[Any => Any]
+    val built = instance(
+      TypeRepr.of[DerivedBasis].appliedTo(List(TypeRepr.of[F], s)),
+      List(foldable.asTerm),
+      List(
+        ("projectAny", List(s), walk(false)(projectBody)),
+        ("embedAny", List(fAny), walk(false)(embedBody)),
+        ("projectMap", List(s, fn), walk(true)(projectBody)),
+        ("embedMap", List(fAny, fn), walk(true)(embedBody)),
+      ),
+    )
+    Block(vals, built).asExprOf[Basis[F, S]]

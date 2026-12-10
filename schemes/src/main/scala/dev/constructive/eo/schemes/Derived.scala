@@ -3,60 +3,24 @@ package schemes
 
 import scala.annotation.publicInBinary
 
-import cats.{Applicative, Eval, Foldable, Functor, Traverse}
+import cats.{Applicative, Eval, Foldable, Traverse}
 
 import optics.{Fold, ForgetFold, Unfold}
 
-/** The `Traverse[F]` that [[Basis.traverse]] derives. The macro writes each operation once, over
-  * `F[Any]`, as one pattern match on `F`'s cases; this class only casts those monomorphic functions
-  * to the polymorphic signatures (the casts are erased).
+/** The parent of the `Basis[F, S]` that [[Basis.derived]] derives. The generated subclass writes
+  * each direction as one pattern match: `projectAny` / `embedAny` here, and overrides of
+  * `projectMap` / `embedMap` that build their one layer or node straight from the input.
   */
-final class DerivedTraverse[F[_]] @publicInBinary private[schemes] (
-    mapAny: (F[Any], Any => Any) => F[Any],
-    traverseAny: (F[Any], Any => Any, Applicative[DerivedOps.Ap]) => Any,
-    foldLeftAny: (F[Any], Any, (Any, Any) => Any) => Any,
-    foldRightAny: (F[Any], Eval[Any], (Any, Eval[Any]) => Eval[Any]) => Eval[Any],
-) extends Traverse[F]:
+abstract class DerivedBasis[F[_], S](using Foldable[F]) extends Basis[F, S]:
 
-  override def map[A, B](fa: F[A])(f: A => B): F[B] =
-    mapAny(fa.asInstanceOf[F[Any]], f.asInstanceOf[Any => Any]).asInstanceOf[F[B]]
+  // `S` and `F[S]` are passed as `Any`, so the generated overrides need no bridge methods.
 
-  def traverse[G[_], A, B](fa: F[A])(f: A => G[B])(using G: Applicative[G]): G[F[B]] =
-    traverseAny(
-      fa.asInstanceOf[F[Any]],
-      f.asInstanceOf[Any => Any],
-      G.asInstanceOf[Applicative[DerivedOps.Ap]],
-    ).asInstanceOf[G[F[B]]]
+  protected def projectAny(s: Any): Any
 
-  def foldLeft[A, B](fa: F[A], b: B)(f: (B, A) => B): B =
-    foldLeftAny(fa.asInstanceOf[F[Any]], b, f.asInstanceOf[(Any, Any) => Any]).asInstanceOf[B]
+  protected def embedAny(fa: Any): Any
 
-  def foldRight[A, B](fa: F[A], lb: Eval[B])(f: (A, Eval[B]) => Eval[B]): Eval[B] =
-    foldRightAny(
-      fa.asInstanceOf[F[Any]],
-      lb,
-      f.asInstanceOf[(Any, Eval[Any]) => Eval[Any]],
-    ).asInstanceOf[Eval[B]]
-
-/** The `Basis[F, S]` that [[Basis.derived]] derives: all four directions are one pattern match
-  * each, and `projectMap` / `embedMap` build their one layer or node straight from the input.
-  */
-final class DerivedBasis[F[_], S] @publicInBinary private[schemes] (
-    projectAny: S => F[Any],
-    embedAny: F[Any] => S,
-    projectMapAny: (S, Any => Any) => F[Any],
-    embedMapAny: (F[Any], Any => S) => S,
-)(using Foldable[F])
-    extends Basis[F, S]:
-
-  val project: ForgetFold[S, F, S] = Fold.coalgebra(projectAny.asInstanceOf[S => F[S]])
-  val embed: Unfold[S, S, F] = Unfold.algebra(embedAny.asInstanceOf[F[S] => S])
-
-  override def projectMap[A](s: S, f: S => A)(using Functor[F]): F[A] =
-    projectMapAny(s, f.asInstanceOf[Any => Any]).asInstanceOf[F[A]]
-
-  override def embedMap[A](fa: F[A], f: A => S)(using Functor[F]): S =
-    embedMapAny(fa.asInstanceOf[F[Any]], f.asInstanceOf[Any => S])
+  val project: ForgetFold[S, F, S] = Fold.coalgebra(s => projectAny(s).asInstanceOf[F[S]])
+  val embed: Unfold[S, S, F] = Unfold.algebra(fs => embedAny(fs).asInstanceOf[S])
 
 /** What derived code calls on a container field `G[A]`, given its `Traverse[G]` as `t`. Every type
   * is erased to `Any`, so the generated code needs no type arguments.
