@@ -13,7 +13,7 @@ extension [S](s: S)
   /** Rewrite the `A` focus inside `s` via the [[CanWrite]] instance in scope: the new `S`, or why
     * the write was refused. `f` may itself refuse by returning a rejection.
     */
-  inline def write[A, E](f: A => Conditional[E, A])(using
+  inline def write[E, A](f: A => Conditional[E, A])(using
       cw: CanWrite[S, E, A]
   ): Conditional[E, S] =
     cw.modify(f)(s)

@@ -42,8 +42,8 @@ object ConditionalFixtures:
     if h < 0 then Conditional.reject(s"negative: $h") else h :: l.tail
 
   /** Head of a list; a `Strict` miss (empty list) is a rejection, a `Lenient` one the list. */
-  def head(mode: ConditionalMode): ConditionalOptional[List[Int], Int, String] =
-    Optional.conditional[List[Int], Int, String](
+  def head(mode: ConditionalMode): ConditionalOptional[List[Int], String, Int] =
+    Optional.conditional[List[Int], String, Int](
       l =>
         l.headOption
           .toRight(if mode == ConditionalMode.Strict then Conditional.reject("empty") else l),
@@ -54,8 +54,8 @@ object ConditionalFixtures:
     * `Affine` carrier: no head (`mode` decides), a head that does not read (a rejection in either
     * mode) and a hit. A write of a negative value is refused.
     */
-  def checkedHead(mode: ConditionalMode): ConditionalOptional[List[Int], Int, String] =
-    Optional.conditional[List[Int], Int, String](
+  def checkedHead(mode: ConditionalMode): ConditionalOptional[List[Int], String, Int] =
+    Optional.conditional[List[Int], String, Int](
       {
         case Nil =>
           Left(if mode == ConditionalMode.Strict then Conditional.reject("empty") else Nil)
@@ -87,8 +87,8 @@ object ConditionalFixtures:
   /** A port number in a string, as a fallible prism: reading fails on anything that is not a port,
     * and building refuses a number out of range. Every miss is a read failure.
     */
-  val port: ConditionalPrism[String, Int, String] =
-    Prism.conditional[String, Int, String](
+  val port: ConditionalPrism[String, String, Int] =
+    Prism.conditional[String, String, Int](
       s => s.toIntOption.filter(validPort).toRight(Conditional.reject(s"not a port: $s")),
       n => if validPort(n) then n.toString else Conditional.reject(s"out of range: $n"),
     )
@@ -96,7 +96,7 @@ object ConditionalFixtures:
   private def validPort(n: Int): Boolean = n >= 0 && n <= 65535
 
   /** A total head-of-pair Optional lifted with `.conditional`: never refuses, lenient on a miss. */
-  val liftedHead: ConditionalOptional[List[Int], Int, String] =
+  val liftedHead: ConditionalOptional[List[Int], String, Int] =
     Optional[List[Int], List[Int], Int, Int](
       l => l.headOption.toRight(l),
       { case (l, h) => h :: l.tail },
@@ -105,7 +105,7 @@ object ConditionalFixtures:
   /** A Prism lifted with `.conditional` (via `Composer[Either, Affine]`): never refuses, lenient on
     * a `Left`.
     */
-  val liftedRight: ConditionalOptional[Either[String, Int], Int, String] =
+  val liftedRight: ConditionalOptional[Either[String, Int], String, Int] =
     Prism[Either[String, Int], Int](
       {
         case Right(i) => Right(i)
@@ -117,17 +117,25 @@ object ConditionalFixtures:
   /** An Iso lifted with `.conditional` (via the Tuple2 fallback composer): always a hit, never
     * refuses.
     */
-  val liftedSwap: ConditionalOptional[(Int, String), (String, Int), String] =
+  val liftedSwap: ConditionalOptional[(Int, String), String, (String, Int)] =
     Iso[(Int, String), (Int, String), (String, Int), (String, Int)](_.swap, _.swap)
       .conditional[String]
 
   /** A fused fallible chain: the total `listLens`, lifted, then the fallible [[head]]. */
-  def composedHead(mode: ConditionalMode): ConditionalOptional[(String, List[Int]), Int, String] =
+  def composedHead(mode: ConditionalMode): ConditionalOptional[(String, List[Int]), String, Int] =
     listLens.conditional[String].andThen(head(mode))
 
   /** [[composedHead]] through the `andThen` overload that implies `.conditional[String]`. */
-  def impliedHead(mode: ConditionalMode): ConditionalOptional[(String, List[Int]), Int, String] =
+  def impliedHead(mode: ConditionalMode): ConditionalOptional[(String, List[Int]), String, Int] =
     listLens.andThen(head(mode))
+
+  /** The `Right` side through an `Option`-shaped prism ([[optics.PickMendPrism]]), then the
+    * fallible [[head]]: the `andThen` overload that implies `.conditional[String]` on a pick prism.
+    */
+  def impliedPickHead(
+      mode: ConditionalMode
+  ): ConditionalOptional[Either[String, List[Int]], String, Int] =
+    Prism.optional[Either[String, List[Int]], List[Int]](_.toOption, Right(_)).andThen(head(mode))
 
   /** [[eachCheckedHead]] through the `andThen` overload that implies `.conditional[String]`. */
   def eachCheckedHeadImplied(mode: ConditionalMode): ConditionalGrid =
@@ -147,8 +155,8 @@ object ConditionalFixtures:
   /** N1: a refused write silently keeps the old focus instead of reporting — its result depends on
     * the focus it replaces.
     */
-  val n1SilentPassThrough: ConditionalOptional[List[Int], Int, String] =
-    Optional.conditional[List[Int], Int, String](
+  val n1SilentPassThrough: ConditionalOptional[List[Int], String, Int] =
+    Optional.conditional[List[Int], String, Int](
       l => l.headOption.toRight(Conditional.reject("empty")),
       (l, h) => if h < 0 then l else h :: l.tail,
     )
@@ -165,26 +173,26 @@ object ConditionalFixtures:
         xb.context.zip(xb.foci.toList).map((old, w) => w.fold(_ => old, identity))
 
   /** N3: refuses every write. */
-  val n3RejectsEverything: ConditionalOptional[List[Int], Int, String] =
-    Optional.conditional[List[Int], Int, String](
+  val n3RejectsEverything: ConditionalOptional[List[Int], String, Int] =
+    Optional.conditional[List[Int], String, Int](
       l => l.headOption.toRight(Conditional.reject("empty")),
       (_, _) => Conditional.reject("refused"),
     )
 
   /** N4: declared `Strict` but passes a miss through — [[head]] in `Lenient` mode. */
-  val n4StrictPassesThrough: ConditionalOptional[List[Int], Int, String] = head(
+  val n4StrictPassesThrough: ConditionalOptional[List[Int], String, Int] = head(
     ConditionalMode.Lenient
   )
 
   /** N5: declared `Lenient` but rejects a miss — [[head]] in `Strict` mode. */
-  val n5LenientRejects: ConditionalOptional[List[Int], Int, String] = head(ConditionalMode.Strict)
+  val n5LenientRejects: ConditionalOptional[List[Int], String, Int] = head(ConditionalMode.Strict)
 
   /** N5, second shape: declared `Lenient` but invents a document on a miss. */
-  val n5LenientInvents: ConditionalOptional[List[Int], Int, String] =
-    Optional.conditional[List[Int], Int, String](l => l.headOption.toRight(List(0)), refuseNegative)
+  val n5LenientInvents: ConditionalOptional[List[Int], String, Int] =
+    Optional.conditional[List[Int], String, Int](l => l.headOption.toRight(List(0)), refuseNegative)
 
   /** N6: ignores a refusal — when the function refuses, it returns the source unchanged. */
-  val n6IgnoresRefusal: ConditionalOptional[List[Int], Int, String] =
+  val n6IgnoresRefusal: ConditionalOptional[List[Int], String, Int] =
     Optional[List[Int], Conditional[String, List[Int]], Int, Conditional[String, Int]](
       l => l.headOption.toRight(Conditional.reject("empty")),
       { case (l, b) => b.fold(_ => l, h => h :: l.tail) },
@@ -203,8 +211,8 @@ object ConditionalFixtures:
           Conditional.rebuildWith(h.b)(a => refuseNegative(h.snd, a))
 
   /** N8: the verdict depends on the focus being replaced — a write may not lower the head. */
-  val n8NoDecrease: ConditionalOptional[List[Int], Int, String] =
-    Optional.conditional[List[Int], Int, String](
+  val n8NoDecrease: ConditionalOptional[List[Int], String, Int] =
+    Optional.conditional[List[Int], String, Int](
       l => l.headOption.toRight(Conditional.reject("empty")),
       (l, h) => if h < l.head then Conditional.reject(s"decrease: $h") else h :: l.tail,
     )
@@ -220,8 +228,8 @@ object ConditionalFixtures:
       case Nil    => Conditional.reject("empty")
 
   /** N10: a write that inserts instead of replacing — the focus is prepended, the old one kept. */
-  val n10Inserts: ConditionalOptional[List[Int], Int, String] =
-    Optional.conditional[List[Int], Int, String](
+  val n10Inserts: ConditionalOptional[List[Int], String, Int] =
+    Optional.conditional[List[Int], String, Int](
       l => l.headOption.toRight(Conditional.reject("empty")),
       (l, h) => if h < 0 then Conditional.reject(s"negative: $h") else h :: l,
     )

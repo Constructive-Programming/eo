@@ -1,5 +1,7 @@
 package dev.constructive.eo.jsoniter
 
+import cats.Eq
+
 /** Why a write through an eo-jsoniter optic was refused: the failures in the
   * [[dev.constructive.eo.data.Rejection]] a write returns.
   *
@@ -52,6 +54,11 @@ enum JsoniterFailure:
   def path: List[PathStep]
 
 object JsoniterFailure:
+
+  /** Structural, as [[equals]]: lets `Eq[NonEmptyChain[JsoniterFailure]]` and cats' `===` resolve,
+    * as for eo-circe's `JsonFailure` and eo-avro's `AvroFailure`.
+    */
+  given Eq[JsoniterFailure] = Eq.fromUniversalEquals
 
   /** Causes compare by class and message: a codec throws a fresh exception per call. */
   private def same(c: Throwable, d: Throwable): Boolean =

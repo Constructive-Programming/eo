@@ -103,7 +103,7 @@ reschedule("retro", Duration.ofMinutes(30))(standup)
 | `CanModifyF[S, A, C]` | `s.modifyF[A](f)` | `s.modifyFP[T, A, B](f)` |
 | `CanPlace[T, B]` | `t.place[B](b)`, `t.transfer[B](f)` | — |
 | `CanTransform[T, D, B]` | `t.transform[B](f)` | `t.transformP[D, B](f)` |
-| `CanWrite[S, E, A]` | `s.write[A, E](f)` | — |
+| `CanWrite[S, E, A]` | `s.write[E, A](f)` | — |
 
 ## The capability × family matrix
 
@@ -173,7 +173,7 @@ with a `ForgetfulFold` instance.
 `CanWrite[S, E, A]` is the capability of a fallible optic (see
 [Writes that can fail](../optics/conditional.md#fallible-optics)): an alias of
 `CanModifyP[S, Conditional[E, S], A, Conditional[E, A]]`, so any fallible optic in scope provides it.
-`s.write[A, E](f)` returns the new `S`, or the `Rejection` saying why the write was refused;
+`s.write[E, A](f)` returns the new `S`, or the `Rejection` saying why the write was refused;
 `f` may itself refuse by returning `Conditional.reject(e)`.
 
 ```scala mdoc:silent

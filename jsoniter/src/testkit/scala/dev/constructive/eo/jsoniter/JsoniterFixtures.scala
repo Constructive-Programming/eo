@@ -115,6 +115,26 @@ object JsoniterFixtures:
     )
     Gen.listOf(item).map(is => slice(is.mkString("""{"tag":"t","items":[""", ",", "]}")))
 
+  /** What the elements of an [[itemsJson]] document refuse on their own under `$.items[*].n`, in
+    * element order — the oracle for `ConditionalTraversalLaws.elementRefusals`. Each element is
+    * read where it lies by the ELEMENT prism `$.n`, and its refusal re-rooted at `$.items[*]`: an
+    * `n` that does not decode in either mode, a missing `n` or a non-object element when strict.
+    */
+  def itemRefusals(s: JsonSlice, m: ConditionalMode): List[JsoniterFailure] =
+    val at = List(PathStep.Field("items"), PathStep.Wildcard)
+    val nP = JsoniterPrism.path[Long]("$.n", m).inPlace
+    JsonPathScanner.findAll(s.array, s.offset, s.until, at).flatMap { span =>
+      nP.to(JsonSlice(s.array, span.start, span.end - span.start))
+        .fold(_.refusals.map(rooted(at, _)), (_, _) => Nil)
+    }
+
+  private def rooted(at: List[PathStep], f: JsoniterFailure): JsoniterFailure = f match
+    case JsoniterFailure.PathMissing(p)      => JsoniterFailure.PathMissing(at ++ p)
+    case JsoniterFailure.WrongShape(p)       => JsoniterFailure.WrongShape(at ++ p)
+    case JsoniterFailure.Malformed(p)        => JsoniterFailure.Malformed(at ++ p)
+    case JsoniterFailure.DecodeFailed(p, c)  => JsoniterFailure.DecodeFailed(at ++ p, c)
+    case JsoniterFailure.EncodeRefused(p, c) => JsoniterFailure.EncodeRefused(at ++ p, c)
+
   /** [[ConditionalWriteLaws]] for an in-place prism. A focus does not read when the scan resolves
     * it and its decode fails.
     */
@@ -124,8 +144,8 @@ object JsoniterFixtures:
         A,
       ], Affine],
       m: ConditionalMode,
-  ): ConditionalWriteLaws[JsonSlice, A, JsoniterFailure] =
-    new ConditionalWriteLaws[JsonSlice, A, JsoniterFailure]:
+  ): ConditionalWriteLaws[JsonSlice, JsoniterFailure, A] =
+    new ConditionalWriteLaws[JsonSlice, JsoniterFailure, A]:
       val optic = p
       val mode = m
 

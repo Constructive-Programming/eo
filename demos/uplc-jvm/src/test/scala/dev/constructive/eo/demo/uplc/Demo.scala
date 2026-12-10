@@ -1,7 +1,5 @@
 package dev.constructive.eo.demo.uplc
 
-import scala.jdk.CollectionConverters.*
-
 import dev.constructive.eo.demo.uplc.validators.{CompiledValidators, Scenarios}
 import java.nio.file.{Files, Paths}
 import org.objectweb.asm.util.{Textifier, TraceMethodVisitor}

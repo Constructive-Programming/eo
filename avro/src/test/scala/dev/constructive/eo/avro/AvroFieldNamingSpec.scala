@@ -33,6 +33,13 @@ object AvroFieldNamingSpec:
     given AvroDecoder[Event] = AvroDecoder.derived
     given AvroSchemaFor[Event] = AvroSchemaFor.derived
 
+  case class Clicks(items: List[Click])
+
+  object Clicks:
+    given AvroEncoder[Clicks] = AvroEncoder.derived
+    given AvroDecoder[Clicks] = AvroDecoder.derived
+    given AvroSchemaFor[Clicks] = AvroSchemaFor.derived
+
 end AvroFieldNamingSpec
 
 /** NT codec for the grouped bytes-face read, derived OUTSIDE the snake_case scope so the DEFAULT
@@ -103,6 +110,27 @@ class AvroFieldNamingSpec extends Specification:
     codecPrism[Click].fields(_.landingPageId, _.clickId).getOption(clickBytes) must beSome(
       (landingPageId = 7, clickId = "abc"): LpAndClick
     )
+  }
+
+  // The traversal twin of the example above: each element's span addresses the parent record, so
+  // its decode must project too, or every element refuses with DecodeFailed.
+  "byte face: .each.fields(...) per-element read and write project by schema name" >> {
+    val codec = summon[AvroCodec[Clicks]]
+    val clicks = Clicks(List(Click("abc", 7), Click("def", 8)))
+    val bytes =
+      AvroSpecFixtures.toBinary(
+        codec.encode(clicks).accepted.asInstanceOf[GenericRecord],
+        codec.schema
+      )
+    val T = codecPrism[Clicks].field(_.items).each.fields(_.landingPageId, _.clickId)
+    val bumped =
+      T.modify(nt => (landingPageId = nt.landingPageId + 1, clickId = nt.clickId.toUpperCase))
+    (T.foldMap(List(_))(bytes) === List[LpAndClick]((7, "abc"), (8, "def")))
+      .and(
+        codecPrism[Clicks].getOption(bumped(bytes).accepted) must beSome(
+          Clicks(List(Click("ABC", 8), Click("DEF", 9)))
+        )
+      )
   }
 
   // `.fieldNamed`'s two verdicts — a name the schema HAS builds and reads, a name it LACKS is

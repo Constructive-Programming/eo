@@ -1280,7 +1280,7 @@ writes. Reads are unchanged.
 | `WholeRecordBuilder.toRecord(a): GenericData.Record` | `toRecord(a): Conditional[Throwable, GenericData.Record]` |
 | `SchemaById = Int => Schema` (may throw) | `Int => Either[Throwable, Schema]`; wrap a throwing lookup in `SchemaById.catching` |
 | `.json` / `.avro` faces writing `Json` / bytes | writing `Conditional[…Failure, Json]` / `Conditional[…Failure, Array[Byte]]` |
-| `CanModify[Array[Byte], A]` evidence from an `AvroPrism` | `CanWrite[Array[Byte], AvroFailure, A]` (`t.write[A, AvroFailure](f)`) |
+| `CanModify[Array[Byte], A]` evidence from an `AvroPrism` | `CanWrite[Array[Byte], AvroFailure, A]` (`t.write[AvroFailure, A](f)`) |
 
 ## Migrating a codec-first model (optics-as-evidence)
 
@@ -1310,7 +1310,7 @@ import dev.constructive.eo.avro.AvroPrism
 // String street can be rewritten inside a T, by a write that may be
 // refused for a reason E.
 def upgradeStreet[T, E](t: T)(using CanWrite[T, E, String]): Conditional[E, T] =
-  t.write[String, E](_.toUpperCase)
+  t.write[E, String](_.toUpperCase)
 
 // The drilled prism IS the capability evidence for T = Array[Byte]
 // (one optic given per (S, A) pair — the coherence rule applies):
@@ -1319,7 +1319,7 @@ given AvroPrism[String] = streetP
 
 ```scala mdoc
 upgradeStreet(incomingBytes).map(_.length)   // T = Array[Byte]; no Person materialised
-incomingBytes.write[String, AvroFailure](_.toUpperCase).map(streetP.getOption)
+incomingBytes.write[AvroFailure, String](_.toUpperCase).map(streetP.getOption)
 ```
 
 And the same consumer serves the mode-1 materialised model

@@ -75,7 +75,7 @@ class ValueKitsSpec extends Specification:
         case other      => Right(other)
       }(person)
       // transformC keeps going after a refusal: every string field is reported, not just the first.
-      val everyStringField = Plated.transformC[String, Schemas.Node] {
+      val everyStringField = Plated.transformC[Schemas.Node, String] {
         case f: StructField if f.dataType == StringType => Conditional.reject(f.name)
         case other                                      => other
       }(person)

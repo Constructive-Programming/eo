@@ -25,6 +25,38 @@ object BinF:
   given Traverse[BinF] = Basis.traverse
   given Basis[BinF, Bin] = Basis.derived
 
+/** A binary tree whose pattern functor's hand-written `Traverse` is lawful but visits the right
+  * child first: the fused schemes and the derived basis must read each child's result where they
+  * pushed it, whatever order the `Traverse` visits in.
+  */
+enum Duo:
+  case Tip(n: Int)
+  case Fork(l: Duo, r: Duo)
+
+enum DuoF[+A]:
+  case TipF(n: Int) extends DuoF[Nothing]
+  case ForkF(l: A, r: A)
+
+object DuoF:
+
+  given Traverse[DuoF] with
+
+    def traverse[G[_], A, B](fa: DuoF[A])(f: A => G[B])(using G: Applicative[G]): G[DuoF[B]] =
+      fa match
+        case TipF(n)     => G.pure(TipF(n))
+        case ForkF(l, r) => G.map2(f(r), f(l))((rb, lb) => ForkF(lb, rb))
+
+    def foldLeft[A, B](fa: DuoF[A], b: B)(f: (B, A) => B): B = fa match
+      case TipF(_)     => b
+      case ForkF(l, r) => f(f(b, r), l)
+
+    def foldRight[A, B](fa: DuoF[A], lb: Eval[B])(f: (A, Eval[B]) => Eval[B]): Eval[B] =
+      fa match
+        case TipF(_)     => lb
+        case ForkF(l, r) => f(r, Eval.defer(f(l, lb)))
+
+  given basis: Basis[DuoF, Duo] = Basis.derived
+
 /** A term language that exercises every field shape the derivation handles: a constant (`Num`), one
   * child (`Neg`), two (`Add`), children in a `List` and an `Option` beside a constant (`Call`,
   * `Maybe`), nested containers (`Block`: `List[Option[_]]`), containers of more than one argument
@@ -106,6 +138,33 @@ object TypedFixtures:
 
   /** Seed `n` grows a right spine `n` nodes deep, every left child a `Leaf(0)`. */
   val binSpine = Fold.coalgebra[Int, BinF, Int](n => if n <= 0 then LeafF(1) else NodeF(0, n - 1))
+
+  /** An order-sensitive hash of a [[Tm]]: each node folds its children's results left to right. */
+  val tmHash = Unfold.algebra[Int, Int, TmF](l => Traverse[TmF].foldLeft(l, 1)(31 * _ + _))
+
+  /** The depth of a [[Tm]]: a node with no child is 1. */
+  val tmDepth = Unfold.algebra[Int, Int, TmF](l => 1 + Traverse[TmF].foldLeft(l, 0)(_ max _))
+
+  def tagged(n: Int): TmF[Int] = TmF.TaggedF((n, n - 1))
+
+  /** Seed `n` grows a [[Tm]] `n + 1` levels deep: each case passes `n - 1` down one field, most of
+    * them through a container, and holds only leaves elsewhere. It returns its layers through an
+    * `if`, a match, a block and a helper call, which fusion reads.
+    */
+  inline def tmGrow = Fold.coalgebra[Int, TmF, Int] { n =>
+    if n <= 0 then TmF.ZeroF
+    else
+      n % 7 match
+        case 0 => TmF.CallF("c", List(n - 1, 0))
+        case 1 =>
+          val k = n - 1
+          TmF.AddF(0, k)
+        case 2 => TmF.MaybeF(Some(n - 1))
+        case 3 => tagged(n)
+        case 4 => TmF.BlockF(List(Some(n - 1), None))
+        case 5 => TmF.AttemptF(Right(n - 1))
+        case _ => TmF.NegF(n - 1)
+  }
 
   /** Label sum. */
   val roseSum = Unfold.algebra[Int, Int, RoseF](f => f.label + f.children.sum)
@@ -190,6 +249,13 @@ object TypedFixtures:
       Gen.choose(-100, 100).map(PolyF.LitF(_)),
       Gen.zip(a.arbitrary, a.arbitrary).map(PolyF.AddF(_, _)),
       Gen.choose(0, 3).flatMap(Gen.containerOfN[Vector, A](_, a.arbitrary)).map(PolyF.SeqF(_)),
+    )
+  )
+
+  given [A](using a: Arbitrary[A]): Arbitrary[DuoF[A]] = Arbitrary(
+    Gen.oneOf(
+      Gen.choose(-100, 100).map(DuoF.TipF(_)),
+      Gen.zip(a.arbitrary, a.arbitrary).map(DuoF.ForkF(_, _)),
     )
   )
 

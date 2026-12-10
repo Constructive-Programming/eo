@@ -19,7 +19,7 @@ import data.{Affine, Conditional}
   * write with the optic that addresses it: `path.replace(codec.reverseGet(a))(s)` — a refused build
   * is a rejected focus, which `path` returns as is.
   */
-type ConditionalPrism[S, A, E] = MendTearPrism[S, Conditional[E, S], A, Conditional[E, A]]
+type ConditionalPrism[S, E, A] = MendTearPrism[S, Conditional[E, S], A, Conditional[E, A]]
 
 /** Constructors for `Prism` — the partial single-focus optic, backed by `Either`. "A `Prism[S, A]`"
   * is prose shorthand for `Optic[S, S, A, A, Either]`: there is deliberately NO `type Prism[S, A]`
@@ -50,16 +50,16 @@ object Prism:
     * @example
     *   {{{
     * // a port number in a string: reading can fail, and so can building
-    * val port = Prism.conditional[String, Int, String](
+    * val port = Prism.conditional[String, String, Int](
     *   s => s.toIntOption.toRight(Conditional.reject(s"not a number: $s")),
     *   n => if n < 0 || n > 65535 then Conditional.reject(s"out of range: $n") else n.toString,
     * )
     *   }}}
     */
-  def conditional[S, A, E](
+  def conditional[S, E, A](
       getOrModify: S => Either[Conditional[E, S], A],
       build: A => Conditional[E, S],
-  ): ConditionalPrism[S, A, E] =
+  ): ConditionalPrism[S, E, A] =
     new MendTearPrism(getOrModify, b => Conditional.rebuildWith(b)(build))
 
   /** Monomorphic constructor (`S = T`, `A = B`). `getOrModify` returns `Right(a)` on match and
@@ -176,10 +176,6 @@ final class MendTearPrism[S, T, A, B](
   def mendFrom[B1](g: B1 => B): MendTearPrism[S, T, A, B1] =
     new MendTearPrism(tear, g.andThen(mend))
 
-  /** Shared kernel for `MendTearPrism` ∘ Either-carrier composition. Outer-miss short-circuits;
-    * outer-hit threads through `innerTear` (read) and `innerMend` (write). `inline` so the call
-    * site allocates the same single `MendTearPrism` a hand-fused compose would.
-    */
   /** One outer `tear`: how every fused composition with this prism outside starts. `inline`, with
     * `inline` branches, so each call site expands to the match.
     */
@@ -188,6 +184,20 @@ final class MendTearPrism[S, T, A, B](
       case Right(a) => hit(a)
       case Left(t)  => miss(t)
 
+  /** [[onTear]] as a fused composite's `modify`: a hit runs the inner's own `modifyAt` and writes
+    * the result back through `mend`, a miss passes the outer's leftover through.
+    */
+  private[optics] inline def modifyThrough[C, D](
+      inline innerModifyAt: (A, C => D) => B
+  ): (S, C => D) => T =
+    (s, f) => onTear(s)(identity)(a => mend(innerModifyAt(a, f)))
+
+  /** [[onTear]] as a fused composite's carrier read: a miss keeps the outer's leftover. */
+  private[optics] inline def toTear[M, C](s: S)(
+      inline hit: A => Affine[(T, M), C]
+  ): Affine[(T, M), C] =
+    onTear[Affine[(T, M), C]](s)(new Affine.Miss(_))(hit)
+
   /** [[onTear]] for the composite's read: a miss re-uses the outer's own `Left`, allocating none.
     */
   private[optics] inline def readTear[C](s: S)(inline hit: A => Either[T, C]): Either[T, C] =
@@ -195,6 +205,10 @@ final class MendTearPrism[S, T, A, B](
       case l @ Left(_) => l.widenRight[C]
       case Right(a)    => hit(a)
 
+  /** Shared kernel for `MendTearPrism` ∘ Either-carrier composition. Outer-miss short-circuits;
+    * outer-hit threads through `innerTear` (read) and `innerMend` (write). `inline` so the call
+    * site allocates the same single `MendTearPrism` a hand-fused compose would.
+    */
   private inline def fuseToMendTear[C, D](
       innerTear: A => Either[T, C],
       innerMend: D => B,
@@ -231,9 +245,7 @@ final class MendTearPrism[S, T, A, B](
   /** Fused `MendTearPrism.andThen(PickMendPrism)` — outer mono in focus; produces the more general
     * `MendTearPrism` shape (PickMendPrism's `T = S` invariant doesn't survive composition).
     */
-  def andThen[C, D](inner: PickMendPrism[A, C, D])(using
-      ev: A =:= B
-  ): MendTearPrism[S, T, C, D] =
+  def andThen[C, D](inner: PickMendPrism[A, C, D])(using ev: A =:= B): MendTearPrism[S, T, C, D] =
     fuseToMendTear(
       innerTear = a => Optional.pickOr(inner.pick(a))(mend(ev(a))),
       innerMend = d => ev(inner.mend(d)),
@@ -243,9 +255,8 @@ final class MendTearPrism[S, T, A, B](
   def andThen[C, D](inner: PLens[A, B, C, D]): Optional[S, T, C, D] =
     Optional.fused(
       getOrModify = s => tear(s).map(inner.get),
-      modify = (s, f) => onTear(s)(identity)(a => mend(inner.enplace(a, f(inner.get(a))))),
-      to =
-        s => onTear[Affine[(T, A), C]](s)(new Affine.Miss(_))(a => new Affine.Hit(a, inner.get(a))),
+      modify = modifyThrough(inner.modifyAt),
+      to = s => toTear(s)(a => new Affine.Hit(a, inner.get(a))),
       rebuild = (a, d) => mend(inner.enplace(a, d)),
     )
 
@@ -253,11 +264,8 @@ final class MendTearPrism[S, T, A, B](
   def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, T, C, D] =
     Optional.fused(
       getOrModify = s => readTear(s)(a => Optional.liftMiss(inner.getOrModify(a))(mend)),
-      modify = (s, f) => onTear(s)(identity)(a => mend(inner.modifyAt(a, f))),
-      to = s =>
-        onTear[Affine[(T, inner.M), C]](s)(new Affine.Miss(_))(a =>
-          Optional.liftThrough(inner, a)(mend)
-        ),
+      modify = modifyThrough(inner.modifyAt),
+      to = s => toTear(s)(Optional.liftThrough(inner, _)(mend)),
       rebuild = (mi, d) => mend(inner.rebuild(mi, d)),
     )
 
@@ -273,40 +281,42 @@ final class PickMendPrism[S, A, B](
       CanReverseGet[S, B]:
   type X = S
 
-  /** `.conditional[E]` implied (see [[SingleFocus]]): this prism as a `MendTearPrism` writing
-    * `Conditional[E, S]`, then its fused `andThen(Optional)`.
+  /** `.conditional[E]` implied (see [[SingleFocus]]): the fused `andThen(Optional)` below, writing
+    * `Conditional[E, S]` — same `pick`, a rejected focus is returned as is.
     */
   private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
-    new MendTearPrism((s: S) => pick(s).toRight(s), Optional.refusing[E, B, S](mend)).andThen(inner)
+    thenOptional[Conditional[E, B], Conditional[E, S], C, D](inner)(
+      Conditional.rebuildWith(_)(mend)
+    )
 
-  def to(s: S): Either[S, A] =
+  /** One outer `pick`, the [[MendTearPrism.onTear]] twin: a miss gets the source back. `inline`,
+    * with `inline` branches, so each call site expands to the match.
+    */
+  private[optics] inline def onPick[R](s: S)(inline miss: S => R)(inline hit: A => R): R =
     pick(s) match
-      case Some(a) => Right(a)
-      case None    => Left(s)
+      case Some(a) => hit(a)
+      case None    => miss(s)
+
+  /** [[onPick]] as a fused composite's carrier read: a miss keeps the source. */
+  private[optics] inline def toPick[T2 >: S, M, C](s: S)(
+      inline hit: A => Affine[(T2, M), C]
+  ): Affine[(T2, M), C] =
+    onPick[Affine[(T2, M), C]](s)(new Affine.Miss(_))(hit)
+
+  def to(s: S): Either[S, A] = onPick[Either[S, A]](s)(Left(_))(Right(_))
 
   def from(e: Either[S, B]): S =
     e match
       case Right(b) => mend(b)
       case Left(s)  => s
 
-  inline def modify(f: A => B): S => S =
-    s =>
-      pick(s) match
-        case Some(a) => mend(f(a))
-        case None    => s
+  inline def modify(f: A => B): S => S = s => onPick(s)(identity)(a => mend(f(a)))
 
   /** Fused effectful modify: a hit maps `mend` over the effect, a miss is `pure(s)`. */
   def modifyF[G[_]](f: A => G[B])(using G: Applicative[G] & Functor[G]): S => G[S] =
-    s =>
-      pick(s) match
-        case Some(a) => G.map(f(a))(mend)
-        case None    => G.pure(s)
+    s => onPick(s)(G.pure)(a => G.map(f(a))(mend))
 
-  override inline def replace(b: B): S => S =
-    s =>
-      pick(s) match
-        case Some(_) => mend(b)
-        case None    => s
+  override inline def replace(b: B): S => S = s => onPick(s)(identity)(_ => mend(b))
 
   inline def getOption(s: S): Option[A] = pick(s)
   inline def reverseGet(b: B): S = mend(b)
@@ -332,11 +342,7 @@ final class PickMendPrism[S, A, B](
       ev: A =:= B
   ): MendTearPrism[S, S, C, D] =
     new MendTearPrism(
-      tear = s =>
-        pick(s) match
-          case None    => Left(s)
-          case Some(a) =>
-            Optional.liftMiss(inner.tear(a))(mend),
+      tear = s => onPick[Either[S, C]](s)(Left(_))(a => Optional.liftMiss(inner.tear(a))(mend)),
       mend = d => mend(inner.mend(d)),
     )
 
@@ -351,20 +357,21 @@ final class PickMendPrism[S, A, B](
     * read; an inner miss lifts the inner's leftover through `mend`.
     */
   def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, S, C, D] =
+    thenOptional[B, S, C, D](inner)(mend)
+
+  /** The kernel of `andThen(Optional)` and [[fallibleThen]]: an outer miss passes `s` through, the
+    * inner's result (its miss leftover, its write) goes back through `back`. `inline` with an
+    * `inline` `back`, so each overload expands to its own matches.
+    */
+  private inline def thenOptional[B2, T2 >: S, C, D](inner: Optional[A, B2, C, D])(
+      inline back: B2 => T2
+  ): Optional[S, T2, C, D] =
     Optional.fused(
-      getOrModify = s =>
-        pick(s) match
-          case None    => Left(s)
-          case Some(a) => Optional.liftMiss(inner.getOrModify(a))(mend),
-      modify = (s, f) =>
-        pick(s) match
-          case Some(a) => mend(inner.modifyAt(a, f))
-          case None    => s,
-      to = s =>
-        pick(s) match
-          case None    => new Affine.Miss[(S, inner.M)](s)
-          case Some(a) => Optional.liftTo(inner, a)(mend, identity),
-      rebuild = (mi, d) => mend(inner.rebuild(mi, d)),
+      getOrModify =
+        s => onPick[Either[T2, C]](s)(Left(_))(a => Optional.liftMiss(inner.getOrModify(a))(back)),
+      modify = (s, f) => onPick[T2](s)(identity)(a => back(inner.modifyAt(a, f))),
+      to = s => toPick[T2, inner.M, C](s)(Optional.liftThrough(inner, _)(back)),
+      rebuild = (mi, d) => back(inner.rebuild(mi, d)),
     )
 
   /** Fused `PickMend.andThen(Lens)` — the `MendTearPrism.andThen(inner: PLens)` twin: the write
@@ -372,17 +379,8 @@ final class PickMendPrism[S, A, B](
     */
   def andThen[C, D](inner: PLens[A, B, C, D]): Optional[S, S, C, D] =
     Optional.fused(
-      getOrModify = s =>
-        pick(s) match
-          case Some(a) => Right(inner.get(a))
-          case None    => Left(s),
-      modify = (s, f) =>
-        pick(s) match
-          case Some(a) => mend(inner.enplace(a, f(inner.get(a))))
-          case None    => s,
-      to = s =>
-        pick(s) match
-          case Some(a) => new Affine.Hit[(S, A), C](a, inner.get(a))
-          case None    => new Affine.Miss[(S, A)](s),
+      getOrModify = s => onPick[Either[S, C]](s)(Left(_))(a => Right(inner.get(a))),
+      modify = (s, f) => onPick(s)(identity)(a => mend(inner.modifyAt(a, f))),
+      to = s => toPick[S, A, C](s)(a => new Affine.Hit(a, inner.get(a))),
       rebuild = (a, d) => mend(inner.enplace(a, d)),
     )

@@ -157,8 +157,8 @@ class TriageSpec extends Specification with ScalaCheck with Discipline:
   // can't draw at size 0, where a property starts.
   checkAll(
     "Wire.detail andThen Wire.severity",
-    new ConditionalWriteTests[JsonSlice, Severity, JsoniterFailure]:
-      val laws = new ConditionalWriteLaws[JsonSlice, Severity, JsoniterFailure]:
+    new ConditionalWriteTests[JsonSlice, JsoniterFailure, Severity]:
+      val laws = new ConditionalWriteLaws[JsonSlice, JsoniterFailure, Severity]:
         val optic = Wire.detail.andThen(Wire.severity)
         val mode = ConditionalMode.Lenient
     .fallibleWrite(using

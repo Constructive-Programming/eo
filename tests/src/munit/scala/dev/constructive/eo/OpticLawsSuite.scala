@@ -32,7 +32,7 @@ import laws.discipline.{
   TraversalTests,
   WriteComposeTests,
 }
-import optics.Optic
+import optics.{Optic, Optional}
 import ConditionalFixtures.*
 import OpticFixtures.*
 
@@ -171,21 +171,37 @@ class OpticLawsSuite extends munit.DisciplineSuite:
   locally {
     given Arbitrary[List[Int]] = Arbitrary(Gen.listOf(Gen.choose(0, 100)))
 
+    // Each fixture through its carrier seam (`to` / `from`, the bare Optic) and, when it is an
+    // `Optional`, through the members callers call (`getOption`, `modify` / `replace`, which run a
+    // fused composite's own kernels).
     def fallible[S: Arbitrary, A: Arbitrary: Cogen](
         name: String,
         o: Optic[S, Conditional[String, S], A, Conditional[String, A], Affine],
         m: ConditionalMode,
         unreadable: S => Boolean = (_: S) => false,
     ): Unit =
-      checkAll(
-        s"ConditionalWrite — $name ($m)",
-        new ConditionalWriteTests[S, A, String]:
-          val laws = new ConditionalWriteLaws[S, A, String]:
-            val optic = o
-            val mode = m
-            override def readFails(s: S) = unreadable(s)
-        .fallibleWrite,
-      )
+      class Seam extends ConditionalWriteLaws[S, String, A]:
+        val optic = o
+        val mode = m
+        override def readFails(s: S) = unreadable(s)
+      def register(route: String, l: ConditionalWriteLaws[S, String, A]): Unit =
+        checkAll(
+          s"ConditionalWrite — $name ($m, $route)",
+          new ConditionalWriteTests[S, String, A]:
+            val laws = l
+          .fallibleWrite,
+        )
+      register("carrier", new Seam)
+      o match
+        case opt: Optional[S, Conditional[String, S], A, Conditional[String, A]] @unchecked =>
+          register(
+            "members",
+            new Seam:
+              override def read(s: S) = opt.getOption(s)
+              override def write(f: A => Conditional[String, A])(s: S) = opt.modify(f)(s)
+              override def place(a: A)(s: S) = opt.replace(a)(s),
+          )
+        case _ => ()
 
     fallible("Optional.conditional head", head(ConditionalMode.Strict), ConditionalMode.Strict)
     fallible("Optional.conditional head", head(ConditionalMode.Lenient), ConditionalMode.Lenient)
@@ -194,11 +210,31 @@ class OpticLawsSuite extends munit.DisciplineSuite:
     fallible("Iso.conditional swap", liftedSwap, ConditionalMode.Lenient)
     for m <- ConditionalMode.values do fallible("lens.conditional andThen head", composedHead(m), m)
     for m <- ConditionalMode.values do fallible("lens andThen head (implied)", impliedHead(m), m)
+    // The prism's own miss (a `Left`) passes the source through in either mode, so the strict
+    // composite is strict only on `Right`s.
+    locally {
+      val quantities = Gen.listOf(Gen.choose(0, 100))
+      locally {
+        given Arbitrary[Either[String, List[Int]]] =
+          Arbitrary(Gen.either(Gen.alphaStr, quantities))
+        fallible(
+          "pick prism andThen head (implied)",
+          impliedPickHead(ConditionalMode.Lenient),
+          ConditionalMode.Lenient
+        )
+      }
+      given Arbitrary[Either[String, List[Int]]] = Arbitrary(quantities.map(Right(_)))
+      fallible(
+        "pick prism andThen head (implied)",
+        impliedPickHead(ConditionalMode.Strict),
+        ConditionalMode.Strict
+      )
+    }
 
     checkAll(
       "ConditionalTraversal — Traversal.each[List, Int].conditional",
-      new ConditionalTraversalTests[List[Int], Int, String]:
-        val laws = new ConditionalTraversalLaws[List[Int], Int, String]:
+      new ConditionalTraversalTests[List[Int], String, Int]:
+        val laws = new ConditionalTraversalLaws[List[Int], String, Int]:
           val traversal = eachFailing
       .fallibleTraversal,
     )
@@ -224,8 +260,8 @@ class OpticLawsSuite extends munit.DisciplineSuite:
       do
         checkAll(
           s"ConditionalTraversal — $name ($m)",
-          new ConditionalTraversalTests[List[List[Int]], Int, String]:
-            val laws = new ConditionalTraversalLaws[List[List[Int]], Int, String]:
+          new ConditionalTraversalTests[List[List[Int]], String, Int]:
+            val laws = new ConditionalTraversalLaws[List[List[Int]], String, Int]:
               val traversal = grid(m)
               override def elementRefusals(g: List[List[Int]]) = Some(checkedHeadRefusals(m)(g))
           .fallibleTraversal,
@@ -247,8 +283,8 @@ class OpticLawsSuite extends munit.DisciplineSuite:
     for m <- ConditionalMode.values do
       checkAll(
         s"WriteCompose — lens.conditional andThen head ($m)",
-        new WriteComposeTests[(String, List[Int]), List[Int], Int, String]:
-          val laws = new WriteComposeLaws[(String, List[Int]), List[Int], Int, String]:
+        new WriteComposeTests[(String, List[Int]), String, List[Int], Int]:
+          val laws = new WriteComposeLaws[(String, List[Int]), String, List[Int], Int]:
             val lens = listLens
             val inner = head(m)
         .writeCompose,

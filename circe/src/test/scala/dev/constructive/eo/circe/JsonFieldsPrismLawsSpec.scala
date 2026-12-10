@@ -45,8 +45,8 @@ class JsonFieldsPrismLawsSpec extends Specification with Discipline with ScalaCh
   for m <- ConditionalMode.values do
     checkAll(
       s"JsonPrism — codecPrism[Pair].fields(_.a, _.b) (full cover, ConditionalWrite, $m)",
-      new ConditionalWriteTests[Json, PairFocus, JsonFailure]:
-        val laws: ConditionalWriteLaws[Json, PairFocus, JsonFailure] =
+      new ConditionalWriteTests[Json, JsonFailure, PairFocus]:
+        val laws: ConditionalWriteLaws[Json, JsonFailure, PairFocus] =
           JsonPrismFixtures.fallibleLaws(codecPrism[Pair](m).fields(_.a, _.b), m)
       .fallibleWrite,
     )

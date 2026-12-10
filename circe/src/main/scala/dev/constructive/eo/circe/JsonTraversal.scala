@@ -6,7 +6,7 @@ import cats.data.{Chain, Ior, NonEmptyChain}
 import dev.constructive.eo.data.*
 import io.circe.{Decoder, Encoder, Json}
 
-import JsonWalk.{getOrElse, settle}
+import JsonWalk.{getOrElse, settle, WalkResult}
 
 /** Multi-focus counterpart to [[JsonPrism]]: walks the JSON to some array, then applies the focus
   * update to every element. Two pieces: `prefix: Array[PathStep]` (root-to-array, walked once) and
@@ -34,10 +34,12 @@ final class JsonTraversal[A] private[circe] (
 ) extends JsonOpticOps[A, MultiFocus[PSVec]]:
 
   /** Reassembly context: the source (or, on a prefix miss, the write's result already — the source
-    * when lenient, a rejection when strict) and one `Affine` seam per array element (`null` on a
-    * prefix miss).
+    * when lenient, a rejection when strict), the walked array's elements (`null` on a prefix miss),
+    * and, per element, why its focus is missing (a [[JsonFocus.Missed]], `null` for a hit; the
+    * whole array `null` when every element hit). No writer and no rejection is built by a read:
+    * `from` re-walks each hit and turns each reason into its result.
     */
-  type X = (Conditional[JsonFailure, Json], Array[Affine[JsonFocus.Seam[A], A]] | Null)
+  type X = (Conditional[JsonFailure, Json], Vector[Json] | Null, Array[Any] | Null)
 
   /** Compat shim — historically the suffix was a bare `val`; the read-side accessor is preserved
     * for `widenSuffix*` macro extensions.
@@ -102,41 +104,64 @@ final class JsonTraversal[A] private[circe] (
 
   // ---- Optic seam ---------------------------------------------------
 
-  /** Walk the prefix once and run every element's focus seam; the hits' foci, in element order. */
+  /** Walk the prefix once and read every element's focus; the hits' foci, in element order. */
   def to(json: Json): MultiFocus[PSVec][X, A] =
     JsonWalk.readPath(json, prefix).flatMap(walkedArray) match
       case Left(failure) =>
-        val missed: Conditional[JsonFailure, Json] =
-          if conditionalMode == ConditionalMode.Strict then Conditional.reject(failure) else json
-        MultiFocus((missed, null), PSVec.empty[A])
+        MultiFocus(
+          ((failure: WalkResult).settle(json, conditionalMode), null, null),
+          PSVec.empty[A]
+        )
       case Right(arr) =>
-        val seams = arr.iterator.map(focus.to(_, conditionalMode)).toArray
-        val foci = seams.collect { case h: Affine.Hit[JsonFocus.Seam[A], A] => h.b: Any }
-        MultiFocus((json, seams), PSVec.unsafeWrap[A](foci))
+        val n = arr.length
+        val foci = new Array[Any](n)
+        @tailrec def loop(i: Int, k: Int, misses: Array[Any] | Null): MultiFocus[PSVec][X, A] =
+          if i == n then
+            val hits: PSVec[A] =
+              if k == n then PSVec.unsafeWrap[A](foci)
+              else if k == 0 then PSVec.empty[A]
+              else
+                val tight = new Array[Any](k)
+                System.arraycopy(foci, 0, tight, 0, k)
+                PSVec.unsafeWrap[A](tight)
+            MultiFocus((json, arr, misses), hits)
+          else
+            focus.readInto(arr(i), foci, k) match
+              case null   => loop(i + 1, k + 1, misses)
+              case reason =>
+                val m = if misses == null then new Array[Any](n) else misses
+                m(i) = reason
+                loop(i + 1, k, m)
+        loop(0, 0, null)
 
-  /** All-or-nothing rebuild: every element's new JSON (its writer applied to the next focus) or its
-    * refusal (a rejected focus, or a strict element miss); one rejection with every failure, or the
-    * source with the array replaced.
+  /** All-or-nothing rebuild: every element's new JSON (the next focus placed at a hit) or its
+    * refusal (a rejected focus, a focus that does not decode, or a strict element miss); one
+    * rejection with every failure, or the source with the array replaced.
     */
   def from(mf: MultiFocus[PSVec][X, Conditional[JsonFailure, A]]): Conditional[JsonFailure, Json] =
-    val (source, seams) = mf.context
-    seams match
-      case null                                       => source
-      case seams: Array[Affine[JsonFocus.Seam[A], A]] =>
+    val (source, elems, misses) = mf.context
+    elems match
+      case null                => source
+      case elems: Vector[Json] =>
         val foci = mf.foci
-        @tailrec def rebuild(
-            i: Int,
-            k: Int,
-            out: Vector[Conditional[JsonFailure, Json]],
-        ): Vector[Conditional[JsonFailure, Json]] =
-          if i == seams.length then out
-          else
-            seams(i) match
-              case m: Affine.Miss[JsonFocus.Seam[A]]   => rebuild(i + 1, k, out :+ m.fst)
-              case h: Affine.Hit[JsonFocus.Seam[A], A] =>
-                rebuild(i + 1, k + 1, out :+ Conditional.rebuildWith(foci(k))(h.snd))
+        val out = Vector.newBuilder[Conditional[JsonFailure, Json]]
+        out.sizeHint(elems.length)
+        @tailrec def rebuild(i: Int, k: Int): Unit =
+          if i < elems.length then
+            val reason: Any = if misses == null then null else misses(i)
+            if reason == null then
+              out += Conditional.rebuildWith(foci(k))(focus.placeAt(elems(i), _))
+              rebuild(i + 1, k + 1)
+            else
+              out += JsonFocus.missed(
+                elems(i),
+                reason.asInstanceOf[JsonFocus.Missed],
+                conditionalMode
+              )
+              rebuild(i + 1, k)
+        rebuild(0, 0)
         // The prefix resolved in `to`, so this splice cannot miss.
-        Conditional.rebuildWith(allOrNothing(rebuild(0, 0, Vector.empty))) { arr =>
+        Conditional.rebuildWith(allOrNothing(out.result())) { arr =>
           JsonWalk.modifyPath(source.asInstanceOf[Json], prefix)(_ => arr).getOrElse(arr)
         }
 

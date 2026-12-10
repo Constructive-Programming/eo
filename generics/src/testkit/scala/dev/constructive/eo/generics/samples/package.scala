@@ -141,6 +141,54 @@ package object samples:
   final case class PlateCall(sel: PlateSel) extends PlateT
   final case class PlatePair(head: PlateT, tail: List[PlateT]) extends PlateT
 
+  /** Nested containers under an `Array` (compared by contents: the laws use `==`). */
+  final case class PlateArr(rows: Array[List[PlateT]]) extends PlateT:
+
+    override def equals(other: Any): Boolean = other match
+      case PlateArr(o) => rows.length == o.length && rows.indices.forall(i => rows(i) == o(i))
+      case _           => false
+
+    override def hashCode: Int = rows.toList.hashCode
+
+  /** Nested containers under a `Traverse` container. */
+  final case class PlateChain(xs: cats.data.Chain[Option[PlateT]]) extends PlateT
+
+  /** A holder record of several parts: a direct child, a nested `Vector[Option[_]]`, a non-child.
+    */
+  final case class PlateBinding(name: String, value: PlateT, alts: Vector[Option[PlateT]])
+  final case class PlateBind(b: PlateBinding, body: PlateT) extends PlateT
+
+  object PlateT:
+    /** Every `PlateT` case, nested to a depth bounded by the generator size. */
+    given Arbitrary[PlateT] = Arbitrary(Gen.sized(n => gen(math.min(n, 4))))
+
+    private def gen(depth: Int): Gen[PlateT] =
+      val leaf = Gen.choose(0, 9).map(PlateLeaf(_))
+      if depth <= 0 then leaf
+      else
+        val sub = Gen.lzy(gen(depth - 1))
+        val subs = Gen.choose(0, 3).flatMap(Gen.listOfN(_, sub))
+        val opt = Gen.option(sub)
+        Gen.oneOf(
+          leaf,
+          subs.map(PlateMany(_)),
+          opt.map(PlateMaybe(_)),
+          Gen.option(subs).map(PlateOpt(_)),
+          Gen.choose(0, 2).flatMap(Gen.listOfN(_, subs)).map(PlateNested(_)),
+          subs.map(xs => PlateCall(PlateSel(xs))),
+          Gen.zip(sub, subs).map(PlatePair(_, _)),
+          Gen.choose(0, 2).flatMap(Gen.listOfN(_, subs)).map(rs => PlateArr(rs.toArray)),
+          Gen
+            .choose(0, 3)
+            .flatMap(Gen.listOfN(_, opt))
+            .map(os => PlateChain(cats.data.Chain.fromSeq(os))),
+          for
+            v <- sub
+            alts <- Gen.choose(0, 2).flatMap(Gen.listOfN(_, opt))
+            body <- sub
+          yield PlateBind(PlateBinding("x", v, alts.toVector), body),
+        )
+
   // Issue #171: an inferred-type `val` in the case class's own companion. Compiling this is the
   // regression test (the macro used to force the companion and fail with a CyclicReference).
   final case class CompanionLens(a: Int, b: String)

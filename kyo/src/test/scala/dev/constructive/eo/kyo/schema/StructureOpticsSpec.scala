@@ -170,14 +170,30 @@ class StructureOpticsSpec extends Specification:
     }
     "miss on the other variant passes writes through" >> (variant("Circle")
       .replace(Value.Null)(squareV) === squareV)
-    "also match the declared VariantCase spelling" >> {
-      val vc = Value.VariantCase("Circle", Value.Decimal(2.5))
-      (variant("Circle").getOption(vc) === Some(Value.Decimal(2.5)))
+    "RC7's Structure.encode emits the declared VariantCase spelling" >> {
+      circleV === Value.VariantCase("Circle", Value.Record(Chunk("radius" -> Value.Decimal(2.5))))
+    }
+    "also match the wrapper record an untyped JSON decode yields" >> {
+      // JSON has no variant node: `{"Circle":{...}}` read as a `Value` is a one-field record.
+      val viaJson = summon[Schema[Value]].stringPrism[Json]
+      val circleR = viaJson
+        .getOption(Schema[ShapeS].stringPrism[Json].reverseGet(ShapeS.Circle(2.5)))
+        .getOrElse(Value.Null)
+      val radius = variant("Circle").andThen(field("radius")).andThen(decimal)
+      (circleR === Value.Record(
+        Chunk("Circle" -> Value.Record(Chunk("radius" -> Value.Decimal(2.5))))
+      ))
+        .and(radius.getOption(circleR) === Some(2.5))
         .and(
-          variant("Circle").replace(Value.Decimal(5.0))(vc) ===
-            Value.VariantCase("Circle", Value.Decimal(5.0))
+          radius.replace(5.0)(circleR) === Value.Record(
+            Chunk("Circle" -> Value.Record(Chunk("radius" -> Value.Decimal(5.0))))
+          )
         )
-        .and(variant("Square").replace(Value.Null)(vc) === vc)
+        .and(variant("Square").replace(Value.Null)(circleR) === circleR)
+        .and(
+          Structure.decode[ShapeS](circleR).foldError(Some(_), _ => None) ===
+            Some(ShapeS.Circle(2.5))
+        )
     }
   }
 
@@ -217,7 +233,7 @@ class StructureOpticsSpec extends Specification:
     }
   }
 
-  "wire-face composition (Schema[Value] is public in RC6)" should {
+  "wire-face composition (Schema[Value] is public)" should {
     "edit one field inside encoded bytes with no typed value materialised" >> {
       val personP = Schema[PersonS].stringPrism[Json]
       val ageInJson =

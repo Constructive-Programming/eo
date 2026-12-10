@@ -91,12 +91,36 @@ object JsonPathScanner:
     * @group Scanner
     */
   def find(bytes: Array[Byte], from: Int, until: Int, path: List[PathStep], detail: Boolean): Span =
-    val start0 = skipWs(bytes, until, from)
-    val found =
-      if start0 >= until then packMiss(Malformed, 0) else walk(bytes, until, start0, path, 0)
+    val found = scan(bytes, from, until, path)
     // The one `Span` a scan builds, here rather than in the walk: `find` is small enough to inline
     // into its caller, so a hit's span is scalar-replaced there.
-    if found >= 0 || detail then Span((found >> 32).toInt, found.toInt) else Miss
+    if found >= 0 || detail then Span(packedStart(found), packedEnd(found)) else Miss
+
+  /** The ranged [[find]] with `detail = false`: a miss is the [[Miss]] sentinel.
+    *
+    * @group Scanner
+    */
+  def find(bytes: Array[Byte], from: Int, until: Int, path: List[PathStep]): Span =
+    find(bytes, from, until, path, false)
+
+  /** [[find]]'s result before it becomes a `Span`, so nothing is allocated, hit or miss: a hit is
+    * non-negative, `start` in the high half ([[packedStart]]) and `end` in the low one
+    * ([[packedEnd]]); a miss is negative, its `-code` in the high half and its `step` in the low.
+    */
+  private[jsoniter] def scan(
+      bytes: Array[Byte],
+      from: Int,
+      until: Int,
+      path: List[PathStep]
+  ): Long =
+    val start0 = skipWs(bytes, until, from)
+    if start0 >= until then packMiss(Malformed, 0) else walk(bytes, until, start0, path, 0)
+
+  /** The high half of a [[scan]] result: a hit's `start`, a miss's `-code`. */
+  private[jsoniter] inline def packedStart(found: Long): Int = (found >> 32).toInt
+
+  /** The low half of a [[scan]] result: a hit's `end`, a miss's `step`. */
+  private[jsoniter] inline def packedEnd(found: Long): Int = found.toInt
 
   /** Resolve `path` against `bytes`, returning every span that matches. Wildcard steps fan out
     * across array elements; a path with no wildcards returns 0 or 1 spans. Spans are returned in
@@ -109,6 +133,13 @@ object JsonPathScanner:
     */
   def findAll(bytes: Array[Byte], path: List[PathStep], detail: Boolean = false): List[Span] =
     findAll(bytes, 0, bytes.length, path, detail)
+
+  /** The ranged [[findAll]] with `detail = false`: a sub-tree that does not match adds no span.
+    *
+    * @group Scanner
+    */
+  def findAll(bytes: Array[Byte], from: Int, until: Int, path: List[PathStep]): List[Span] =
+    findAll(bytes, from, until, path, false)
 
   /** [[findAll]] over the document in `bytes[from, until)`, reading nothing outside that range.
     * Spans are absolute positions in `bytes`; same precondition on the range as the ranged
@@ -235,12 +266,15 @@ object JsonPathScanner:
     if pos >= until then
       if detail then buf += Span(-Malformed, step)
       return
+    val before = buf.length
     walkAll(bytes, until, pos, rest, step + 1, detail, buf)
     val p1 = skipValue(bytes, until, pos)
     val p2 = if p1 < 0 then until else skipWs(bytes, until, p1)
     if p2 < until && bytes(p2) == ',' then
       walkAllArrayElementsLoop(bytes, until, skipWs(bytes, until, p2 + 1), rest, step, detail, buf)
-    else if detail && (p2 >= until || bytes(p2) != ']') then buf += Span(-Malformed, step)
+    else if detail && (p2 >= until || bytes(p2) != ']') then
+      // An element that does not skip, whose own walk already reported a miss, is reported once.
+      if p1 >= 0 || buf.length == before || buf.last.isHit then buf += Span(-Malformed, step)
 
   // ----- object field lookup -------------------------------------------
 

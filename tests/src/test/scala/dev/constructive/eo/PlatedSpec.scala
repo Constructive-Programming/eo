@@ -218,6 +218,21 @@ class PlatedSpec extends Specification with Discipline:
     .plated,
   )
 
+  // The public way to hand-write a Plated: a self-traversal, wrapped with `.asPlated`.
+  checkAll(
+    "Plated[Bin] (hand-written: Traversal.selfChildren(...).asPlated)",
+    new PlatedTests[Bin]:
+      val laws = new PlatedLaws[Bin](using
+        Traversal
+          .selfChildren[Bin](
+            b => data.PSVec.from(binKids(b)),
+            (b, kids) => binRebuild(b, kids.toList)
+          )
+          .asPlated
+      ) {}
+    .plated,
+  )
+
   checkAll(
     "Plated[RoseNode] (macro-derived: Option + List + Vector + ArraySeq + Seq + Chain[Traverse])",
     new PlatedTests[RoseNode]:
@@ -567,7 +582,7 @@ class PlatedSpec extends Specification with Discipline:
     val nodeRefused = Plated.transformC(check)(Bin.Node(Bin.Leaf(1), Bin.Leaf(1))) ==
       Bin.Node(Bin.Leaf(1), Bin.Leaf(1)) &&
       Plated
-        .transformC[String, Bin] {
+        .transformC[Bin, String] {
           case Bin.Leaf(_) => Bin.Leaf(6)
           case b           => check(b)
         }(Bin.Node(Bin.Leaf(1), Bin.Leaf(1)))
@@ -575,7 +590,7 @@ class PlatedSpec extends Specification with Discipline:
 
     // (3) A plain total rewrite is `transform`.
     val totalOk =
-      Plated.transformC[Nothing, Bin](incLeaf)(small) == Plated.transform(incLeaf)(small)
+      Plated.transformC[Bin, Nothing](incLeaf)(small) == Plated.transform(incLeaf)(small)
 
     // (4) 100k-deep spine through the heap machine: success, and every refusal collected — the
     // left subtree's first, since each refused leaf is a right child above the earlier ones.
@@ -588,7 +603,7 @@ class PlatedSpec extends Specification with Discipline:
       .transformAllC[Nothing](incLeaf)(deep)
       .fold(_ => false, b => leafSum(b) == leafSum(deep) + n + 1)
     val deepRefused = Plated
-      .transformC[Int, Bin] {
+      .transformC[Bin, Int] {
         case Bin.Leaf(v) if v % 25000 == 0 && v > 0 => Conditional.reject(v)
         case other                                  => other
       }(deep)
@@ -597,7 +612,7 @@ class PlatedSpec extends Specification with Discipline:
     // (5) 100k-wide node: every refused sibling is kept, in order.
     val wide = roseLeaf(0).copy(listChildren = List.tabulate(n)(roseLeaf))
     val wideRefused = Plated
-      .transformC[Int, RoseNode] { r =>
+      .transformC[RoseNode, Int] { r =>
         if r.value % 20000 == 1 then Conditional.reject(r.value) else r
       }(wide)
       .toEither

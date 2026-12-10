@@ -73,8 +73,9 @@ object PathParser:
       if end == pos then Left(s"expected integer or '*' at position $pos")
       else if end >= s.length || s.charAt(end) != ']' then Left(s"expected ']' at position $end")
       else
-        val i = s.substring(pos, end).toInt
-        parseSteps(s, end + 1, PathStep.Index(i) :: acc)
+        s.substring(pos, end).toIntOption match
+          case Some(i) => parseSteps(s, end + 1, PathStep.Index(i) :: acc)
+          case None    => Left(s"index out of range at position $pos")
 
   private inline def isIdentStart(c: Char): Boolean =
     (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'

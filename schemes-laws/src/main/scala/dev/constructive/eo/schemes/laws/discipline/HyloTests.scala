@@ -34,11 +34,12 @@ abstract class BasisTests[F[_], S] extends Laws:
       "projectMap(s, f) == map(project(s))(f)" ->
         forAll((s: S) => laws.projectMapIsMap(s, (c: S) => (c, c.hashCode))),
       "embedMap(fs, f) == embed(map(fs)(f))" ->
-        forAll((fs: F[S]) => laws.embedMapIsMap(fs, (c: S) => c)),
+        forAll((fs: F[S], s0: S) => laws.embedMapIsMap(fs, (_: S) => s0)),
     )
 
 /** Discipline `RuleSet` for [[SchemesLaws]]. Seeds deeper than 512 also exercise the schemes'
-  * heap-backed path.
+  * heap-backed path. Like [[SchemesLaws]], it checks the unfused engines, not the code a fused
+  * `cata` / `ana` / `hylo` writes at a call site.
   */
 abstract class SchemesTests[F[_], Seed, S, A] extends Laws:
   def laws: SchemesLaws[F, Seed, S, A]

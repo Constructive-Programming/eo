@@ -4,8 +4,6 @@ import scala.annotation.tailrec
 import scala.jdk.CollectionConverters.*
 
 import dev.constructive.eo.widenRight
-import java.lang.ref.{ReferenceQueue, WeakReference}
-import java.util.concurrent.ConcurrentHashMap
 import java.util.{
   ArrayList,
   Collections as JCollections,
@@ -388,44 +386,15 @@ private[avro] object AvroWalk:
               case other             => Left(s"step $i: expected an array/map but found $other")
     loop(0, root)
 
-  // `resolveFieldName` and `fieldNameAt` take the same resolver inputs (and the same probe) so the
-  // path-shaped and record-shaped entry points cannot drift.
-  /** The schema field name for the case-class field `scalaName` — declaration index `declIdx` among
-    * the case fields `caseNames` — inside the record reached by [[schemaAt]]`(root, parentPath)`.
-    * See [[fieldNameAt]] for the resolution rule.
-    *
-    * `declIdx < 0` (index undeterminable — a non-case-class parent such as a NamedTuple) falls back
-    * to the literal `scalaName`, preserving the pre-#35 behaviour for those parents. Every other
-    * mismatch (path miss, non-record parent, index past the schema's field count) throws LOUDLY —
-    * never a silent miss — with the candidate names and a pointer at the `.fieldNamed` escape
-    * hatch.
-    *
-    * `probe` is the DIFFERENTIAL PROBE (issue #100) — see [[fieldNameAt]] for what it is and why it
-    * is consulted first. A caller with no probe passes `_ => None`.
-    */
-  def resolveFieldName(
-      root: Schema,
-      parentPath: Array[PathStep],
-      scalaName: String,
-      declIdx: Int,
-      caseNames: List[String],
-      who: String,
-      probe: Schema => Option[String],
-  ): String =
-    if declIdx < 0 then scalaName
-    else
-      schemaAt(root, parentPath) match
-        case Left(err) =>
-          throw new IllegalArgumentException(
-            s"$who('$scalaName'): cannot resolve the schema field — $err."
-              + " Navigate by explicit schema name with .fieldNamed(\"<name>\")."
-          )
-        case Right(parent) =>
-          fieldNameAt(parent, scalaName, declIdx, caseNames, who, probe)
-
   /** Schema field name for case field `scalaName` (declaration index `declIdx` among `caseNames`)
-    * in `record`, which must be a RECORD. Split out so [[AvroTraversal]] can resolve against an
-    * element record it computed itself.
+    * in the record `parent`. `parent` is BY NAME: `declIdx < 0` (index undeterminable
+    * — a non-case-class parent such as a NamedTuple) falls back to the literal `scalaName` without
+    * resolving the parent at all, preserving the pre-#35 behaviour for those parents. Every other
+    * mismatch (non-record parent, index past the schema's field count) throws LOUDLY — never a
+    * silent miss — with the candidate names and a pointer at the `.fieldNamed` escape hatch.
+    *
+    * `probe` is the DIFFERENTIAL PROBE (issue #100), consulted first; a caller with no probe passes
+    * `_ => None`.
     *
     * '''Two rungs, tried in order (issue #95), behind an optional PROBE (issue #100).'''
     *
@@ -467,36 +436,39 @@ private[avro] object AvroWalk:
     * slot the value lands in, so the shape is correct again.
     */
   def fieldNameAt(
-      record: Schema,
+      parent: => Schema,
       scalaName: String,
       declIdx: Int,
       caseNames: List[String],
       who: String,
       probe: Schema => Option[String],
   ): String =
-    if record.getType != Schema.Type.RECORD then
-      throw new IllegalArgumentException(
-        s"$who('$scalaName'): parent focus is a ${record.getType}, not a record."
-          + " Descend a nullable/union field with .union[Branch] first."
-      )
+    if declIdx < 0 then scalaName
     else
-      val fields = record.getFields
-      val probed = probe(record)
-      probed match
-        case Some(name) => name
-        case None       =>
-          val nominal = totalNominalIndex(record, caseNames, declIdx)
-          if nominal >= 0 then fields.get(nominal).name
-          else if declIdx >= fields.size then
-            throw new IllegalArgumentException(
-              s"$who('$scalaName'): case field #$declIdx has no matching schema field —"
-                + s" record '${record.getFullName}' has ${fields.size} field(s): "
-                + fields.asScala.map(_.name).mkString(", ")
-                + s", none named '$scalaName'"
-                + ". For a reordered hand-written codec, navigate by explicit schema name with"
-                + " .fieldNamed(\"<name>\")."
-            )
-          else fields.get(declIdx).name
+      val record = parent
+      if record.getType != Schema.Type.RECORD then
+        throw new IllegalArgumentException(
+          s"$who('$scalaName'): parent focus is a ${record.getType}, not a record."
+            + " Descend a nullable/union field with .union[Branch] first."
+        )
+      else
+        val fields = record.getFields
+        val probed = probe(record)
+        probed match
+          case Some(name) => name
+          case None       =>
+            val nominal = totalNominalIndex(record, caseNames, declIdx)
+            if nominal >= 0 then fields.get(nominal).name
+            else if declIdx >= fields.size then
+              throw new IllegalArgumentException(
+                s"$who('$scalaName'): case field #$declIdx has no matching schema field —"
+                  + s" record '${record.getFullName}' has ${fields.size} field(s): "
+                  + fields.asScala.map(_.name).mkString(", ")
+                  + s", none named '$scalaName'"
+                  + ". For a reordered hand-written codec, navigate by explicit schema name with"
+                  + " .fieldNamed(\"<name>\")."
+              )
+            else fields.get(declIdx).name
 
   /** Validate an EXPLICIT schema field name — the `.fieldNamed` escape hatch — against the record
     * it will be looked up in, at CONSTRUCTION time. Without this a typo, or the Scala name passed
@@ -768,7 +740,7 @@ private[avro] object AvroWalk:
     * `private[avro]` only so the differential harness can compare cache instances directly.
     */
   private[avro] def normalisedNameIndex(record: Schema): JMap[String, Integer] =
-    val cached = nameIndexCache.get(new SchemaQuery(record))
+    val cached = nameIndexCache.get(record, 0)
     if cached != null then cached
     else
       val fields = record.getFields
@@ -783,11 +755,7 @@ private[avro] object AvroWalk:
           fill(i + 1)
       fill(0)
       val view = JCollections.unmodifiableMap(built)
-      // Drain first: a purge costs nothing on the hot path because it only runs on a cache MISS,
-      // which is once per schema for the lifetime of that schema.
-      purgeStaleIndexKeys()
-      val raced = nameIndexCache.putIfAbsent(new SchemaWeakKey(record, staleIndexKeys), view)
-      if raced == null then view else raced
+      nameIndexCache.put(record, 0, view)
 
   /** Weak, IDENTITY-keyed side table behind [[normalisedNameIndex]].
     *
@@ -809,57 +777,7 @@ private[avro] object AvroWalk:
     * no reference back to the schema (only `String` keys copied out of the field names), so an
     * entry is genuinely collectable.
     */
-  private val nameIndexCache: ConcurrentHashMap[SchemaId, JMap[String, Integer]] =
-    new ConcurrentHashMap[SchemaId, JMap[String, Integer]]()
-
-  /** Cleared [[SchemaWeakKey]]s awaiting removal from [[nameIndexCache]]. */
-  private val staleIndexKeys: ReferenceQueue[Schema] = new ReferenceQueue[Schema]()
-
-  /** Evict the entries whose schema has been collected. Runs on a cache MISS only. */
-  private def purgeStaleIndexKeys(): Unit =
-    @tailrec def drain(): Unit =
-      val stale = staleIndexKeys.poll()
-      if stale != null then
-        nameIndexCache.remove(stale.asInstanceOf[SchemaId]): Unit
-        drain()
-    drain()
-
-  /** Identity-hashing key face: a live query key and a stored weak key must hash and compare alike.
-    */
-  sealed private trait SchemaId:
-
-    /** The schema this key stands for, or `null` once a weak key's referent is collected. */
-    def schemaRef: Schema | Null
-
-    def idHash: Int
-
-    final override def hashCode(): Int = idHash
-
-    final override def equals(other: Any): Boolean =
-      other match
-        case that: SchemaId =>
-          // Identity FIRST so a cleared weak key can still be removed by the purge — its referent
-          // is gone, so the reference comparison below would refuse to match even itself.
-          (this eq that) || {
-            val mine = schemaRef
-            mine != null && (mine eq that.schemaRef)
-          }
-        case _ => false
-
-  end SchemaId
-
-  /** Throwaway lookup key — a plain object, so a cache HIT costs no `WeakReference` registration.
-    */
-  final private class SchemaQuery(record: Schema) extends SchemaId:
-    val schemaRef: Schema = record
-    val idHash: Int = System.identityHashCode(record)
-
-  /** The stored key: weak, so the entry dies with the schema. */
-  final private class SchemaWeakKey(record: Schema, queue: ReferenceQueue[Schema])
-      extends WeakReference[Schema](record, queue),
-        SchemaId:
-    val idHash: Int = System.identityHashCode(record)
-    def schemaRef: Schema | Null = get()
+  private val nameIndexCache = new WeakIdentityCache[JMap[String, Integer]]
 
   /** Union-branch name for a runtime value. Schema-driven where possible — the named leaves
     * (records, enums, fixed) answer with their schema's FULL name, matching how union branches are

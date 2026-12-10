@@ -2,17 +2,17 @@ package dev.constructive.eo
 package schemes
 package laws
 
-import cats.Eq
 import cats.laws.discipline.TraverseTests
-import org.scalacheck.{Arbitrary, Gen}
+import cats.{Eq, Functor, Traverse}
+import org.scalacheck.{Arbitrary, Gen, Test}
 
 import optics.{ForgetFold, Unfold}
-import samples.{Bin, BinF, Poly, PolyF, Rose, RoseF, Tm, TmF}
+import samples.{Bin, BinF, DuoF, Poly, PolyF, Rose, RoseF, Tm, TmF}
 import samples.TypedFixtures.{*, given}
 import schemes.laws.discipline.{BasisTests, SchemesTests}
 
-/** The [[BasisLaws]] and [[SchemesLaws]] on the binary and rose tree fixtures. munit, so it runs on
-  * every platform.
+/** The [[BasisLaws]] and [[SchemesLaws]] on the binary, rose tree and term fixtures. munit, so it
+  * runs on every platform.
   */
 class SchemesLawsSuite extends munit.DisciplineSuite:
 
@@ -51,6 +51,13 @@ class SchemesLawsSuite extends munit.DisciplineSuite:
     TraverseTests[[x] =>> PolyF[Int, x]].traverse[Int, Int, Int, Int, Option, Option],
   )
 
+  given [A]: Eq[DuoF[A]] = Eq.fromUniversalEquals
+
+  checkAll(
+    "Traverse[DuoF] (hand-written, the right child first)",
+    TraverseTests[DuoF].traverse[Int, Int, Int, Int, Option, Option],
+  )
+
   checkAll(
     "Basis[RoseF, Rose]",
     new BasisTests[RoseF, Rose]:
@@ -75,3 +82,25 @@ class SchemesLawsSuite extends munit.DisciplineSuite:
         val coalg: ForgetFold[Int, RoseF, Int] = roseGrow
     .schemes(using Arbitrary(Gen.choose(0, 10)), arbRose),
   )
+
+  checkAll(
+    "Schemes over TmF (derived: children in containers, seeds straddling the on-stack limit)",
+    new SchemesTests[TmF, Int, Tm, Int]:
+      val laws = new SchemesLaws[TmF, Int, Tm, Int]:
+        val alg: Unfold[Int, Int, TmF] = tmHash
+        val coalg: ForgetFold[Int, TmF, Int] = tmGrow
+    .schemes(using Arbitrary(seeds), arbTm),
+  )
+
+  test("the embedMap law fails a basis whose embedMap does not apply f") {
+    val b = summon[Basis[BinF, Bin]]
+    val skipping = new Basis[BinF, Bin]:
+      val project = b.project
+      val embed = b.embed
+      override def embedMap[A](fa: BinF[A], f: A => Bin)(using Functor[BinF]): Bin =
+        embed.embed(fa.asInstanceOf[BinF[Bin]])
+    val rules = new BasisTests[BinF, Bin]:
+      val laws = new BasisLaws[BinF, Bin](using skipping, Traverse[BinF]) {}
+    val (_, law) = rules.basis.props.find(_._1.startsWith("embedMap")).get
+    assert(!Test.check(Test.Parameters.default, law).passed)
+  }

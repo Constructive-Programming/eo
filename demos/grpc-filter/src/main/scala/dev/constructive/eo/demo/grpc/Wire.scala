@@ -27,8 +27,9 @@ type WireFocus[S, A] =
   * renaming a field breaks the build rather than the filter.
   *
   * Every optic here is `ConditionalMode.Lenient`: a leaf the message does not have (a severity on a
-  * bug report) is an ordinary miss, read as `None` and allocating nothing, not a `Rejection` naming
-  * the path.
+  * bug report) is an ordinary miss, read as `None`, and a write that misses it would pass the
+  * message through rather than refuse it with a `Rejection` naming the path. (A read miss allocates
+  * nothing in either mode.)
   */
 object Wire:
 
@@ -64,11 +65,9 @@ object Wire:
 
   /** Which kind of issue: the `"type"` field that names `Detail`'s case. */
   given kind: WireFocus[DetailJson, Kind] =
-    // The one string path: `"type"` is the codec's tag, not a field of the model. A `Left` would be
-    // a typo in this line, and every test reads this optic.
-    JsoniterPrism
-      .fromPath[Kind]("$.type", Lenient)
-      .fold(e => throw IllegalArgumentException(e), _.inPlace)
+    // The one string path: `"type"` is the codec's tag, not a field of the model. The literal is
+    // parsed when this file compiles, so a typo here is a compile error.
+    JsoniterPrism.path[Kind]("$.type", Lenient).inPlace
 
   // Each case's leaves: the path from the case's own root, read off its own fields.
   given severity: WireFocus[DetailJson, Severity] =

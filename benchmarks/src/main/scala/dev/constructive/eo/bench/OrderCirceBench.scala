@@ -40,10 +40,21 @@ import data.Conditional
   *     surrounding document grow, so the naive / monocle decode cost climbs while the cursor walk
   *     stays flat.
   *   - **array traversal** `lines[*].name` — uppercases every line name across an N-element array.
+  *   - **array traversal read** `lines[*].price` — `eoSumPrices` folds circe's `JsonTraversal`
+  *     through the generic optic (`to`, as a capability consumer does); `eoSumPricesMiss` folds a
+  *     document whose lines all lack the price, under `Strict`.
   */
 class OrderCirceBench extends JmhDefaults:
 
-  import DomainCirce.{namesTraversal, refuseStreet, streetPrism, streetPrismLenient, given}
+  import DomainCirce.{
+    namesTraversal,
+    pricesEach,
+    refuseStreet,
+    streetPrism,
+    streetPrismLenient,
+    given
+  }
+  import cats.instances.double.given
 
   @Param(Array("8", "64", "512"))
   var size: Int = uninitialized
@@ -59,6 +70,9 @@ class OrderCirceBench extends JmhDefaults:
     */
   var streetCorrupt: Json = uninitialized
 
+  /** [[json]] with no line's `price` — the strict traversal read-miss row's document. */
+  var priceless: Json = uninitialized
+
   @Setup(Level.Iteration)
   def init(): Unit =
     order = Domain.mkOrder(size)
@@ -71,6 +85,12 @@ class OrderCirceBench extends JmhDefaults:
       .downField("address")
       .downField("street")
       .set(Json.fromInt(1))
+      .top
+      .get
+    priceless = json
+      .hcursor
+      .downField("lines")
+      .withFocus(_.mapArray(_.map(_.mapObject(_.remove("price")))))
       .top
       .get
 
@@ -145,6 +165,13 @@ class OrderCirceBench extends JmhDefaults:
     DomainMonocle.street.modify(_.toUpperCase)(o).asJson
 
   // ---- array traversal: lines[*].name -------------------------------
+
+  // ---- array traversal read through the generic optic: lines[*].price ---
+
+  @Benchmark def eoSumPrices: Double = pricesEach.foldMap(identity[Double])(json)
+
+  // Every line misses its price (Strict): the read builds no rejection.
+  @Benchmark def eoSumPricesMiss: Double = pricesEach.foldMap(identity[Double])(priceless)
 
   @Benchmark def eoNames: Conditional[JsonFailure, Json] =
     namesTraversal(json)

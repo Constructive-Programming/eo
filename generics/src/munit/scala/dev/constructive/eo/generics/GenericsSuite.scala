@@ -3,6 +3,7 @@ package generics
 
 import scala.language.implicitConversions
 
+import cats.data.Chain
 import dev.constructive.eo.generics.samples.{
   Beacon,
   CompanionLens,
@@ -12,7 +13,11 @@ import dev.constructive.eo.generics.samples.{
   Lang,
   Person,
   Ping,
+  PlateArr,
+  PlateBind,
+  PlateBinding,
   PlateCall,
+  PlateChain,
   PlateLeaf,
   PlateMany,
   PlateMaybe,
@@ -29,6 +34,8 @@ import dev.constructive.eo.generics.samples.{
   Typ,
   Var
 }
+import dev.constructive.eo.laws.PlatedLaws
+import dev.constructive.eo.laws.discipline.PlatedTests
 import dev.constructive.eo.optics.Optic.*
 import org.scalacheck.Prop.forAll
 
@@ -38,7 +45,7 @@ import org.scalacheck.Prop.forAll
   * shape. Each block exercises every law for that shape in a single Result. Discipline-equivalent
   * law coverage preserved per the consolidation contract.
   */
-class GenericsSuite extends munit.ScalaCheckSuite:
+class GenericsSuite extends munit.DisciplineSuite:
 
   // ---------- Product-type Lens derivation ----------
 
@@ -521,6 +528,47 @@ class GenericsSuite extends munit.ScalaCheckSuite:
     assertEquals(Plated.universe[PlateT](PlateOpt(Some(two))).length, 3)
   }
 
+  // covers: the Plated laws on every nested-container and holder-record kind — read and rebuild
+  //   must visit the same slots in the same order, through the carrier (`plate.modify`), the
+  //   engine's arrays (`transformM` / `transformC`) and the generated `mapChildren`.
+  private given platedPlateT: dev.constructive.eo.optics.Plated[PlateT] = plate[PlateT]
+
+  checkAll(
+    "Plated[PlateT] (macro-derived: nested Option / List / Array / Chain containers, holder records)",
+    new PlatedTests[PlateT]:
+      val laws = new PlatedLaws[PlateT] {}
+    .plated,
+  )
+
+  // covers: a bottom-up transform rewrites the children reached through every nested kind and
+  //   holder record, and rebuilds each container in its own shape.
+  test("derived plate[S]: transform rewrites through nested containers and holder records") {
+    import dev.constructive.eo.optics.Plated
+
+    given Plated[PlateT] = plate[PlateT]
+    val bump: PlateT => PlateT = {
+      case PlateLeaf(n) => PlateLeaf(n + 10)
+      case other        => other
+    }
+    def l(n: Int): PlateT = PlateLeaf(n)
+    val cases: List[(PlateT, PlateT)] = List(
+      PlateOpt(Some(List(l(1), l(2)))) -> PlateOpt(Some(List(l(11), l(12)))),
+      PlateNested(List(List(l(1)), Nil, List(l(2), l(3)))) ->
+        PlateNested(List(List(l(11)), Nil, List(l(12), l(13)))),
+      PlateArr(Array(List(l(1)), List(PlateOpt(Some(List(l(2))))))) ->
+        PlateArr(Array(List(l(11)), List(PlateOpt(Some(List(l(12))))))),
+      PlateChain(Chain(Some(l(1)), None, Some(l(2)))) ->
+        PlateChain(Chain(Some(l(11)), None, Some(l(12)))),
+      PlateBind(PlateBinding("x", l(1), Vector(None, Some(l(2)))), l(3)) ->
+        PlateBind(PlateBinding("x", l(11), Vector(None, Some(l(12)))), l(13)),
+    )
+    cases.foreach((in, out) => assertEquals(Plated.transform(bump)(in), out))
+    assertEquals(
+      Plated.children[PlateT](PlateBind(PlateBinding("x", l(1), Vector(None, Some(l(2)))), l(3))),
+      List(l(1), l(2), l(3)),
+    )
+  }
+
   // covers: issue #172 — a single List[S] child position is handed back as the field itself, and
   //   one S plus one List[S] is `head :: tail`, not a rebuilt list.
   test("derived plate[S]: a List child is shared, not copied") {
@@ -533,6 +581,19 @@ class GenericsSuite extends munit.ScalaCheckSuite:
     val pairKids = Plated.children[PlateT](PlatePair(PlateLeaf(0), two))
     assertEquals(pairKids, PlateLeaf(0) :: two)
     assert(pairKids.tail eq two)
+  }
+
+  // covers: a derived view's `toAnyArray` keeps its "fresh, caller-mutable" contract: writing
+  //   into one array leaves the view (and the next array) as they were.
+  test("derived childrenView.toAnyArray is a fresh array on every call") {
+    import dev.constructive.eo.optics.Plated
+
+    given Plated[Tree[Int]] = plate[Tree[Int]]
+    val view = Plated[Tree[Int]].childrenView(Tree.Branch(Tree.Leaf(1), Tree.Leaf(2)))
+    val first = view.toAnyArray
+    first(0) = Tree.Leaf(9)
+    assertEquals(view.toList, List[Tree[Int]](Tree.Leaf(1), Tree.Leaf(2)))
+    assert(view.toAnyArray ne first)
   }
 
   // covers: issue #171 — a lens as an inferred-type val in the case class's own companion.

@@ -143,7 +143,7 @@ class JsoniterCursorSpec extends Specification:
     // Consumer signatures know nothing about the wire format — only the evidence.
     def readName[T](t: T)(using cg: CanGetOption[T, String]): Option[String] = cg.getOption(t)
     def upcaseName[T](t: T)(using CanWrite[T, JsoniterFailure, String]) =
-      t.write[String, JsoniterFailure](_.toUpperCase)
+      t.write[JsoniterFailure, String](_.toUpperCase)
 
     given JsoniterPrism[String] = JsoniterPrism[CursorPerson].field(_.name)
 

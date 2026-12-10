@@ -344,16 +344,16 @@ object AvroJson extends JsonBridge[Json]:
     }
 
   /** The `.avro` face's read: a focused subtree as a value of `schema`, else a `JsonParseFailed`
-    * rejection.
+    * rejection. The rejection is built once per face, not per miss: a read that misses throws it
+    * away, so it must not pay for an exception's stack walk each time.
     */
-  private[circe] def subtreeValue(schema: Schema)(json: Json): Conditional[AvroFailure, Any] =
-    jsonToValue(json, schema, AbsentField.Refuse).getOrElse(
-      Conditional.reject(
-        AvroFailure.JsonParseFailed(
-          new AvroTypeException(s"focused JSON is not a value of ${schema.getFullName}")
-        )
+  private[circe] def subtreeValue(schema: Schema): Json => Conditional[AvroFailure, Any] =
+    val notAValue = Conditional.reject(
+      AvroFailure.JsonParseFailed(
+        new AvroTypeException(s"focused JSON is not a value of ${schema.getFullName}")
       )
     )
+    json => jsonToValue(json, schema, AbsentField.Refuse).getOrElse(notAValue)
 
   /** Schema-directed inverse of [[valueToJson]]: `None` is the prism miss. `Some(null)` is a
     * legitimate hit (a `null` schema / union branch). `absent` threads the absent-field rule

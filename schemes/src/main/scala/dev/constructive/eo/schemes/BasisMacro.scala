@@ -1,11 +1,13 @@
 package dev.constructive.eo
 package schemes
 
+import scala.annotation.publicInBinary
 import scala.quoted.*
 
 import cats.{Applicative, Eval, Foldable, Traverse}
 
 /** The macros behind [[Basis.traverse]] and [[Basis.derived]]. */
+@publicInBinary
 private[schemes] object BasisMacro:
 
   /** Stand-ins for a pattern functor's argument, to tell where it occurs in a field's type. */
@@ -341,6 +343,31 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
 
   protected def get(x: Term, field: String): Term = Select.unique(x, field)
 
+  /** Each child among `fields` (a value, its container's `Traverse`, its kind) pushed onto `st`, in
+    * field order: the order every heap engine's `close` reads the children's results back in.
+    */
+  protected def pushes(st: Term, fields: List[(Term, Option[Term], Kind)]): Term =
+    fields.collect {
+      case (v, _, Kind.Rec)    => Select.unique(st, "push").appliedTo(v)
+      case (v, t, Kind.Via(_)) => op("pushAll", t.get, v, st)
+    } match
+      case Nil => Literal(UnitConstant())
+      case ps  => Block(ps.init, ps.last)
+
+  /** [[pushes]] for the layer `fv`, of type `fT` (`F` at some type), matched by its case. Never
+    * through `F`'s own `Traverse`, whose order a lawful instance is free to choose.
+    */
+  protected def pushLayer(fv: Term, fT: TypeRepr, sh: Setup, st: Term): Term =
+    val kinds = sh.kinded.map((c, ks) => c.name -> ks).toMap
+    dispatch(fv, fT, casesOf(fT, "pattern functor"), TypeRepr.of[Unit]) { (c, x) =>
+      pushes(
+        st,
+        c.fields
+          .zip(kinds(c.name))
+          .map((f, k) => (get(x, f._1), sh.traverses.get((c.name, f._1)), k)),
+      )
+    }
+
   /** One `val` per container field holding its `Traverse` (composed for nested containers), so the
     * derived functions summon and compose nothing per call. Keyed by case and field name.
     */
@@ -505,7 +532,8 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
       foldable: Expr[Foldable[F]]
   )(using scala.quoted.Type[F], Type[S]): Expr[Basis[F, S]] =
     val s = TypeRepr.of[S]
-    val Setup(kinded, fOf, fAny, vals, traverses) = setup[F]
+    val sh = setup[F]
+    val Setup(kinded, fOf, fAny, vals, traverses) = sh
     val sCases = casesOf(s, "recursive type")
     val pairs = paired(s, kinded, fOf)
 
@@ -585,17 +613,12 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
       )
     }
 
-    // The heap engine's read of a node: its children pushed in field order, as `projectMap` reads
-    // their results back.
+    // The heap engine's read of a node, or of a layer: its children pushed in field order, as
+    // `projectMap` / `embedMap` read their results back.
     val pushAny = (_: Symbol, ps: List[Term]) =>
       val List(sv, st) = ps: @unchecked
-      onCase(sv, TypeRepr.of[Unit]) { (_, fields) =>
-        val pushes = fields.collect {
-          case (v, _, Kind.Rec)    => Select.unique(st, "push").appliedTo(v)
-          case (v, t, Kind.Via(_)) => op("pushAll", t.get, v, st)
-        }
-        if pushes.isEmpty then Literal(UnitConstant()) else Block(pushes.init, pushes.last)
-      }
+      onCase(sv, TypeRepr.of[Unit])((_, fields) => pushes(st, fields))
+    val pushLayerAny = (_: Symbol, ps: List[Term]) => pushLayer(ps(0), fAny, sh, ps(1))
 
     val fn = TypeRepr.of[Any => Any]
     val loopParams = List(any, TypeRepr.of[(Any, Any) => Any], fn, TypeRepr.of[Int])
@@ -610,6 +633,7 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
         ("foldAny", s :: loopParams.tail, foldAny),
         ("buildAny", any :: fn :: loopParams.drop(2), buildAny),
         ("pushAny", List(s, TypeRepr.of[HeapStack]), pushAny),
+        ("pushLayerAny", List(fAny, TypeRepr.of[HeapStack]), pushLayerAny),
       ),
     )
     Block(vals, built).asExprOf[Basis[F, S]]

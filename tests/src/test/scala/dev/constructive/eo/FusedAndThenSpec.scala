@@ -196,6 +196,50 @@ class FusedAndThenSpec extends Specification:
       .and(optOk)
   }
 
+  // covers: Optional.andThen(PickMendPrism), BijectionIso.andThen(PickMendPrism) and
+  //   PickMendPrism.andThen(Optional) — a hit, an inner miss and an outer miss, through the member
+  //   kernels (`getOption` / `modify`) and the carrier (`to` / `from`, the generic Optic route)
+  "Optional ∘ PickMend, Iso ∘ PickMend, PickMend ∘ Optional — hit / inner miss / outer miss" >> {
+    // (source, getOption, modify(_ + 1)) per row; `generic` is the composite as a bare Optic.
+    def rows[S](get: S => Option[Int], member: S => S, generic: S => S)(
+        table: (S, Option[Int], S)*
+    ) =
+      table
+        .map((s, read, modified) =>
+          (get(s) === read).and(member(s) === modified).and(generic(s) === modified)
+        )
+        .reduce(_ and _)
+
+    // adult (n >= 18), then even: Inner(20) hits 10; Inner(21) misses the inner; Inner(15) the outer.
+    val optPm: Optional[Inner, Inner, Int, Int] = adultOpt.andThen(evenPmPrism)
+    val optPmGeneric: Optic[Inner, Inner, Int, Int, data.Affine] = optPm
+    val optPmOk = rows(optPm.getOption, optPm.modify(_ + 1), optPmGeneric.modify(_ + 1))(
+      (Inner(20, "a"), Some(10), Inner(22, "a")),
+      (Inner(21, "b"), None, Inner(21, "b")),
+      (Inner(15, "c"), None, Inner(15, "c")),
+    )
+
+    val shift = new BijectionIso[Int, Int, Int, Int](_ + 100, _ - 100)
+    val isoPm: PickMendPrism[Int, Int, Int] = shift.andThen(evenPmPrism)
+    val isoPmGeneric: Optic[Int, Int, Int, Int, Either] = isoPm
+    val isoPmOk = rows(isoPm.getOption, isoPm.modify(_ + 1), isoPmGeneric.modify(_ + 1))(
+      (2, Some(51), 4),
+      (1, None, 1),
+    ).and(isoPm.reverseGet(51) === 2)
+
+    // even, then at least 3: 8 hits 4; 4 misses the inner (2 < 3); 7 misses the outer.
+    val atLeast3 = Optional[Int, Int, Int, Int](n => if n >= 3 then Right(n) else Left(n), _._2)
+    val pmOpt: Optional[Int, Int, Int, Int] = evenPmPrism.andThen(atLeast3)
+    val pmOptGeneric: Optic[Int, Int, Int, Int, data.Affine] = pmOpt
+    val pmOptOk = rows(pmOpt.getOption, pmOpt.modify(_ + 1), pmOptGeneric.modify(_ + 1))(
+      (8, Some(4), 10),
+      (4, None, 4),
+      (7, None, 7),
+    )
+
+    optPmOk.and(isoPmOk).and(pmOptOk)
+  }
+
   // covers: the 5 Traversal-producing fused overloads (Traversal.andThen(Traversal /
   //   GetReplaceLens / SplitCombineLens), GetReplaceLens.andThen(Traversal),
   //   SplitCombineLens.andThen(Traversal)) — the `: Traversal[…]` ascriptions are the compile-time
@@ -366,6 +410,9 @@ class FusedAndThenSpec extends Specification:
       "Optional ∘ Iso" -> (c => opt(c).andThen(idIso)),
       "Lens ∘ Optional" -> (c => idLens.andThen(opt(c))),
       "Iso ∘ Optional" -> (c => idIso.andThen(opt(c))),
+      "Optional ∘ PickMend" -> (c => opt(c).andThen(pm(new Counter))),
+      "PickMend ∘ Optional" -> (c => pm(c).andThen(opt(new Counter))),
+      "Iso ∘ PickMend (∘ GetReplaceLens)" -> (c => idIso.andThen(pm(c)).andThen(idLens)),
     )
 
     val counts = builds.map { (name, b) =>

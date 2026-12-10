@@ -10,9 +10,9 @@ import org.scalacheck.Prop.forAll
   * the optic has them — foci that do not read (and, for `modifyIsReadThenPlace` to bite, functions
   * whose results the optic refuses).
   */
-abstract class ConditionalWriteTests[S, A, E] extends org.typelevel.discipline.Laws:
+abstract class ConditionalWriteTests[S, E, A] extends org.typelevel.discipline.Laws:
   /** Laws under test. */
-  def laws: ConditionalWriteLaws[S, A, E]
+  def laws: ConditionalWriteLaws[S, E, A]
 
   /** The "ConditionalWrite" rule set. */
   def fallibleWrite(using Arbitrary[S], Arbitrary[A], Cogen[A], Arbitrary[E]): RuleSet =
@@ -31,9 +31,9 @@ abstract class ConditionalWriteTests[S, A, E] extends org.typelevel.discipline.L
     )
 
 /** Discipline `RuleSet` for [[ConditionalTraversalLaws]]. */
-abstract class ConditionalTraversalTests[S, A, E] extends org.typelevel.discipline.Laws:
+abstract class ConditionalTraversalTests[S, E, A] extends org.typelevel.discipline.Laws:
   /** Laws under test. */
-  def laws: ConditionalTraversalLaws[S, A, E]
+  def laws: ConditionalTraversalLaws[S, E, A]
 
   /** The "ConditionalTraversal" rule set. */
   def fallibleTraversal(using Arbitrary[S], Arbitrary[A], Cogen[A], Arbitrary[E]): RuleSet =
@@ -45,9 +45,9 @@ abstract class ConditionalTraversalTests[S, A, E] extends org.typelevel.discipli
     )
 
 /** Discipline `RuleSet` for [[WriteComposeLaws]]. */
-abstract class WriteComposeTests[S, A, C, E] extends org.typelevel.discipline.Laws:
+abstract class WriteComposeTests[S, E, A, C] extends org.typelevel.discipline.Laws:
   /** Laws under test. */
-  def laws: WriteComposeLaws[S, A, C, E]
+  def laws: WriteComposeLaws[S, E, A, C]
 
   /** The "WriteCompose" rule set. */
   def writeCompose(using Arbitrary[S], Arbitrary[C]): RuleSet =

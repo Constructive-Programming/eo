@@ -1,6 +1,7 @@
 package dev.constructive.eo
 package schemes
 
+import scala.annotation.publicInBinary
 import scala.collection.mutable
 import scala.quoted.*
 import scala.quoted.Type as QType
@@ -11,6 +12,7 @@ import optics.{Getter, Review}
 /** The macros behind [[Schemes.cata]], [[Schemes.ana]] and [[Schemes.hylo]]: each writes the scheme
   * as one recursive method at the call site, the way it would be written by hand.
   */
+@publicInBinary
 private[schemes] object FuseMacro:
 
   /** Thrown, unreported, where `BasisMacro` would fail a derivation: the scheme is then not fused.
@@ -40,8 +42,8 @@ private[schemes] object FuseMacro:
   * pushed (by the derived basis' `pushChildren`, or from the coalgebra's layer), and the node
   * folded by the algebra matched in place again, its children's results read off the engine's stack
   * — no layer of results is built (`ana` makes each node from the coalgebra's layer there). A
-  * scheme over a basis needs a derived one (`DerivedBasis.is`), whose cases pair by name as they do
-  * here; any other basis runs the runtime version.
+  * scheme over a basis needs a derived one (a `DerivedBasis`, tested at the call site), whose cases
+  * pair by name as they do here; any other basis runs the runtime version.
   *
   * An algebra written in place (`Unfold.algebra { case … }`) is matched against the layer `go`
   * knows it is building, so the layer is never built (case-of-known-constructor): a case's binders
@@ -314,15 +316,16 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
   )
 
   /** The heap engine's step for a coalgebra bound to `coalg`: a node opened by its layer (built by
-    * the coalgebra, its children pushed through `traverse`), and closed by that layer's case.
+    * the coalgebra, its children pushed by its case, in the field order `close` reads them in), and
+    * closed by that layer's case.
     */
-  private def fromLayer(coalg: Symbol, traverse: Term, sh: Setup, a: TypeRepr, out: TypeRepr)(
+  private def fromLayer(coalg: Symbol, sh: Setup, a: TypeRepr, out: TypeRepr)(
       finish: (Case, List[Symbol]) => Term
   ): Deep =
     val fA = sh.fOf(a)
     val open = (n: Term, st: Term) =>
       val (d, layer) = bind("layer", call(Select.unique(Ref(coalg), "read"), cast(n, a)), fA)
-      Block(List(d, op("pushAll", traverse, Ref(layer), st)), Ref(layer))
+      Block(List(d, pushLayer(Ref(layer), fA, sh, st)), Ref(layer))
     val close = (_: Term, held: Term, node: Node) =>
       cased(cast(held, fA), fA, casesOf(fA, "pattern functor"), out)(node)
     Deep(open, close, finish)
@@ -397,13 +400,10 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
         val (defs, syms) = all.zipWithIndex.map((v, i) => bind(s"in$i", v, v.tpe.widen)).unzip
         val (is, gs) = syms.map(Ref(_)).splitAt(ins.size)
         val body = fused(setup[F], syms.take(ins.size), gs)
-        val derived =
-          Select.unique(
-            Ref(Symbol.requiredModule("dev.constructive.eo.schemes.DerivedBasis")),
-            "is"
-          )
+        // a wildcard type test: no unchecked warning in the caller's build
         val checked = gs.drop(1).headOption.fold(body) { basis =>
-          If(derived.appliedTo(basis), body, schemes(run, types, is, gs))
+          val derived = '{ ${ basis.asExpr }.isInstanceOf[DerivedBasis[?, ?]] }.asTerm
+          If(derived, body, schemes(run, types, is, gs))
         }
         Block(defs, checked).asExprOf[R]
       },
@@ -454,14 +454,14 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
     val Seq(coalg, copy, t, b) = in.map(_.asTerm): @unchecked
     val (aT, sT) = (TypeRepr.of[A], TypeRepr.of[S])
     val types = List(TypeRepr.of[F], aT, sT)
-    fuse[F, Review[S, A]]("anaRun", types, List(coalg), List(t, b)) { (sh, syms, gs) =>
+    fuse[F, Review[S, A]]("anaRun", types, List(coalg), List(t, b)) { (sh, syms, _) =>
       val pairs = paired(sT, sh.kinded, sh.fOf)
       def target(fc: Case) =
         val (sc, _, kinds) = pairs.find(_._2.name == fc.name).get
         (sc, kinds, fc)
       val build = (sc: Case, vs: List[Symbol]) => make(sc, vs.map(Ref(_)))
       // on the heap: the coalgebra's layer, its children pushed, then made into the node
-      val deep = fromLayer(syms.head, gs.head, sh, aT, sT)(build)
+      val deep = fromLayer(syms.head, sh, aT, sT)(build)
       scheme(aT, sT, deep, sh)(unfolded(syms.head, copy, sh, aT, sT), target, build)(e =>
         '{ Review[S, A](${ e.asExprOf[A => S] }) }.asTerm
       )
@@ -471,11 +471,11 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
     val Seq(coalg, coalgCopy, alg, algCopy, heapCopy, t) = in.map(_.asTerm): @unchecked
     val (aT, bT) = (TypeRepr.of[A], TypeRepr.of[B])
     val types = List(TypeRepr.of[F], aT, bT)
-    fuse[F, Getter[A, B]]("hyloRun", types, List(coalg, alg), List(t)) { (sh, syms, gs) =>
+    fuse[F, Getter[A, B]]("hyloRun", types, List(coalg, alg), List(t)) { (sh, syms, _) =>
       val kinds = sh.kinded.map((c, ks) => c.name -> ks).toMap
       val atB = byName(sh, bT)
       // on the heap: the coalgebra's layer, its children pushed, then folded in place
-      val deep = fromLayer(syms.head, gs.head, sh, aT, bT)(algebra(syms.last, heapCopy, sh))
+      val deep = fromLayer(syms.head, sh, aT, bT)(algebra(syms.last, heapCopy, sh))
       scheme(aT, bT, deep, sh)(
         unfolded(syms.head, coalgCopy, sh, aT, bT),
         fc => (atB(fc.name), kinds(fc.name), fc),

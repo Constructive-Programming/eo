@@ -370,3 +370,50 @@ object Collide:
   * codec, and vulcan's eager record codec cannot reference itself from a plain given).
   */
 final case class Node(value: Int, next: Option[Node])
+
+// ---- Encode-refusal fixtures ---------------------------------------------------------------------
+
+/** A codec leaf (a plain class, so the builder holds its codec instead of recursing) whose vulcan
+  * codec refuses the empty string.
+  */
+final class Picky(val s: String)
+
+object Picky:
+
+  given VCodec[Picky] = VCodec
+    .string
+    .imapErrors(s => Right(Picky(s)))(p =>
+      if p.s.isEmpty then Left(_root_.vulcan.AvroError("empty Picky")) else Right(p.s)
+    )
+
+/** [[Picky]] one record down: the sub-record arm's refusal. */
+final case class PickyInner(p: Picky)
+
+object PickyInner:
+
+  given VCodec[PickyInner] = VCodec.record(
+    name = "PickyInner",
+    namespace = "dev.constructive.eo.avro.vulcan",
+  )(fb => fb("p", _.p).map(PickyInner.apply))
+
+/** [[Picky]] at the top level, inside an `Option`, and inside a sub-record. */
+final case class PickyHolder(top: Picky, opt: Option[Picky], inner: PickyInner)
+
+object PickyHolder:
+
+  given VCodec[PickyHolder] = VCodec.record(
+    name = "PickyHolder",
+    namespace = "dev.constructive.eo.avro.vulcan",
+  ) { fb =>
+    (fb("top", _.top), fb("opt", _.opt), fb("inner", _.inner)).mapN(PickyHolder.apply)
+  }
+
+  /** Every leaf encodes. */
+  val ok: PickyHolder = PickyHolder(Picky("a"), Some(Picky("b")), PickyInner(Picky("c")))
+
+  /** One refusing leaf each: at the top level, inside the `Option`, inside the sub-record. */
+  val refused: List[PickyHolder] = List(
+    ok.copy(top = Picky("")),
+    ok.copy(opt = Some(Picky(""))),
+    ok.copy(inner = PickyInner(Picky(""))),
+  )

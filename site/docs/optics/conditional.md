@@ -57,7 +57,6 @@ they need no import beyond the type:
 | `fold(onRejected, onOk)` | `onRejected(failures)` or `onOk(t)`, after one type test |
 | `isRejected` | `true` for a rejection |
 | `toEither` | `Left(failures)` or `Right(t)` |
-| `toIor` | `Ior.Left(failures)` or `Ior.Right(t)` |
 | `toOption` | `None` or `Some(t)` |
 | `getOrElse(default)` | `t`, or `default` on a rejection |
 | `map(f)` | `f(t)`; a rejection passes through |
@@ -94,7 +93,7 @@ A fallible optic is an ordinary `Optional` whose `T` and `B` are
 `Conditional[E, _]`:
 
 ```scala
-type ConditionalOptional[S, A, E] = Optional[S, Conditional[E, S], A, Conditional[E, A]]
+type ConditionalOptional[S, E, A] = Optional[S, Conditional[E, S], A, Conditional[E, A]]
 ```
 
 The carrier stays `Affine`, and both of its arms already fit:
@@ -148,7 +147,7 @@ import dev.constructive.eo.optics.{Lens, Optional}
 case class Shelf(stock: Int)
 
 val stockL = Lens[Shelf, Int](_.stock, (s, n) => s.copy(stock = n))
-val nonNegative = Optional.conditional[Int, Int, String](
+val nonNegative = Optional.conditional[Int, String, Int](
   n => Right(n),
   (_, n) => if n < 0 then Conditional.reject(s"negative stock: $n") else n,
 )
@@ -183,7 +182,7 @@ encode may both fail:
 ```scala mdoc:silent
 import dev.constructive.eo.optics.Prism
 
-val port = Prism.conditional[String, Int, String](
+val port = Prism.conditional[String, String, Int](
   s => s.toIntOption.filter(n => n >= 0 && n <= 65535).toRight(Conditional.reject(s"not a port: $s")),
   n => if n >= 0 && n <= 65535 then n.toString else Conditional.reject(s"out of range: $n"),
 )
@@ -237,15 +236,15 @@ step out.
 `CanWrite[S, E, A]` is the capability a fallible optic provides: an
 alias of `CanModifyP[S, Conditional[E, S], A, Conditional[E, A]]`.
 A method that edits through any fallible optic takes it as
-evidence and calls `s.write[A, E](f)`; see
+evidence and calls `s.write[E, A](f)`; see
 [Capabilities](../decisions/capabilities.md#writes-that-can-fail-canwrite).
 
 ## Where it appears
 
 | Where | Type |
 |-------|------|
-| [Optional](optional.md) | `ConditionalOptional[S, A, E]`, built by `Optional.conditional` |
-| [Prism](prism.md) | `ConditionalPrism[S, A, E]`, built by `Prism.conditional`: a partial read and a build that can refuse |
+| [Optional](optional.md) | `ConditionalOptional[S, E, A]`, built by `Optional.conditional` |
+| [Prism](prism.md) | `ConditionalPrism[S, E, A]`, built by `Prism.conditional`: a partial read and a build that can refuse |
 | `.conditional[E]` on `Iso`, `Lens`, `Prism`, `Optional` and [Traversal](traversal.md) | a total optic that keeps its reads and passes a rejection through on write |
 | [Plated](modify.md) | `transformC` / `transformAllC`: a bottom-up rewrite whose every step may refuse; sibling refusals accumulate |
 | [eo-circe](../integrations/circe.md) | `JsonPrism` / `JsonTraversal` writes return `JsonFocus.Conditional = Conditional[JsonFailure, Json]` |

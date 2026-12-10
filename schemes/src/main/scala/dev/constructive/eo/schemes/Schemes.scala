@@ -236,10 +236,15 @@ object Schemes:
         case Left(r)  => r
         case Right(l) => mapAlg(l, rec)
     val body: (N, N => R) => R = walk.step match
-      case Step.Layer(f)  => (n, rec) => mapAlg(f(n), rec)
-      case Step.LayerM(f) => (n, rec) => mapAlg(f(n), rec)
-      case Step.Early(f)  => early(f)
-      case Step.EarlyM(f) => early(f)
+      case Step.Layer(f)    => (n, rec) => mapAlg(f(n), rec)
+      case Step.LayerM(f)   => (n, rec) => mapAlg(f(n), rec)
+      case Step.Early(f)    => early(f)
+      case Step.EarlyM(f)   => early(f)
+      case Step.Stopping(f) =>
+        (n, rec) =>
+          f(n) match
+            case s: Stop => s.value.asInstanceOf[R]
+            case l       => mapAlg(l.asInstanceOf[F[N]], rec)
     layered(body, walk)
 
   /** A build: [[refoldPure]] into `S`, each node made by `embedMap`. */
@@ -267,7 +272,11 @@ object Schemes:
   private def apoWith[F[_]: Traverse, A, S](coalg: A => F[Either[S, A]])(using
       Basis[F, S]
   ): A => S =
-    build[F, Either[S, A], S](Step.Early(_.map(coalg))).compose(Right(_))
+    val step: Either[S, A] => Any = {
+      case Right(a) => coalg(a)
+      case Left(s)  => new Stop(s)
+    }
+    build[F, Either[S, A], S](Step.Stopping(step)).compose(Right(_))
 
   /** `alg`, a fold in `M`, for the effectful engine. */
   private def inM[M[_], F[_], N, B](alg: Unfold[M[B], B, F]): Alg[M, F, N, B] =

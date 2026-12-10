@@ -14,7 +14,7 @@ import io.circe.{Decoder, Encoder}
   *     codecPrism[Person].field(_.address).field(_.street)
   * }}}
   */
-object JsonPrismMacro:
+private[circe] object JsonPrismMacro:
 
   /** Child `JsonPrism[B]` from `parent: JsonPrism[A]` via a `(_.field)` selector. */
   def fieldImpl[A: Type, B: Type](

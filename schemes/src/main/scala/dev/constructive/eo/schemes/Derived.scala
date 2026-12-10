@@ -37,6 +37,9 @@ abstract class DerivedBasis[F[_], S] @publicInBinary private[schemes] (using Fol
   /** Push `s`'s children onto `st`, in field order: the heap engine's read of a node. */
   protected def pushAny(s: Any, st: HeapStack): Unit
 
+  /** Push the children of `fa`, a layer, onto `st`, in field order, as `embedMap` reads them. */
+  protected def pushLayerAny(fa: Any, st: HeapStack): Unit
+
   /** [[pushAny]], for a fused `cata`'s heap engine. */
   @publicInBinary final private[schemes] def pushChildren(s: Any, st: HeapStack): Unit =
     pushAny(s, st)
@@ -71,21 +74,21 @@ abstract class DerivedBasis[F[_], S] @publicInBinary private[schemes] (using Fol
         combine(s, projectMap(s, st.nextOne.asInstanceOf[S => R]))
 
   /** [[buildWith]]'s build on the heap engine: each node made from its layer of seeds by
-    * `embedMap`, no layer of `S` in between.
+    * `embedMap`, no layer of `S` in between. The layer's children are pushed by its case, in the
+    * field order `embedMap` reads them in, not by `F`'s `Foldable`.
     */
   final private[schemes] def buildShape[N](step: N => Any)(using Functor[F]): Engine.Shape =
     new Engine.Shape:
       def close(n: Any, held: Any, st: HeapStack): Any =
         embedMap(held.asInstanceOf[F[N]], st.nextOne.asInstanceOf[N => S])
 
-      def open(n: Any, st: HeapStack): Any = Engine.opened[F, N](step(n.asInstanceOf[N]), st)
-
-object DerivedBasis:
-
-  /** Whether `b` was derived: the fused schemes' test at the call site. */
-  @publicInBinary private[schemes] def is(b: Basis[?, ?]): Boolean = b match
-    case _: DerivedBasis[?, ?] => true
-    case _                     => false
+      def open(n: Any, st: HeapStack): Any =
+        val l = step(n.asInstanceOf[N])
+        l match
+          case _: Stop => l
+          case _       =>
+            pushLayerAny(l, st)
+            l
 
 /** What a build step returns in place of a layer for a subtree it finished early (`apo`'s grafted
   * `S`, `elgot`'s result).

@@ -350,10 +350,6 @@ private[avro] object AvroBinaryCursor:
     def parser(schema: Schema): Array[Byte] => D =
       parser(schema, schema)
 
-    /** Parse a whole payload for a write: bytes that do not parse under `schema` are a
-      * [[AvroFailure.BinaryParseFailed]] rejection — the apache-avro boundary of the bridges'
-      * `.avro` faces.
-      */
     /** Decode the value slice addressed by `span` under its resolved schema (may throw). */
     def readSpan(bytes: Array[Byte], span: BinarySpan): D =
       read(
@@ -365,6 +361,10 @@ private[avro] object AvroBinaryCursor:
         threadLocalStorage = true,
       )
 
+    /** Parse a whole payload for a write: bytes that do not parse under `schema` are a
+      * [[AvroFailure.BinaryParseFailed]] rejection — the apache-avro boundary of the bridges'
+      * `.avro` faces.
+      */
     def parseOrReject(bytes: Array[Byte], schema: Schema): Written[D] =
       try read(bytes, 0, bytes.length, schema, schema, threadLocalStorage = true)
       catch case NonFatal(t) => Conditional.reject(AvroFailure.BinaryParseFailed(t))
@@ -461,6 +461,17 @@ private[avro] object AvroBinaryCursor:
   ): Either[Throwable, A] =
     try codec.decodeEither(leaves.readSpan(bytes, span))
     catch case NonFatal(t) => Left(t)
+
+  /** Decode the focused `span` of `bytes` — the read step shared by the byte prism and traversal,
+    * [[encodeAt]]'s mirror. A Fields span addresses the PARENT record, so its selected fields are
+    * projected by resolved name first ([[decodeFieldsProjection]] — a whole-parent decode through
+    * the NT codec misreads or fails whenever the NT's names or arity diverge); a Leaf focus decodes
+    * the slice ([[decodeSlice]]).
+    */
+  def decodeAt[A](bytes: Array[Byte], span: BinarySpan, focus: AvroFocus[A]): Either[Throwable, A] =
+    focus match
+      case f: AvroFocus.Fields[A] => decodeFieldsProjection(bytes, span, f)
+      case _: AvroFocus.Leaf[A]   => decodeSlice(bytes, span, focus.codec)
 
   /** Encode `a` for the focused `span` of `bytes` — the write step shared by the byte prism and
     * traversal. A Fields span addresses the PARENT record, so its NT fields are overlaid by name

@@ -117,14 +117,26 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   // every face and in either mode (ConditionalMode governs absence only), and a multi-focus write
   // with one refused element writes nothing.
 
-  /** A String codec that decodes everything and refuses to encode `refused`. Shadows the derived
-    * codec at the call sites below: the current focus decodes, the new value refuses to encode.
+  /** A String codec that decodes everything; each fixture below says how it encodes. Shadows the
+    * derived codec at the call sites: the current focus decodes, the new value may not encode.
     */
-  private def refusing(refused: String): AvroCodec[String] = new AvroCodec[String]:
+  abstract private class StringCodec extends AvroCodec[String]:
     val schema: Schema = Schema.create(Schema.Type.STRING)
+    def decodeEither(any: Any): Either[Throwable, String] = Right(String.valueOf(any))
+
+  /** Refuses to encode `refused`, by returning the refusal. */
+  private def refusing(refused: String): AvroCodec[String] = new StringCodec:
     def encode(a: String): Conditional[Throwable, Any] =
       if a == refused then Conditional.reject(new IllegalStateException("encode boom")) else a
-    def decodeEither(any: Any): Either[Throwable, String] = Right(String.valueOf(any))
+
+  /** A codec written against the 1.x SPI, `def encode(a: A): Any`: it still overrides
+    * (`Conditional[Throwable, Any]` is bounded below by `Any`), and it refuses `refused` by
+    * THROWING, as 1.x codecs did. The optics' one catch (`AvroFocus.encode`) turns the throw into
+    * the same `EncodeRefused` a returned rejection gives.
+    */
+  private def throwing(refused: String): AvroCodec[String] = new StringCodec:
+    def encode(a: String): Any =
+      if a == refused then throw new IllegalStateException("encode boom") else a
 
   private def refusedAtName[T](written: Conditional[AvroFailure, T]) =
     written.refusals must beLike {
@@ -133,19 +145,52 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     }
 
   // covers: the record face and the byte face both refuse with EncodeRefused at the focus step,
-  //   in either mode; the record still decodes (the refusal is the ENCODE, not a read miss)
+  //   in either mode, whether the codec returns its refusal or throws it (an unmigrated 1.x
+  //   codec); the record still decodes (the refusal is the ENCODE, not a read miss)
   "an encoder that refuses the NEW value refuses the write with EncodeRefused (record + bytes)" >> {
-    given AvroCodec[String] = refusing("Bob")
     val rec = personRecord(Person("Alice", 30))
     val bytes = toBinary(rec, personSchema)
-    val decodes = codecPrism[Person].field(_.name).record.getOption(rec) === Some("Alice")
-    decodes.and(inEveryMode { mode =>
-      val nameL = codecPrism[Person](mode).field(_.name)
-      refusedAtName(nameL.record.replace("Bob")(rec))
-        .and(refusedAtName(nameL.record.place("Bob")(rec)))
-        .and(refusedAtName(nameL.replace("Bob")(bytes)))
-        .and(refusedAtName(nameL.create("Bob")(bytes)))
-    })
+    org.specs2.execute.Result.foreach(List(refusing("Bob"), throwing("Bob"))) { codec =>
+      given AvroCodec[String] = codec
+      val decodes = codecPrism[Person].field(_.name).record.getOption(rec) === Some("Alice")
+      decodes.and(inEveryMode { mode =>
+        val nameL = codecPrism[Person](mode).field(_.name)
+        refusedAtName(nameL.record.replace("Bob")(rec))
+          .and(refusedAtName(nameL.record.place("Bob")(rec)))
+          .and(refusedAtName(nameL.record.create("Bob")(rec)))
+          .and(refusedAtName(nameL.replace("Bob")(bytes)))
+          .and(refusedAtName(nameL.create("Bob")(bytes)))
+      })
+    }
+  }
+
+  // covers: apache-avro's binary writer refusing the codec's datum (AvroBinaryCursor.writeAt's
+  //   catch): a String focus whose codec encodes an Integer refuses the byte write
+  "a datum the binary writer refuses is EncodeRefused on the byte face" >> {
+    given AvroCodec[String] = new StringCodec:
+      def encode(a: String): Conditional[Throwable, Any] = Integer.valueOf(a.length)
+    val bytes = toBinary(personRecord(Person("Alice", 30)), personSchema)
+    codecPrism[Person].field(_.name).replace("Bob")(bytes).refusals must beLike {
+      case List(AvroFailure.EncodeRefused(PathStep.Field("name"), _: ClassCastException)) => ok
+    }
+  }
+
+  // covers: AvroCodec.derived's catch around kindlings' throwing encoder — the throw is the
+  //   codec's rejection, never an exception
+  "AvroCodec.derived turns a throwing kindlings encoder into a rejection" >> {
+    val throwingEncoder: AvroEncoder[String] = new AvroEncoder[String]:
+      def schema: Schema = Schema.create(Schema.Type.STRING)
+      def encode(value: String): Any = throw new IllegalStateException("encode boom")
+    AvroCodec
+      .derived[String](using
+        throwingEncoder,
+        summon[AvroDecoder[String]],
+        summon[AvroSchemaFor[String]]
+      )
+      .encode("x")
+      .refusals
+      .map(_.getMessage) ===
+      List("encode boom")
   }
 
   // covers: all-or-nothing multi-focus writes — one refused element refuses the whole write on
@@ -161,6 +206,67 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
       .and(refusedAtName(namesT.record.modify(one)(rec)))
       .and(namesT.modify(_ => "BAD")(bytes).refusals.size === 2)
       .and(namesT.record.modify(_ => "BAD")(rec).refusals.size === 2)
+  }
+
+  // ---- create: write at the address, whatever is there -----------------
+
+  /** A String codec that decodes nothing: every focus is there but does not read. */
+  private val undecodable: AvroCodec[String] = new StringCodec:
+    def encode(a: String): Conditional[Throwable, Any] = a
+    override def decodeEither(any: Any): Either[Throwable, String] =
+      Left(new IllegalStateException("unreadable"))
+
+  // covers: create writes on a hit on every face (prism bytes / record, traversal bytes / record
+  //   — the record traversal's createRecord hook), and, never decoding, overwrites a focus that
+  //   does not read, where place refuses with one DecodeFailed per focus
+  "create writes every focus whatever is there, also over one that does not decode" >> {
+    given AvroCodec[String] = undecodable
+    val rec = personRecord(Person("Alice", 30))
+    val bytes = toBinary(rec, personSchema)
+    val namesT = codecPrism[Basket].items.each.name
+    val basketRec = basketRecord(annBasket)
+    val basketBytes = toBinary(basketRec, basketSchema)
+    val nameL = codecPrism[Person].field(_.name)
+    val renamed = Some(Basket("ann", annBasket.items.map(_.copy(name = "X"))))
+    val basketCodec = summon[AvroCodec[Basket]]
+    (nameAndAge(nameL.record.create("Bob")(rec).accepted) === ("Bob", 30))
+      .and(nameL.record.place("Bob")(rec).refusals.refusedAs[AvroFailure.DecodeFailed])
+      .and(
+        codecPrism[Person].getOption(nameL.create("Bob")(bytes).accepted) === Some(
+          Person("Bob", 30)
+        )
+      )
+      .and(nameL.replace("Bob")(bytes).refusals.refusedAs[AvroFailure.DecodeFailed])
+      .and(codecPrism[Basket].getOption(namesT.create("X")(basketBytes).accepted) === renamed)
+      .and(namesT.replace("X")(basketBytes).refusals.size === 2)
+      .and(
+        basketCodec.decodeEither(namesT.record.create("X")(basketRec).accepted).toOption === renamed
+      )
+      .and(namesT.record.place("X")(basketRec).refusals.size === 2)
+  }
+
+  // covers: create still needs the path — a missing one is PathMissing under Strict and the
+  //   untouched input under Lenient, on the prism and on the record traversal (missing prefix)
+  "create on a missing path: Strict refuses with PathMissing, Lenient returns the input" >> {
+    val ageOnly = oneFieldRecord("Person", "age", Schema.Type.INT, Integer.valueOf(30))
+    val nameL = codecPrism[Person].field(_.name).record
+    val namesT = codecPrism[Basket].items.each.name.record
+    val stump = ownerOnlyBasket
+    org
+      .specs2
+      .execute
+      .Result
+      .foreach(
+        List[(ConditionalMode => Conditional[AvroFailure, IndexedRecord], IndexedRecord)](
+          (mode => nameL.withConditionalMode(mode).create("Bob")(ageOnly), ageOnly),
+          (mode => namesT.withConditionalMode(mode).create("X")(stump), stump),
+        )
+      ) { (create, input) =>
+        create(ConditionalMode.Strict)
+          .refusals
+          .refusedAs[AvroFailure.PathMissing]
+          .and((create(ConditionalMode.Lenient).accepted eq input) === true)
+      }
   }
 
   // ---- F2: .record.replace ---------------------------------------------

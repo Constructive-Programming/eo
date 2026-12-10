@@ -48,6 +48,16 @@ sealed abstract private[circe] class JsonFocus[A]:
         )
       case Right(a) => new Affine.Hit[JsonFocus.Seam[A], A](writer, a)
 
+  /** [[readInto]]'s decode of a walked focus `cur`: into `out(k)`, `null` returned, or its
+    * `DecodeFailed`.
+    */
+  final protected def decodeInto(cur: Json, out: Array[Any], k: Int): JsonFailure | Null =
+    decoder.decodeJson(cur) match
+      case Right(a) =>
+        out(k) = a
+        null
+      case Left(df) => JsonFailure.DecodeFailed(terminalStep, df)
+
   /** The terminal frame of a fused write: decode `cur`, apply `f` (which may refuse), re-encode
     * through `encode`. A decode failure or a refusal aborts the walk, so no partial rebuild is
     * observable. A decode failure is a rejection, not a miss: `settle` returns it in either
@@ -67,9 +77,7 @@ sealed abstract private[circe] class JsonFocus[A]:
     JsonFocus.Seam[A],
     A,
   ] =
-    new Affine.Miss[JsonFocus.Seam[A]](
-      if mode == ConditionalMode.Strict then Conditional.reject(failure) else json
-    )
+    new Affine.Miss[JsonFocus.Seam[A]]((failure: WalkResult).settle(json, mode))
 
   /** Navigate + decode the focus in ONE walk, and capture a writer that places a new focus back
     * into the SOURCE json (preserving siblings) — backs [[JsonPrism]]'s `Affine` `to`/`from` seam
@@ -79,6 +87,20 @@ sealed abstract private[circe] class JsonFocus[A]:
     * `dev.constructive.eo.avro.AvroFocus.navigateForWrite`.
     */
   def to(json: Json, mode: ConditionalMode): Affine[JsonFocus.Seam[A], A]
+
+  /** Place `b` at the focus of `json`, siblings kept: the writer [[to]] captures, re-walking the
+    * path on invocation. Called only where the read just resolved on this same immutable `json`, so
+    * the walk cannot miss; its fallback is dead.
+    */
+  def placeAt(json: Json, b: A): Json
+
+  /** Read the focus at `json` into `out(k)` and return `null`, or return why there is none: a
+    * [[JsonFailure]] (a `DecodeFailed` when it is there but does not decode), or every missing
+    * field of a Fields focus. No seam, no writer, no rejection: a traversal's read pays for none of
+    * them, and [[JsonFocus.missed]] turns the reason into a write's result only when a write needs
+    * it.
+    */
+  def readInto(json: Json, out: Array[Any], k: Int): JsonFocus.Missed | Null
 
   /** Decode the focus, apply `f` (which may refuse), re-encode in place — one fused walk. */
   def write(json: Json, f: JsonFocus.Rewrite[A], mode: ConditionalMode): JsonFocus.Conditional
@@ -109,6 +131,23 @@ private[circe] object JsonFocus:
   /** What a write returns: the new document, or a refusal. */
   type Conditional = data.Conditional[JsonFailure, Json]
 
+  /** Why [[JsonFocus.readInto]] found no focus: a [[JsonFailure]], or every missing field of a
+    * Fields focus.
+    */
+  type Missed = JsonFailure | NonEmptyChain[JsonFailure]
+
+  /** What a write through the seam returns for an element `json` whose focus [[JsonFocus.readInto]]
+    * missed for `reason`: a focus that does not decode refuses in either mode, an absent one is
+    * settled per `mode` — every missing field in a strict rejection, `json` itself when lenient.
+    */
+  def missed(json: Json, reason: Missed, mode: ConditionalMode): Conditional = reason match
+    case f: JsonFailure.DecodeFailed => data.Conditional.reject(f)
+    case f: JsonFailure              => (f: WalkResult).settle(json, mode)
+    case fs                          =>
+      if mode == ConditionalMode.Strict then
+        data.Conditional.rejectAll(fs.asInstanceOf[NonEmptyChain[JsonFailure]])
+      else json
+
   /** Single-leaf focus — reaches `A` via `path` and reads / writes through the user-supplied codec.
     * Powers root-level `JsonPrism[A]` and per-element steps of `JsonTraversal[A]`.
     */
@@ -126,11 +165,20 @@ private[circe] object JsonFocus:
       else
         JsonWalk.readPath(json, path) match
           case Left(failure) => missWith(json, failure, mode)
-          case Right(cur)    =>
-            // Deferred writer: re-walk on invocation (fused, allocation-free per hop) instead of
-            // capturing parents. The walk above succeeded on this same immutable json + path, so
-            // the re-walk cannot miss; the fallback is dead.
-            decodeHit(cur)(b => JsonWalk.modifyPath(json, path)(_ => encoder(b)).getOrElse(json))
+          // Deferred writer: re-walk on invocation (fused, allocation-free per hop) instead of
+          // capturing parents.
+          case Right(cur) => decodeHit(cur)(b => placeAt(json, b))
+
+    def placeAt(json: Json, b: A): Json =
+      if path.length == 0 then encoder(b)
+      else JsonWalk.modifyPath(json, path)(_ => encoder(b)).getOrElse(json)
+
+    def readInto(json: Json, out: Array[Any], k: Int): Missed | Null =
+      if path.length == 0 then decodeInto(json, out, k)
+      else
+        JsonWalk.readPath(json, path) match
+          case Left(failure) => failure
+          case Right(cur)    => decodeInto(cur, out, k)
 
     def write(json: Json, f: Rewrite[A], mode: ConditionalMode): Conditional =
       // ONE fused walk: decode + re-encode happen at the terminal frame.
@@ -166,22 +214,22 @@ private[circe] object JsonFocus:
 
     protected def terminalStep: PathStep = JsonWalk.terminalOf(parentPath)
 
-    /** Non-atomic projection — missing → `Json.Null`. Used by transform-shape ops. */
-    private def buildSubObject(obj: JsonObject): JsonObject =
-      fieldNames.foldLeft(JsonObject.empty)((sub, name) =>
-        sub.add(name, obj(name).getOrElse(Json.Null))
+    /** Every selected field `obj` lacks, as a `PathMissing`, in selection order; `None` when all
+      * are there.
+      */
+    private def absent(obj: JsonObject): Option[NonEmptyChain[JsonFailure]] =
+      NonEmptyChain.fromChain(
+        fieldNames.foldLeft(Chain.empty[JsonFailure])((chain, name) =>
+          if obj.contains(name) then chain
+          else chain :+ JsonFailure.PathMissing(PathStep.Field(name))
+        )
       )
 
     /** Atomic read — succeeds only when ALL fields are present; missing → `PathMissing`. */
     private def readFields(obj: JsonObject): Either[NonEmptyChain[JsonFailure], JsonObject] =
-      val (chain, sub) =
-        fieldNames.toVector.foldLeft((Chain.empty[JsonFailure], JsonObject.empty)) {
-          case ((chain, sub), name) =>
-            obj(name) match
-              case None    => (chain :+ JsonFailure.PathMissing(PathStep.Field(name)), sub)
-              case Some(v) => (chain, sub.add(name, v))
-        }
-      NonEmptyChain.fromChain(chain).toLeft(sub)
+      absent(obj).toLeft(
+        fieldNames.foldLeft(JsonObject.empty)((sub, name) => obj(name).fold(sub)(sub.add(name, _)))
+      )
 
     /** Overlay the encoder's output for `a` onto `parent`; encoders that omit a selected field
       * leave the parent's entry untouched.
@@ -223,34 +271,54 @@ private[circe] object JsonFocus:
         case Right(obj)    =>
           readFields(obj) match
             case Left(failures) =>
-              new Affine.Miss[Seam[A]](
-                if mode == ConditionalMode.Strict then Conditional.rejectAll(failures) else json
-              )
-            case Right(sub) =>
-              // Writer overlays the NT fields BY NAME onto the resolved parent object, re-walking
-              // (fused, per-hop-allocation-free) on invocation.
-              decodeHit(Json.fromJsonObject(sub))(b =>
-                spliceParent(json)(_ => Json.fromJsonObject(writeFields(obj, b))).getOrElse(json)
-              )
+              new Affine.Miss[Seam[A]](missingFields(failures, mode).settle(json, mode))
+            // Writer overlays the NT fields BY NAME onto the parent object, re-walking (fused,
+            // per-hop-allocation-free) on invocation.
+            case Right(sub) => decodeHit(Json.fromJsonObject(sub))(b => placeAt(json, b))
 
+    def placeAt(json: Json, b: A): Json =
+      spliceParent(json)(obj => Json.fromJsonObject(writeFields(obj, b))).getOrElse(json)
+
+    def readInto(json: Json, out: Array[Any], k: Int): Missed | Null =
+      readParent(json) match
+        case Left(failure) => failure
+        case Right(obj)    =>
+          readFields(obj) match
+            case Left(failures) => failures
+            case Right(sub)     => decodeInto(Json.fromJsonObject(sub), out, k)
+
+    // A missing selected field is a miss, as for `write`: no `Json.Null` is ever written for one.
     def transform(json: Json, f: Json => Json, mode: ConditionalMode): Conditional =
-      spliceParent(json) { obj =>
-        f(Json.fromJsonObject(buildSubObject(obj))).asObject match
+      spliceFields(json, mode) { (obj, sub) =>
+        f(Json.fromJsonObject(sub)).asObject match
           case Some(newSub) => Json.fromJsonObject(overlayFields(obj, newSub))
           case None         => JsonFailure.NotAnObject(terminalStep)
-      }.settle(json, mode)
+      }
 
     def create(json: Json, a: A, mode: ConditionalMode): Conditional =
-      spliceParent(json)(obj => Json.fromJsonObject(writeFields(obj, a))).settle(json, mode)
+      spliceParent(json) { obj =>
+        absent(obj) match
+          case Some(failures) => missingFields(failures, mode)
+          case None           => Json.fromJsonObject(writeFields(obj, a))
+      }.settle(json, mode)
 
     def write(json: Json, f: Rewrite[A], mode: ConditionalMode): Conditional =
       // ONE fused walk: fields read + decode + overlay happen at the parent frame; any failure
       // aborts the walk, so no partial overlay is observable.
+      spliceFields(json, mode) { (obj, sub) =>
+        decodeWrite(Json.fromJsonObject(sub), f)(b => Json.fromJsonObject(writeFields(obj, b)))
+      }
+
+    /** Splice at the parent object with the selected fields read (`obj`, `sub`), settled per
+      * `mode`; a missing selected field is a miss, never a `Json.Null`.
+      */
+    private inline def spliceFields(json: Json, mode: ConditionalMode)(
+        inline compute: (JsonObject, JsonObject) => WalkResult
+    ): Conditional =
       spliceParent(json) { obj =>
         readFields(obj) match
           case Left(failures) => missingFields(failures, mode)
-          case Right(sub)     =>
-            decodeWrite(Json.fromJsonObject(sub), f)(b => Json.fromJsonObject(writeFields(obj, b)))
+          case Right(sub)     => compute(obj, sub)
       }.settle(json, mode)
 
     def readImpl(json: Json): Option[A] =

@@ -1,8 +1,5 @@
 package dev.constructive.eo.demo.uplc
 
-import scala.jdk.CollectionConverters.*
-import scala.util.Try
-
 import dev.constructive.eo.demo.uplc.validators.Scenarios
 import dev.constructive.eo.laws.PrismLaws
 import dev.constructive.eo.laws.discipline.PrismTests

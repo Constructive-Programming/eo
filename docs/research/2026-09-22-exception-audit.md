@@ -21,9 +21,11 @@ This is the inventory, the verdict per site, and what changed.
   the *correct* boundary pattern (a third-party throwing API converted into `Either`/`Ior` once).
   The ones that matter are the **silent write fallbacks** in `avro`/`jsoniter`, because they report
   success while writing nothing — a product decision, not a mechanical fix (P1 below).
-- **`core`, `laws`, `zio`, `kyo`, `schemes`, `generics` contain no exception-based control flow at
-  all.** Every `throw` there is a JDK collection contract, an unreachable invariant guard, or the
-  documented poisoned read of `Unfold.algebra` (since removed: #117 P1 made it unrepresentable).
+- **`core`, `laws`, `zio`, `kyo`, `generics` contain no exception-based control flow at all, and
+  `schemes` none at run time.** Every `throw` there is a JDK collection contract, an unreachable
+  invariant guard, or the documented poisoned read of `Unfold.algebra` (since removed: #117 P1 made
+  it unrepresentable). The one compile-time exception is `schemes`' `FuseMacro.CannotFuse` (A
+  below): a macro-internal escape, kept with its verdict.
 
 ## How to re-run the inventory
 
@@ -59,7 +61,11 @@ The design was *disciplined* — `ControlThrowable` carries no stack trace, is i
 failure was signalled by unwinding the stack instead of by returning a value, and it made every
 consumer (`JsonFocus`: 8 `modifyPath` call sites raising `miss` 7 times; `JsonTraversal`: 1) spell a
 failure as `JsonWalk.miss(...): Nothing` — a signature that lies about what the call does. Nothing
-else in the tree does this.
+else in the tree does this at run time.
+
+| Site | Pattern | Verdict |
+|------|---------|---------|
+| `schemes/.../FuseMacro.scala` (`CannotFuse`, `fail`, `attempt`) | `FuseMacro` extends `BasisMacro` and overrides its `fail` (a `report.errorAndAbort` for `Basis.derived`) to throw a private `NoStackTrace` object, caught in `attempt` to expand the unfused `cataRun` / `anaRun` / `hyloRun` instead | **Kept (macro-internal escape, recorded 2026-12-10).** It runs only inside the compiler, while a fused `cata` / `ana` / `hylo` expands; nothing is thrown or caught in the code it writes, and it cannot escape `attempt`. The fallback is the design: where `F`'s cases cannot be read (`F` a type parameter, a functor the derivation does not take) the scheme is not fused and runs the runtime version, which is correct, only slower. The cost of the escape: a classification bug reachable from `fuse` also degrades silently to the runtime version, with no message. Returning `Either` from every `BasisMacro` reader `fuse` calls (`casesOf`, `shape`, `paired`, …) would replace it; not worth the churn while the fallback is lawful. The differential suites (`FusedSchemesSuite`) cannot tell a scheme that fell back from one that fused (both give the same result); only the `SchemesTiersBench` rows show it. |
 
 ### B. `throw` on input that has a representable failure
 
@@ -127,6 +133,7 @@ the name. **Fixed by #117 P4:** an encode refusal is `AvroFailure.EncodeRefused(
 |------|---------|
 | `avro/.../AvroCodec.scala` (5 catches), `AvroBinaryCursor.scala` (6; an `*Uncaught` internal body plus a single public wrapper), `ConfluentWire.scala` (4) | **Keep.** apache-avro, Jackson and kindlings all throw; converting once at the edge into `AvroFailure.BinaryParseFailed` / `DecodeFailed` / `EncodeFailed` / `ResolveFailed` / `SchemaResolutionFailed` is what that type is for. The `walkElementsUncaught` ↔ `locateElements` naming split (`AvroBinaryCursor.scala:94`, `:129`) makes the boundary explicit. |
 | `avro/.../AvroProbe.scala` (`encodeRecord`, `encodeValue`, `buildQuietly`, `pairsOf`; added 2026-11-25 with the differential codec probe, issue #100) | **Keep.** Two boundaries, both deliberate. The first two are the codec boundary proper: kindlings encoders throw on a value their schema cannot carry and a validating `vulcan.Codec` throws on one its validation rejects, and the probe's whole contract is that a refused SENTINEL degrades to the name/position rule instead of becoming a new failure surface at `.field` construction. The second two are the same contract for the extension point (`Slots` is user-implementable) — a throw there must not escape into optic construction either. Nothing is swallowed that a caller could act on: the probe's abstention is the pre-existing behaviour, not an error. |
+| `avro/.../AvroFocus.scala` (`encode`; added 2026-12-10, 2.0 review) | **Keep.** The optics' one catch around a user `AvroCodec`. The 2.0 SPI says a codec refuses by returning a rejection, but a codec written against the 1.x SPI (`def encode(a: A): Any`) still compiles (`Conditional[Throwable, Any]` is bounded below by `Any`) and refuses by throwing, as 1.x codecs did; 1.3.0 caught that throw on every write path. Every optic write (record and byte faces, prisms and traversals, `.fields` overlays, `AvroRecordPrism.reverseGet`) encodes through `AvroFocus.encode`, so one catch there turns the throw into the same `EncodeRefused` a returned rejection gives. `AvroWriteCorrectnessSpec` pins it with a throwing codec on both faces. The standalone `AvroCodec.encodeValue` / `encodeOrReject` (bridge `bytesPrism` / `render`) do not catch: they hold the codec to the 2.0 contract. |
 | `circe/.../JsonFailure.scala` (`parseInputIor` / `parseInputUnsafe`), every `Ior` member on `JsonPrism` / `JsonTraversal` | **Keep / exemplar.** No throwable anywhere in a public failure path. |
 | `jsoniter` decode + scan (3 catches), `avro/.../AvroJsoniter.scala:273` | **Keep as mechanism** — jsoniter ships no `Either`-returning read API, so the catch *is* the boundary. See C.2 for the two-meaning caveat. |
 

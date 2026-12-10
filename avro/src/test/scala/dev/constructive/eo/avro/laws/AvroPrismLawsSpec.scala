@@ -94,26 +94,26 @@ class AvroPrismLawsSpec extends Specification with Discipline with ScalaCheck:
   for m <- ConditionalMode.values do
     checkAll(
       s"AvroRecordPrism — codecPrism[Pair].record (full cover, ConditionalWrite, $m)",
-      new ConditionalWriteTests[IndexedRecord, Pair, AvroFailure]:
+      new ConditionalWriteTests[IndexedRecord, AvroFailure, Pair]:
         val laws = recordLaws(codecPrism[Pair](m).record, m)
       .fallibleWrite,
     )
     checkAll(
       s"AvroRecordPrism — Meter.reading.union[Long] through a refusing codec (ConditionalWrite, $m)",
-      new ConditionalWriteTests[IndexedRecord, Long, AvroFailure]:
+      new ConditionalWriteTests[IndexedRecord, AvroFailure, Long]:
         val laws = recordLaws(readingPrism(m).record, m)
       .fallibleWrite(using arbMeterRecord),
     )
     checkAll(
       s"AvroPrism bytes — Meter.reading.union[Long] through a refusing codec (ConditionalWrite, $m)",
-      new ConditionalWriteTests[Bytes, Long, AvroFailure]:
+      new ConditionalWriteTests[Bytes, AvroFailure, Long]:
         val laws = bytesLaws(readingPrism(m), m)
       .fallibleWrite(using arbMeterBytes),
     )
     checkAll(
       s"AvroTraversal bytes — codecPrism[Basket].items.each.name (ConditionalTraversal, $m)",
-      new ConditionalTraversalTests[Bytes, String, AvroFailure]:
-        val laws = new ConditionalTraversalLaws[Bytes, String, AvroFailure]:
+      new ConditionalTraversalTests[Bytes, AvroFailure, String]:
+        val laws = new ConditionalTraversalLaws[Bytes, AvroFailure, String]:
           val traversal = contentEquality(codecPrism[AvroSpecFixtures.Basket](m).items.each.name)
       .fallibleTraversal(using arbBasketBytes),
     )
@@ -310,8 +310,8 @@ object AvroPrismLawsSpec:
   def recordLaws[A](
       p: AvroRecordPrism[A],
       m: ConditionalMode
-  ): ConditionalWriteLaws[IndexedRecord, A, AvroFailure] =
-    new ConditionalWriteLaws[IndexedRecord, A, AvroFailure]:
+  ): ConditionalWriteLaws[IndexedRecord, AvroFailure, A] =
+    new ConditionalWriteLaws[IndexedRecord, AvroFailure, A]:
       val optic = p
       val mode = m
       override def write(f: A => Conditional[AvroFailure, A])(s: IndexedRecord) = p.modify(f)(s)
@@ -322,8 +322,8 @@ object AvroPrismLawsSpec:
   def bytesLaws[A](
       p: AvroPrism[A],
       m: ConditionalMode
-  ): ConditionalWriteLaws[Bytes, A, AvroFailure] =
-    new ConditionalWriteLaws[Bytes, A, AvroFailure]:
+  ): ConditionalWriteLaws[Bytes, AvroFailure, A] =
+    new ConditionalWriteLaws[Bytes, AvroFailure, A]:
       val optic = contentEquality(p)
       val mode = m
       override def readFails(s: Bytes) = optic.to(s).fold(unreadable, (_, _) => false)

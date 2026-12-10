@@ -1,22 +1,10 @@
-package dev.constructive.eo.avro.vulcan
+package dev.constructive.eo
+package avro
+package vulcan
 
 import scala.compiletime.summonFrom
-import scala.language.implicitConversions
 
-import _root_.vulcan.Codec as VCodec
 import cats.syntax.all.*
-import dev.constructive.eo.avro.{
-  codecPrism,
-  AvroCodec,
-  AvroPrism,
-  AvroProbe,
-  AvroTraversal,
-  AvroWalk,
-  PathStep,
-}
-import hearth.kindlings.avroderivation.{AvroDecoder, AvroEncoder, AvroSchemaFor}
-import org.apache.avro.Schema
-import org.specs2.mutable.Specification
 
 // ==============================================================================================
 // The DIFFERENTIAL CODEC PROBE (issue #100), end to end and at the driver.
@@ -84,13 +72,9 @@ object RecNode:
 // ---- `.fields` over a renamed AND reordered codec -----------------------------------------------
 object RPairNt:
 
-  // The NamedTuple codec triplet is the only way to spell a `.fields` focus; the same five lines
-  // sit beside every such fixture (see `DivergentCodecs.ThreeNt`).
   type AB = NamedTuple.NamedTuple[("alpha", "beta"), (String, String)]
 
-  given AvroEncoder[AB] = AvroEncoder.derived
-  given AvroDecoder[AB] = AvroDecoder.derived
-  given AvroSchemaFor[AB] = AvroSchemaFor.derived
+  given AvroCodec[AB] = DivergentCodecs.kindlingsCodec
 
 end RPairNt
 
@@ -200,13 +184,9 @@ class ResolutionProbeSpec extends Specification:
 
   // ---- what the probe adds -------------------------------------------------------------------
 
-  "the probe reads the slot the codec writes, where neither names nor position can" >> {
-    // {beta_name, alpha_name} vs {alpha, beta}: equal arity, no name hit, permuted — position would
-    // aim `alpha` at `beta_name`. `ResolutionResidualSpec` pins the values read through these.
-    // `ResolutionResidualSpec` asserts the same two verdicts for `RPair`.
-    (resolved(codecPrism[RPair].field(_.alpha)) === "alpha_name")
-      .and(resolved(codecPrism[RPair].field(_.beta)) === "beta_name")
-  }
+  // The headline case — `RPair`, renamed AND reordered, where neither names nor position can see
+  // the slot — is `ResolutionResidualSpec`'s "CLOSED 5a", which pins both the verdicts and the
+  // values read through them.
 
   "a nested hop probes the INNER codec, not the outer one" >> {
     val bytes = encodeBytes(NOuter("T0", NInner("X0", 7L)))
@@ -228,7 +208,7 @@ class ResolutionProbeSpec extends Specification:
     val slots = summon[AvroProbe.Slots[Comp]]
     val string = summon[AvroCodec[String]]
     val strict = probeName(codec, string, 1)(Some(slots))
-    val changeOnly = AvroProbe.fieldNameByChange(codec, Some(slots), 1, codec.schema)
+    val changeOnly = AvroProbe.fieldNameByChange(codec, Some(slots), 1)(codec.schema)
     val stored = probeName(codec, string, 0)(Some(slots))
     (strict must beNone).and(changeOnly must beSome("x_digest")).and(stored must beSome("x_a"))
   }

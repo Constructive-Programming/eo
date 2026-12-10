@@ -50,13 +50,13 @@ class JsonPrismSuite extends munit.DisciplineSuite:
     for m <- ConditionalMode.values do
       checkAll(
         s"ConditionalWrite — codecPrism[Person].field(_.name) ($m)",
-        new ConditionalWriteTests[Json, String, JsonFailure]:
+        new ConditionalWriteTests[Json, JsonFailure, String]:
           val laws = fallibleLaws(codecPrism[Person](m).field(_.name), m)
         .fallibleWrite,
       )
       checkAll(
         s"ConditionalWrite — codecPrism[Person].fields(_.name, _.age) ($m)",
-        new ConditionalWriteTests[Json, NameAge, JsonFailure]:
+        new ConditionalWriteTests[Json, JsonFailure, NameAge]:
           val laws = fallibleLaws(codecPrism[Person](m).fields(_.name, _.age), m)
         .fallibleWrite,
       )
@@ -67,13 +67,13 @@ class JsonPrismSuite extends munit.DisciplineSuite:
     for m <- ConditionalMode.values do
       checkAll(
         s"ConditionalWrite — lossy codec, codecPrism[Box].field(_.ten) ($m)",
-        new ConditionalWriteTests[Json, Ten, JsonFailure]:
+        new ConditionalWriteTests[Json, JsonFailure, Ten]:
           val laws = fallibleLaws(codecPrism[Box](m).field(_.ten), m)
         .fallibleWrite,
       )
       checkAll(
         s"ConditionalWrite — asymmetric codec, codecPrism[Box].field(_.pos) ($m)",
-        new ConditionalWriteTests[Json, Pos, JsonFailure]:
+        new ConditionalWriteTests[Json, JsonFailure, Pos]:
           val laws = fallibleLaws(codecPrism[Box](m).field(_.pos), m)
         .fallibleWrite,
       )
@@ -93,13 +93,35 @@ class JsonPrismSuite extends munit.DisciplineSuite:
         .map(is => Basket("o", Vector.empty).asJson.mapObject(_.add("items", Json.fromValues(is))))
     )
     for m <- ConditionalMode.values do
-      checkAll(
-        s"ConditionalTraversal — codecPrism[Basket].items.each.name ($m)",
-        new ConditionalTraversalTests[Json, String, JsonFailure]:
-          val laws = new ConditionalTraversalLaws[Json, String, JsonFailure]:
-            val traversal = codecPrism[Basket](m).items.each.name
-        .fallibleTraversal,
-      )
+      val each = codecPrism[Basket](m).items.each.name
+      // The oracle for the elements' own refusals reads each element with the element prism: a
+      // name that does not decode in either mode, a missing one when strict.
+      val nameP = codecPrism[Order](m).name
+      // Twice: through the fused member write callers run, and through the carrier seam
+      // (`to` / `from`) that capability consumers and compositions run.
+      for member <- List(true, false) do
+        checkAll(
+          s"ConditionalTraversal — codecPrism[Basket].items.each.name ($m, " +
+            (if member then "member write)" else "carrier seam)"),
+          new ConditionalTraversalTests[Json, JsonFailure, String]:
+            val laws = new ConditionalTraversalLaws[Json, JsonFailure, String]:
+              val traversal = each
+              override def write(f: String => Conditional[JsonFailure, String])(s: Json) =
+                if member then each.modify(f)(s) else super.write(f)(s)
+              override def elementRefusals(s: Json) = Some(
+                s.hcursor
+                  .downField("items")
+                  .values
+                  .toList
+                  .flatten
+                  .flatMap(elem =>
+                    nameP.get(elem).left.toList.flatMap(_.toList).filter { f =>
+                      m == ConditionalMode.Strict || f.isInstanceOf[JsonFailure.DecodeFailed]
+                    }
+                  )
+              )
+          .fallibleTraversal,
+        )
   }
 
   // ---- Root-level codecPrism[S] -------------------------------------
@@ -380,3 +402,35 @@ class JsonPrismSuite extends munit.DisciplineSuite:
     missingOneOk && missingBothOk && atomicityOk &&
     selOrderGetOk && selOrderModOk && fullCoverOk
   })
+
+  // covers: `.fields` transform / create on an object missing one selected field follow the
+  //   mode like modify (no `Json.Null` inserted): Strict refuses with the missing field, Lenient
+  //   returns the input — also per element under `.each.fields`
+  test(".fields transform / create: a missing selected field follows the mode, no null inserted") {
+    val missingAge = Json.obj("name" -> Json.fromString("Ann"))
+    val ageMissing = reject(JsonFailure.PathMissing(PathStep.Field("age")))
+    val strict = codecPrism[Person].fields(_.name, _.age)
+    val lenient = strict.withConditionalMode(ConditionalMode.Lenient)
+    val nt: NameAge = (name = "Bob", age = 7)
+    assertEquals(strict.transform(identity)(missingAge), ageMissing)
+    assertEquals(strict.create(nt)(missingAge), ageMissing)
+    assertEquals(
+      lenient.transform(identity)(missingAge),
+      missingAge: Conditional[JsonFailure, Json]
+    )
+    assertEquals(lenient.create(nt)(missingAge), missingAge: Conditional[JsonFailure, Json])
+
+    val people = Json.arr(missingAge, Json.obj("name" -> "Cy".asJson, "age" -> 2.asJson))
+    val each = codecPrism[Vector[Person]](ConditionalMode.Lenient).each.fields(_.name, _.age)
+    assertEquals(each.transform(identity)(people), people: Conditional[JsonFailure, Json])
+    assertEquals(
+      each.create(nt)(people),
+      Json.arr(missingAge, Json.obj("name" -> "Bob".asJson, "age" -> 7.asJson)): Conditional[
+        JsonFailure,
+        Json
+      ],
+    )
+    val strictEach = each.withConditionalMode(ConditionalMode.Strict)
+    assertEquals(strictEach.transform(identity)(people), ageMissing)
+    assertEquals(strictEach.create(nt)(people), ageMissing)
+  }

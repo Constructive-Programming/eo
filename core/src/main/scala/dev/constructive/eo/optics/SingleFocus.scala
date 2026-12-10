@@ -50,17 +50,17 @@ trait SingleFocus[S, T, A, B, F[_, _], -C[_[_]]]
 
   /** `andThen` a [[ConditionalOptional]]: the fallible composite, no `.conditional`. */
   @targetName("andThenConditional")
-  def andThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) = fallibleThen(inner)
+  def andThen[E, C, D](inner: Optional[A, Conditional[E, B], C, D]) = fallibleThen(inner)
 
   /** `andThen` a [[ConditionalPrism]]: the fallible composite, no `.conditional`. */
   @targetName("andThenConditional")
-  def andThen[C, D, E](inner: MendTearPrism[A, Conditional[E, B], C, D]) =
+  def andThen[E, C, D](inner: MendTearPrism[A, Conditional[E, B], C, D]) =
     fallibleThen(Optional.ofPrism(inner))
 
   /** `andThen` a fallible optic of any `Affine`-carrier class (a module prism): the fallible
     * composite, no `.conditional`.
     */
-  def andThen[C, D, E](inner: Optic[A, Conditional[E, B], C, D, Affine]) =
+  def andThen[E, C, D](inner: Optic[A, Conditional[E, B], C, D, Affine]) =
     fallibleThen(new Optional.OfAffine(inner))
 
   /** Fused `andThen(Modify)`: the composite writer is this optic's own `modify` around the inner

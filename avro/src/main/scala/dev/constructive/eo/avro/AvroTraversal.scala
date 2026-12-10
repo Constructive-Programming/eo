@@ -66,6 +66,7 @@ final class AvroTraversal[A] private[avro] (
       A,
       Conditional[AvroFailure, A],
     ],
+      AvroFieldDrill[A, AvroTraversal],
       Dynamic:
 
   /** Structural leftover: the original payload, the located element-span plan (`None` on a
@@ -80,7 +81,13 @@ final class AvroTraversal[A] private[avro] (
     * `.field(_.x)` form.
     */
   transparent inline def selectDynamic(inline name: String): Any =
-    ${ AvroPrismMacro.selectFieldTraversalImpl[A]('{ this }, 'name) }
+    ${
+      AvroPrismMacro.selectFieldCall[A, AvroTraversal](
+        "AvroTraversal selectDynamic",
+        '{ this },
+        'name
+      )
+    }
 
   // ---- Abstract Optic members ---------------------------------------
 
@@ -160,7 +167,7 @@ final class AvroTraversal[A] private[avro] (
                 if AvroFocus.refuses(failure, conditionalMode) then refusals += failure
                 e
               case Right(span) =>
-                AvroBinaryCursor.decodeSlice(bytes, span, focus.codec) match
+                AvroBinaryCursor.decodeAt(bytes, span, focus) match
                   case Right(a) =>
                     decoded += a
                     e
@@ -219,30 +226,12 @@ final class AvroTraversal[A] private[avro] (
 
   // ---- Path extension (used by field / at / selectDynamic macros) --
 
-  // See `AvroPrism`'s note: the traversal's path-extension plumbing mirrors the prism's by design,
-  // parameter for parameter.
-  /** Extend the per-element suffix by a named field. `slots` is the ELEMENT type's
-    * sentinel-synthesiser ([[AvroProbe.Slots]]), BY NAME so a cached verdict never builds one; the
-    * probe resolves against the element record this traversal's prefix already points at.
-    */
-  private[avro] def widenSuffix[B](
-      scalaName: String,
-      declIdx: Int,
-      caseNames: List[String],
-      slots: => Option[AvroProbe.Slots[A]],
-  )(using codecB: AvroCodec[B]): AvroTraversal[B] =
-    widenSuffixStep[B](
-      PathStep.Field(
-        AvroWalk.fieldNameAt(
-          suffixParentRecord,
-          scalaName,
-          declIdx,
-          caseNames,
-          "AvroTraversal.field",
-          focus.fieldProbe(codecB, slots, declIdx),
-        )
-      )
-    )
+  // The `.field` / `.fields` resolution is [[AvroFieldDrill]]'s, shared with `AvroPrism`; the
+  // traversal supplies its parent (the element record its prefix points at) and how a step extends
+  // the per-element suffix.
+  protected def drillLabel: String = "AvroTraversal"
+
+  protected def fieldParent(who: String, scalaName: String): Schema = suffixParentRecord
 
   /** Extend the per-element suffix by an EXPLICIT schema field name — the traversal counterpart of
     * [[AvroPrism.widenPathNamed]] (issue #35 escape hatch). Used by [[AvroTraversal.fieldNamed]].
@@ -251,7 +240,7 @@ final class AvroTraversal[A] private[avro] (
       schemaName: String
   )(using codecB: AvroCodec[B]): AvroTraversal[B] =
     AvroWalk.requireFieldIn(suffixParentRecord, schemaName, "AvroTraversal.fieldNamed")
-    widenSuffixStep[B](PathStep.Field(schemaName))
+    withStep[B](PathStep.Field(schemaName))
 
   /** The record schema the per-element suffix currently points at: walk the prefix to the array
     * field, descend to its element type, then walk the suffix. The parent for the next `.field` /
@@ -277,17 +266,15 @@ final class AvroTraversal[A] private[avro] (
   private[avro] def widenSuffixIndex[B](
       i: Int
   )(using codecB: AvroCodec[B]): AvroTraversal[B] =
-    widenSuffixStep[B](PathStep.Index(i))
+    withStep[B](PathStep.Index(i))
 
   /** Extend the per-element suffix by a union-branch step. Used by `.union[Branch]`. */
   private[avro] def widenSuffixUnion[B](
       branchName: String
   )(using codecB: AvroCodec[B]): AvroTraversal[B] =
-    widenSuffixStep[B](PathStep.UnionBranch(branchName))
+    withStep[B](PathStep.UnionBranch(branchName))
 
-  private def widenSuffixStep[B](
-      step: PathStep
-  )(using codecB: AvroCodec[B]): AvroTraversal[B] =
+  protected def withStep[B](step: PathStep)(using codecB: AvroCodec[B]): AvroTraversal[B] =
     val suffix = focus.path
     val newSuffix = new Array[PathStep](suffix.length + 1)
     System.arraycopy(suffix, 0, newSuffix, 0, suffix.length)
@@ -299,29 +286,10 @@ final class AvroTraversal[A] private[avro] (
       rootSchemaCached,
     )
 
-  /** Hand off the current (prefix, suffix) as a multi-field [[AvroTraversal]] whose focus is an
-    * [[AvroFocus.Fields]] enumerating `fieldNames`.
-    */
-  private[avro] def toFieldsTraversal[B](
-      scalaNames: Array[String],
-      declIdxs: Array[Int],
-      caseNames: List[String],
-      slots: => Option[AvroProbe.Slots[A]],
-  )(using codecB: AvroCodec[B]): AvroTraversal[B] =
-    val parent = suffixParentRecord
-    val resolved = Array.tabulate(scalaNames.length)(i =>
-      AvroWalk.fieldNameAt(
-        parent,
-        scalaNames(i),
-        declIdxs(i),
-        caseNames,
-        "AvroTraversal.fields",
-        _ => AvroProbe.fieldNameByChange(focus.codec, slots, declIdxs(i), parent),
-      )
-    )
+  protected def withFields[B](names: Array[String])(using codecB: AvroCodec[B]): AvroTraversal[B] =
     new AvroTraversal[B](
       prefix,
-      new AvroFocus.Fields[B](focus.path, resolved, codecB),
+      new AvroFocus.Fields[B](focus.path, names, codecB),
       conditionalMode,
       rootSchemaCached,
     )
@@ -367,6 +335,6 @@ object AvroTraversal:
   extension [A](t: AvroTraversal[A])
 
     transparent inline def fields(inline selectors: (A => Any)*): Any =
-      ${ AvroPrismMacro.fieldsTraversalImpl[A]('t, 'selectors) }
+      ${ AvroPrismMacro.fieldsCall[A, AvroTraversal]("AvroTraversal.fields", 'selectors, 't) }
 
 end AvroTraversal

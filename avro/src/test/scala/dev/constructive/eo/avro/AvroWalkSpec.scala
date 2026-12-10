@@ -347,7 +347,7 @@ class AvroWalkSpec extends Specification:
 
   // ---- Schema-name resolution (issue #35 escape-hatch machinery) -----------------------
   //
-  // `AvroWalk.schemaAt` / `fieldNameAt` / `resolveFieldName` back `.field(_.x)`'s CONSTRUCTION-TIME
+  // `AvroWalk.schemaAt` / `fieldNameAt` back `.field(_.x)`'s CONSTRUCTION-TIME
   // schema-name resolution. Direct calls (private[avro], same package) exercise every Left / throw
   // arm the happy `.field(_.x)` paths never touch.
 
@@ -387,19 +387,16 @@ class AvroWalkSpec extends Specification:
       .and(mapOk)
   }
 
-  // covers: resolveFieldName's declIdx < 0 fallback returns the literal scalaName WITHOUT
-  //   consulting the schema at all (a non-record root would make schemaAt fail loudly if it were
-  //   consulted, proving the -1 branch short-circuits before that)
-  "AvroWalk.resolveFieldName: declIdx < 0 short-circuits to the literal scalaName" >> {
-    val stringSchema = Schema.create(Schema.Type.STRING)
-    AvroWalk.resolveFieldName(
-      stringSchema,
-      Array.empty,
+  // covers: fieldNameAt's declIdx < 0 fallback returns the literal scalaName WITHOUT resolving
+  //   the parent at all (the by-name parent throws if it is ever evaluated)
+  "AvroWalk.fieldNameAt: declIdx < 0 short-circuits to the literal scalaName" >> {
+    AvroWalk.fieldNameAt(
+      throw new AssertionError("parent consulted"),
       "literalName",
       -1,
       Nil,
       "test",
-      _ => None
+      _ => None,
     ) ===
       "literalName"
   }

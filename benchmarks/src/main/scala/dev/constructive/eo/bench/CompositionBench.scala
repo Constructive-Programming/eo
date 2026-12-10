@@ -185,7 +185,7 @@ object ConditionalEnvelope:
   /** `Nested0.value`, refusing a negative write. */
   val nonNegative = optics
     .Optional
-    .conditional[Nested0, Int, String](
+    .conditional[Nested0, String, Int](
       n => Right(n.value),
       (n, v) => if v < 0 then data.Conditional.reject(s"negative: $v") else n.copy(value = v),
     )

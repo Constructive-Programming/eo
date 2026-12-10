@@ -40,10 +40,11 @@ class AvroJsonFacesSpec extends Specification with BridgeFacesKit:
         Some(AvroBinaryCursor.writeDatum("x", nameSchema).toSeq)
     }
 
-    "miss on read, and refuse every write, when the subtree does not parse under the focus schema" in {
+    "miss on read and refuse every write on an unparsable subtree; refuse unparsable bytes" in {
       refusesUnparsable(
         JsonPrism[Combo].field(_.size).avro,
         comboJson.mapObject(_.add("size", Json.fromString("oops"))),
+        comboJson,
       )
     }
   }
