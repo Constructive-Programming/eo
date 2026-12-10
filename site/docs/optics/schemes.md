@@ -295,7 +295,9 @@ time:
 `hylo` needs no basis: it fuses whenever `F`'s cases can be read, and runs the generic engine
 where `F` is a type parameter.
 
-On a perfect tree of 4 096 leaves (`SchemesTiersBench`, time and bytes allocated per call):
+On a perfect tree of 4 096 leaves (`SchemesTiersBench`), each cell is the average time per call
+in microseconds, then the bytes allocated per call (`-prof gc`) in kilobytes (1 KB = 1 000 bytes;
+`0 B` is exactly none):
 
 | Scheme | Fused, written in place | Fused, `val` algebra | Hand-written basis (engine) | Plain recursion |
 |--------|------|------|------|------|

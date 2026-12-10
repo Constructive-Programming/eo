@@ -6,8 +6,11 @@ Monocle's `monocle.function.Plated` alongside for reference, over three
 subjects: a normal-depth `Expr` tree, a degenerate deep `Bin` spine, and a
 normal-depth circe `Json` tree (via the universal `Plated[Json]`). The `Plated`
 carrier is PSVec-native, so neither path converts to a `List` and back.
+Times are JMH average time per operation in nanoseconds (ns/op, lower is
+better); the last column compares bytes allocated per operation, measured with
+`-prof gc` (B/op).
 
-| Op | Subject | eo | monocle | visitor | eo ÷ visitor | eo ÷ visitor B/op |
+| Op | Subject | eo (ns/op) | monocle (ns/op) | visitor (ns/op) | eo ÷ visitor, time (×) | eo ÷ visitor, B/op (×) |
 |---|---|--:|--:|--:|--:|--:|
 | `universe` | `Expr` balanced | 90 983 | 3 312 592 | 56 421 | 1.6× | 1.50× |
 | | `Json` balanced | 210 402 | 3 464 986 | 102 422 | 2.1× | 2.00× |

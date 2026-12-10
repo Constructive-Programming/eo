@@ -330,7 +330,7 @@ on its bytes; `detail` is the slicing alone.
 writes it (the 61st of 64 fields, about 90 % of the way in), `first` is the
 same message with `detail` moved to the front.
 
-| layout | `decode` | `optics` | `detail` | speed-up | allocation |
+| layout | `decode` | `optics` | `detail` | speed-up (`decode` ÷ `optics` time) | allocation (`optics` vs `decode`) |
 |---|--:|--:|--:|--:|--:|
 | late | 13 833 ± 620 ns, 8 557 B | 5 929 ± 450 ns, 705 B | 5 371 ± 219 ns, 367 B | 2.3× | 12× less |
 | first | 13 403 ± 707 ns, 8 548 B | 1 207 ± 78 ns, 664 B | 711 ± 63 ns, 431 B | 11× | 13× less |

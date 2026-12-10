@@ -24,9 +24,10 @@ in six groups:
 
 ## How these were measured
 
-All figures are **average time per operation in nanoseconds (ns/op); lower is
-better.** Absolute numbers vary by hardware — the *ratios* are the durable
-signal.
+Times are **JMH average time per operation, lower is better**, in nanoseconds
+(ns/op) unless a table says otherwise (the recursion-schemes tiers are in µs).
+Allocation is bytes allocated per operation, measured with `-prof gc` (B/op).
+Absolute numbers vary by hardware — the *ratios* are the durable signal.
 
 Every table comes from the reproducible **`benchmarks.yml` CI workflow** (always
 the same environment — ubuntu-22.04 / temurin@25, `-f 3 -wi 3 -i 5`, error

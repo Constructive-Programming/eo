@@ -17,9 +17,10 @@ construct via optic" — with four variants per operation on the canonical `Orde
   falsify "the ergonomics are free", so this one exists to try.
 
 Operations: `get` (shallow `order.id` + depth-3 `street`), `modify` (same two), and
-`foldMap` over an 8-element list.
+`foldMap` over an 8-element list. Times are JMH average time per operation in nanoseconds
+(ns/op, lower is better).
 
-| Operation | Direct | Cap | DerivedHeld | DerivedPerCall |
+| Operation | Direct (ns/op) | Cap (ns/op) | DerivedHeld (ns/op) | DerivedPerCall (ns/op) |
 |---|--:|--:|--:|--:|
 | `get` (`id`)              |  0.81 |  0.90 |  1.77 |  1.15 |
 | `get` (deep `street`)     |  1.06 |  1.19 |     — |     — |

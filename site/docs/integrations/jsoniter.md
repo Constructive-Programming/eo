@@ -36,7 +36,7 @@ user reads the focus, encodes-and-splices on write. `JsoniterTraversal`
 fans out over `[*]` array paths. The realistic comparison vs eo-circe
 on the hot path:
 
-| Operation (8-line `Order`)               | eo-circe | eo-jsoniter | Speedup | Speedup at 512 lines |
+| Operation (8-line `Order`)               | eo-circe | eo-jsoniter | Speedup (eo-circe ÷ eo-jsoniter, ×) | Same ratio at 512 lines (×) |
 |------------------------------------------|---------:|------------:|--------:|---------------------:|
 | Read `Long` `$.id` (depth 1)             | ~3 260 ns |     ~31 ns |    105× |               5 430× |
 | Read `String` `$.customer.address.street` (depth 3) | ~3 270 ns | ~163 ns | 20× |       1 025× |

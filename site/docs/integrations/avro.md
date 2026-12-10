@@ -334,7 +334,7 @@ therefore permanent, not a backend detail.
 recurses per field, so the reachable arity is set by `-Xss` on the
 compile thread. Measured on the same probe, varying only `-Xss`:
 
-| `-Xss`  | where it comes from            | derived | overflowed |
+| `-Xss`  | where it comes from            | derived (selectors) | overflowed (selectors) |
 |---------|--------------------------------|---------|------------|
 | `1m`    | JVM default                     | 32      | 36         |
 | `2m`    | —                               | 66      | 100        |
