@@ -25,19 +25,20 @@ that does extra work is treated as a bug to fix.
 ## Install
 
 ```scala
-libraryDependencies += "dev.constructive" %%% "eo" % "1.3.0"
+libraryDependencies += "dev.constructive" %%% "eo" % "2.0.0"
 // Optional submodules:
-libraryDependencies += "dev.constructive" %%% "eo-laws"         % "1.3.0" % Test
-libraryDependencies += "dev.constructive" %%% "eo-generics"     % "1.3.0"
-libraryDependencies += "dev.constructive" %%% "eo-schemes"      % "1.3.0"
-libraryDependencies += "dev.constructive" %%% "eo-schemes-laws" % "1.3.0" % Test
-libraryDependencies += "dev.constructive" %%% "eo-circe"        % "1.3.0"
-libraryDependencies += "dev.constructive" %% "eo-avro"         % "1.3.0"
-libraryDependencies += "dev.constructive" %%% "eo-jsoniter"     % "1.3.0"
-libraryDependencies += "dev.constructive" %%% "eo-iron"         % "1.3.0"
-libraryDependencies += "dev.constructive" %%% "eo-zio"          % "1.3.0"
-libraryDependencies += "dev.constructive" %%% "eo-kyo"          % "1.3.0" // JDK 25; experimental
-libraryDependencies += "dev.constructive" %%% "eo-chimney"      % "1.3.0"
+libraryDependencies += "dev.constructive" %%% "eo-laws"         % "2.0.0" % Test
+libraryDependencies += "dev.constructive" %%% "eo-generics"     % "2.0.0"
+libraryDependencies += "dev.constructive" %%% "eo-schemes"      % "2.0.0"
+libraryDependencies += "dev.constructive" %%% "eo-schemes-laws" % "2.0.0" % Test
+libraryDependencies += "dev.constructive" %%% "eo-circe"        % "2.0.0"
+libraryDependencies += "dev.constructive" %% "eo-avro"         % "2.0.0"
+libraryDependencies += "dev.constructive" %%% "eo-jsoniter"     % "2.0.0"
+libraryDependencies += "dev.constructive" %%% "eo-iron"         % "2.0.0"
+libraryDependencies += "dev.constructive" %%% "eo-zio"          % "2.0.0"
+libraryDependencies += "dev.constructive" %%% "eo-kyo"          % "2.0.0" // JDK 25; experimental
+libraryDependencies += "dev.constructive" %%% "eo-chimney"      % "2.0.0"
+libraryDependencies += "dev.constructive" %% "eo-spark"        % "2.0.0" // plus a Spark Connect client
 ```
 
 Requires Scala 3.9.x on JDK 17, 21, or 25 — except `eo-kyo`,

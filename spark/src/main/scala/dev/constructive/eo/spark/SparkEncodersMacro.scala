@@ -11,7 +11,7 @@ import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, Codec}
 import org.apache.spark.sql.catalyst.expressions.GenericRow
 
 /** Quoted-macro implementation behind [[SparkEncoders.derived]]. */
-object SparkEncodersMacro:
+private[spark] object SparkEncodersMacro:
 
   def derivedImpl[T: Type](using q: Quotes): Expr[AgnosticEncoder[T]] =
     new HearthEncoderMacro(q).derive[T]

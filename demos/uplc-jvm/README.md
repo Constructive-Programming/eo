@@ -121,7 +121,7 @@ CborScript ──decode──▶ SourceProgram ──Typer──▶ TypedProgram
 ## Correctness
 
 The semantics are pinned in `Semantics.scala`: Plutus V3 at protocol version 11
-("van Rossem"), builtin semantics variant E — the configuration Scalus 1.3.0
+("van Rossem"), builtin semantics variant E — the configuration Scalus 1.5.0
 runs the Plutus conformance suite under. The oracle and the generated code's
 runtime both read it from there.
 
@@ -132,9 +132,12 @@ again (`compiling`).
 
 - **`ConformanceSpec`** — the Plutus conformance suite (plutus `1.63.0.0`,
   vendored under `src/test/resources/plutus-conformance`, see its `SOURCE.md`).
-  All 943 evaluation cases agree with the CEK machine; 55 parser tests and one
-  program that is a bare free variable (no flat encoding exists for it) are
-  skipped. The suite's `.expected` files additionally pin each case's
+  All 936 evaluation cases it compares agree with the CEK machine; 55 parser
+  tests are skipped, and so are 8 programs Scalus can't hand over: one that is a
+  bare free variable (no flat encoding exists for it), and seven whose `value`
+  literal is not canonical (unsorted, duplicate or zero entries), which Scalus
+  1.5.0's parser rejects. The skips are pinned by name in the spec, and its
+  example title gives the tally: a new skip fails the suite. The suite's `.expected` files additionally pin each case's
   success/failure, so the comparison cannot pass vacuously.
 - **`ValidatorSpec`** — validators written in Scala and compiled to UPLC by the
   Scalus plugin (`demos/uplc-jvm-validators`: owner + greeting, hash preimage,

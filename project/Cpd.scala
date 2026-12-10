@@ -12,9 +12,16 @@ import scala.xml.XML
   * with [[cpdBase]] (committed, staged, unstaged and untracked `.scala` files alike). On `main`
   * itself the merge base is `HEAD`, so nothing is changed and the check passes.
   *
-  * A duplication whose every occurrence is a single line is not gated: that is a restated signature
-  * (an override, a given implementing its capability) or a long type, which the language makes
-  * repeat and nothing can extract.
+  * A duplication is not gated when ANY one of its occurrences (CPD's token runs are identical, but
+  * their line layout can differ) is one of:
+  *   - a single code line (a long type);
+  *   - two code lines, one of them a `def` / `given` signature: a restated signature plus one body
+  *     line, as an override or a capability given must repeat what it implements;
+  *   - only skeleton lines: closing brackets, one-line named arguments (`name = value`), call
+  *     openings (`Optional.fused(`, `new T(`), and `def` / `given` signatures whose same-line body
+  *     is empty or itself one of those. That is an overload family's shape, whose kernels differ. A
+  *     signature with logic after its `=` is not skeleton, nor is any other statement.
+  * Blank and comment lines are not counted. Anything else that touches a changed line is gated.
   *
   * PMD's `CPD-OFF` / `CPD-ON` suppression comments are banned: `cpdCheck` fails if any Scala source
   * outside `project/` carries one. Extract the shared code instead.
@@ -118,12 +125,8 @@ object Cpd {
           )
         )
       val changed = changedLines(root, base)
-      // A duplication is exempt when one of its occurrences is at most a restated signature plus
-      // one body line: an override or a capability given must repeat the signature of what it
-      // implements, and a short body often sits on its own line under it. Concretely, an
-      // occurrence with at most two code lines (blank and comment lines aside), one of them a
-      // `def` / `given` signature, or with a single code line (a long type). There is nothing to
-      // extract there; duplicated logic is longer and stays gated.
+      // The exemptions, as the header states them: an occurrence that is a single code line, a
+      // signature plus one body line, or only skeleton.
       val source = scala.collection.mutable.Map.empty[String, Vector[String]]
       def codeLines(o: Occurrence): Vector[String] =
         source
@@ -134,15 +137,17 @@ object Cpd {
         val code = codeLines(o)
         code.size <= 1 || (code.size == 2 && code.exists(l => Signature.findFirstIn(l).isDefined))
       }
-      // An occurrence made only of skeleton lines — signatures, constructor / factory call
-      // openings, one-line named arguments, closing brackets — is the shape of an overload family
-      // (one `andThen` per inner optic, each `Optional.fused(getOrModify = …, to = …)`), whose
-      // one-line kernels differ per carrier. A `match` / `case` block or a statement is not
-      // skeleton, so multi-line logic stays gated.
+      // An overload family's shape (one `andThen` per inner optic, each
+      // `Optional.fused(getOrModify = …, to = …)`): its one-line kernels differ per carrier. A
+      // signature counts only when its same-line body is empty or skeleton too, so a block of
+      // one-line methods with copied logic stays gated, as do `match` / `case` blocks and
+      // statements.
       def skeleton(o: Occurrence): Boolean = codeLines(o).forall { l =>
         val t = l.trim
-        Signature.findFirstIn(l).isDefined || CallHead.pattern.matcher(t).matches ||
-        NamedArgument.pattern.matcher(t).matches || Closer.pattern.matcher(t).matches
+        if (Signature.findFirstIn(l).isDefined) {
+          val body = signatureBody(t)
+          body.isEmpty || skeletonPart(body)
+        } else skeletonPart(t)
       }
       val offending = dups.filter(d =>
         !d.occurrences.exists(o => signatureSized(o) || skeleton(o)) && d.occurrences.exists { o =>
@@ -170,6 +175,32 @@ object Cpd {
       }
     },
   )
+
+  /** A call opening, a one-line named argument or closing brackets. */
+  private def skeletonPart(t: String): Boolean =
+    CallHead.pattern.matcher(t).matches || NamedArgument.pattern.matcher(t).matches ||
+      Closer.pattern.matcher(t).matches
+
+  /** What follows a signature's `=` on its line, trimmed ("" when the body is on later lines or
+    * there is none): the first `=` outside brackets that is not part of `=>`, `==`, `<=`, `>=`,
+    * `!=`, `:=` or `=:=`. Default arguments sit inside brackets, so they are skipped.
+    */
+  // ponytail: brackets inside string literals throw the depth off; a signature line rarely has one.
+  private def signatureBody(t: String): String = {
+    def isAssign(i: Int): Boolean =
+      (i == 0 || !"=<>!:".contains(t(i - 1))) && (i + 1 == t.length || !"=>:".contains(t(i + 1)))
+    @scala.annotation.tailrec
+    def go(i: Int, depth: Int): String =
+      if (i >= t.length) ""
+      else
+        t(i) match {
+          case '(' | '[' | '{'                  => go(i + 1, depth + 1)
+          case ')' | ']' | '}'                  => go(i + 1, depth - 1)
+          case '=' if depth == 0 && isAssign(i) => t.substring(i + 1).trim
+          case _                                => go(i + 1, depth)
+        }
+    go(0, 0)
+  }
 
   /** Tracked and untracked (not ignored) Scala sources under any module's `src/main` / `src/test`.
     */

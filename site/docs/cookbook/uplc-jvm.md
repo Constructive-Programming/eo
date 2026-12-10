@@ -69,7 +69,7 @@ there and back is the identity, both ways. `toTyped` and `toBytecode` are lawful
 prisms: `getOption(reverseGet(a)) == Some(a)` for every typed program or class
 file `a`, and a script that gets there comes back out. The suite checks both
 with eo's own `PrismTests`, and checks the round trips on every program it
-compiles, the 943 conformance programs included.
+compiles, every conformance program it compares included.
 
 **The square commutes.** The semantic property is the one a round trip can't
 see: *running `toBytecode.getOption(s)` gives what a reference evaluator gives for
@@ -321,7 +321,7 @@ CEK machine:     (lam i0 (con integer 5))
 ## Correctness: the CEK machine as oracle
 
 The demo pins one semantics (`Semantics.scala`): Plutus V3 at protocol version
-11, builtin semantics variant E — the configuration Scalus 1.3.0 runs the Plutus
+11, builtin semantics variant E — the configuration Scalus 1.5.0 runs the Plutus
 conformance suite under. Builtins without a direct implementation, and builtins
 used as values, run Scalus' own CEK meanings (`BuiltinRuntime`); a meaning that
 hands back one of its arguments (`ifThenElse`, `chooseList`, …) hands back the
@@ -333,7 +333,7 @@ file survives ASM reading and writing it again — on:
 
 | suite | what | result |
 |---|---|---|
-| Plutus conformance | the [`plutus-conformance`](https://github.com/IntersectMBO/plutus/tree/1.63.0.0/plutus-conformance) UPLC evaluation cases, plutus `1.63.0.0` (vendored) | **943 / 943** evaluation cases agree; 55 parser-only tests and 1 program with no flat encoding skipped |
+| Plutus conformance | the [`plutus-conformance`](https://github.com/IntersectMBO/plutus/tree/1.63.0.0/plutus-conformance) UPLC evaluation cases, plutus `1.63.0.0` (vendored) | **936 / 936** evaluation cases agree; skipped: 55 parser-only tests, 1 program with no flat encoding and 7 non-canonical `value` literals Scalus 1.5.0's parser rejects (pinned by name: a new skip fails the suite) |
 | validators | owner + greeting, hash preimage, time lock, 2-of-3 multisig, Fibonacci puzzle, HTLC — accepting *and* rejecting V3 transactions | **20 / 20** scenarios reach the CEK machine's verdict, both compiled once and applied at run time and compiled with the context applied |
 | compiler paths | one hand-written program per path, error paths included, a 20 000-deep `let` chain | all agree |
 | optic laws | eo-laws' `PrismTests` for `toTyped` and `toBytecode`, over every validator, a program whose value is a closure, a script of an unknown Plutus Core version, and a program too large for a class file | all laws hold |
