@@ -86,6 +86,11 @@ object CapsFixtures:
   val streetModify: Modify[Address, Address, String, String] =
     Modify[Address, Address, String, String](f => a => a.copy(street = f(a.street)))
 
+  /** Two foci on `Address` with different targets, both in scope: the `[A]` argument picks one. */
+  object addressFoci:
+    given GetReplaceLens[Address, Address, String, String] = streetLens
+    given Optional[Address, Address, Int, Int] = zipOptional
+
   /** Each fixture bound at its generic `Optic[…, F]` type, one given per object: a block imports
     * `AsOptic.<name>.given` to take the derivation route instead of the mixin.
     */
@@ -283,8 +288,7 @@ class CapsMatrixSpec extends Specification:
       }
     }
     "extension: multiple (S, A) pairs on the same S disambiguate via [A]" >> {
-      given GetReplaceLens[Address, Address, String, String] = streetLens
-      given Optional[Address, Address, Int, Int] = zipOptional
+      import addressFoci.given
       val x: Int = 5
       addr.modify[Int](_ + x) === Address("Main St", 12350)
       addr.modify[String](_.toUpperCase) === Address("MAIN ST", 12345)
@@ -341,8 +345,7 @@ class CapsMatrixSpec extends Specification:
         List(1, 2, 3).foci[Int] === List(1, 2, 3)
       }
       {
-        given GetReplaceLens[Address, Address, String, String] = streetLens
-        given Optional[Address, Address, Int, Int] = zipOptional
+        import addressFoci.given
         addr.foldMap[String](_.length) === 7
         addr.headOption[String] === Some("Main St")
         addr.length[String] === 1

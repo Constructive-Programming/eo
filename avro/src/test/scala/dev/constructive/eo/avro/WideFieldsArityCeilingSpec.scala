@@ -85,58 +85,19 @@ class WideFieldsArityCeilingSpec extends Specification:
       )
       .record
 
-    val out = L
-      .place(
-        (
-          f01 = "b01",
-          f02 = "b02",
-          f03 = "b03",
-          f04 = "b04",
-          f05 = "b05",
-          f06 = "b06",
-          f07 = "b07",
-          f08 = "b08",
-          f09 = "b09",
-          f10 = "b10",
-          f11 = "b11",
-          f12 = "b12",
-          f13 = "b13",
-          f14 = "b14",
-          f15 = "b15",
-          f16 = "b16",
-          f17 = "b17",
-          f18 = "b18",
-          f19 = "b19",
-          f20 = "b20",
-          f21 = "b21",
-          f22 = "b22",
-        )
-      )(record)
-      .accepted
-
-    val written = rewritten(22)
-    val untouched = Seq("f23", "f24", "f25")
+    val out = L.place(b22)(record).accepted
 
     val decoded = L.getOption(out)
-    val read = decoded match
-      case Some(nt) => Some((nt.f01, nt.f22))
-      case None     => None
-
-    (mismatches(wide25Schema, out, written) === Nil)
-      .and(
-        mismatches(
-          wide25Schema,
-          out,
-          Seq(
-            "f23" -> "a23",
-            "f24" -> "a24",
-            "f25" -> "a25",
-          )
-        ) === Nil
-      )
-      .and(untouched.forall(n => sameRef(wide25Schema, out, record, n)) === true)
-      .and(focusClassName(decoded) === "scala.Tuple22")
-      .and(read === Some(("b01", "b22")))
+    landed(
+      decoded,
+      "scala.Tuple22",
+      wide25Schema,
+      record,
+      out,
+      rewritten(22),
+      Seq("f23", "f24", "f25")
+    )
+      .and(decoded.map(nt => (nt.f01, nt.f22)) === Some(("b01", "b22")))
   }
 
   // ---- 23: the first newly-unlocked arity --------------------------------
@@ -181,58 +142,19 @@ class WideFieldsArityCeilingSpec extends Specification:
       )
       .record
 
-    val out = L
-      .place(
-        (
-          f01 = "b01",
-          f02 = "b02",
-          f03 = "b03",
-          f04 = "b04",
-          f05 = "b05",
-          f06 = "b06",
-          f07 = "b07",
-          f08 = "b08",
-          f09 = "b09",
-          f10 = "b10",
-          f11 = "b11",
-          f12 = "b12",
-          f13 = "b13",
-          f14 = "b14",
-          f15 = "b15",
-          f16 = "b16",
-          f17 = "b17",
-          f18 = "b18",
-          f19 = "b19",
-          f20 = "b20",
-          f21 = "b21",
-          f22 = "b22",
-          f23 = "b23",
-        )
-      )(record)
-      .accepted
-
-    val written = rewritten(23)
-    val untouched = Seq("f24", "f25")
+    val out = L.place(b22 ++ (f23 = "b23"))(record).accepted
 
     val decoded = L.getOption(out)
-    val read = decoded match
-      case Some(nt) => Some((nt.f01, nt.f23))
-      case None     => None
-
-    (mismatches(wide25Schema, out, written) === Nil)
-      .and(
-        mismatches(
-          wide25Schema,
-          out,
-          Seq(
-            "f24" -> "a24",
-            "f25" -> "a25",
-          )
-        ) === Nil
-      )
-      .and(untouched.forall(n => sameRef(wide25Schema, out, record, n)) === true)
-      .and(focusClassName(decoded) === "scala.runtime.TupleXXL")
-      .and(read === Some(("b01", "b23")))
+    landed(
+      decoded,
+      "scala.runtime.TupleXXL",
+      wide25Schema,
+      record,
+      out,
+      rewritten(23),
+      Seq("f24", "f25")
+    )
+      .and(decoded.map(nt => (nt.f01, nt.f23)) === Some(("b01", "b23")))
   }
 
   // ---- 40, mixed primitives: the boxing path under load ------------------
@@ -379,30 +301,42 @@ class WideFieldsArityCeilingSpec extends Specification:
       "f39" -> "39.25",
       "f40" -> "false",
     )
-    val untouched = Seq("f41", "f42")
 
     val decoded = L.getOption(out)
-    val read = decoded match
-      case Some(nt) => Some((nt.f01, nt.f02, nt.f03, nt.f04, nt.f05, nt.f39))
-      case None     => None
-
-    (mismatches(mixed42Schema, out, written) === Nil)
+    landed(
+      decoded,
+      "scala.runtime.TupleXXL",
+      mixed42Schema,
+      record,
+      out,
+      written,
+      Seq("f41", "f42")
+    )
       .and(
-        mismatches(
-          mixed42Schema,
-          out,
-          Seq(
-            "f41" -> "a41",
-            "f42" -> "a42",
-          )
-        ) === Nil
+        decoded.map(nt => (nt.f01, nt.f02, nt.f03, nt.f04, nt.f05, nt.f39))
+          === Some(("b01", 9002, 7000000003L, 4.25, true, 39.25))
       )
-      .and(untouched.forall(n => sameRef(mixed42Schema, out, record, n)) === true)
-      .and(focusClassName(decoded) === "scala.runtime.TupleXXL")
-      .and(read === Some(("b01", 9002, 7000000003L, 4.25, true, 39.25)))
   }
 
   // ---- helpers -----------------------------------------------------------
+
+  /** The checks every cover shares: each `written` slot lands under its own schema name, each
+    * `untouched` sibling (`fNN`, written `aNN` by the fixture) keeps its value and its reference,
+    * and the decoded focus is a `focusClass` (see [[focusClassName]]).
+    */
+  private def landed(
+      decoded: Option[Any],
+      focusClass: String,
+      schema: Schema,
+      record: IndexedRecord,
+      out: IndexedRecord,
+      written: Seq[(String, String)],
+      untouched: Seq[String],
+  ) =
+    (mismatches(schema, out, written) === Nil)
+      .and(mismatches(schema, out, untouched.map(n => n -> ("a" + n.drop(1)))) === Nil)
+      .and(untouched.forall(n => sameRef(schema, out, record, n)) === true)
+      .and(focusClassName(decoded) === focusClass)
 
   /** The first `n` fields as the replace writes them: `f01 -> b01`, … */
   private def rewritten(n: Int): Seq[(String, String)] =
@@ -440,6 +374,32 @@ class WideFieldsArityCeilingSpec extends Specification:
 end WideFieldsArityCeilingSpec
 
 object WideFieldsArityCeilingSpec:
+
+  /** The 22-field cover's write, `fNN = "bNN"`; the 23-field cover appends `f23`. */
+  val b22 = (
+    f01 = "b01",
+    f02 = "b02",
+    f03 = "b03",
+    f04 = "b04",
+    f05 = "b05",
+    f06 = "b06",
+    f07 = "b07",
+    f08 = "b08",
+    f09 = "b09",
+    f10 = "b10",
+    f11 = "b11",
+    f12 = "b12",
+    f13 = "b13",
+    f14 = "b14",
+    f15 = "b15",
+    f16 = "b16",
+    f17 = "b17",
+    f18 = "b18",
+    f19 = "b19",
+    f20 = "b20",
+    f21 = "b21",
+    f22 = "b22",
+  )
 
   /** 25 `String` fields: 22 or 23 to select, the rest to watch survive reference-identical. */
   case class Wide25(

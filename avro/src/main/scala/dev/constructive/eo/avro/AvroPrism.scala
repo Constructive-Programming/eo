@@ -148,6 +148,7 @@ final class AvroPrism[A] private[avro] (
     private[avro] val rootSchemaCached: Schema,
     final val conditionalMode: ConditionalMode,
 ) extends AvroBytesOptic[AvroBytes, A, Affine],
+      AvroFieldDrill[A, AvroPrism],
       Dynamic:
 
   /** Structural leftover: `Fst[X]` is what a miss returns (the payload, or a rejection), `Snd[X]`
@@ -165,7 +166,7 @@ final class AvroPrism[A] private[avro] (
     * `.field(_.x)` form for an Avro field named like one of them.
     */
   transparent inline def selectDynamic(inline name: String): Any =
-    ${ AvroPrismMacro.selectFieldImpl[A]('{ this }, 'name) }
+    ${ AvroPrismMacro.selectFieldCall[A, AvroPrism]("AvroPrism selectDynamic", '{ this }, 'name) }
 
   // ---- Abstract Optic members ---------------------------------------
 
@@ -293,37 +294,30 @@ final class AvroPrism[A] private[avro] (
 
   // ---- Path widening (used by macro extensions) ---------------------
 
-  // The path-extension plumbing is a MIRROR of `AvroTraversal`'s: one resolver entry, one step
-  // append, one Fields batch. The two classes deliberately read alike (same parameters, same order,
-  // same rules) so a change to one is obviously a change to the other.
-  /** Extend the Leaf path by a field step. Used by [[field]] / `selectDynamic`. `scalaName` is the
-    * case-class field name, `declIdx` its declaration index and `caseNames` the parent's whole
-    * case-field list; the actual schema field name (which may differ under a snake/custom transform
-    * or vulcan overrides) is resolved off the cached schema by the probe-then-name-then-position
-    * rule — see [[AvroWalk.fieldNameAt]] (issues #35, #95 and #100).
-    *
-    * `slots` is the parent's sentinel-synthesiser ([[AvroProbe.Slots]]), BY NAME so a codec whose
-    * verdict is already cached never builds one; it is absent — `None` — when the parent's case
-    * fields have a type the probe cannot synthesise, and the probe then abstains.
-    */
-  private[avro] def widenPath[B](
-      scalaName: String,
-      declIdx: Int,
-      caseNames: List[String],
-      slots: => Option[AvroProbe.Slots[A]],
-  )(using codecB: AvroCodec[B]): AvroPrism[B] =
-    widenPathStep[B](
-      PathStep.Field(
-        AvroWalk.resolveFieldName(
-          rootSchemaCached,
-          path,
-          scalaName,
-          declIdx,
-          caseNames,
-          "AvroPrism.field",
-          focus.fieldProbe(codecB, slots, declIdx),
+  // The `.field` / `.fields` resolution is [[AvroFieldDrill]]'s, shared with `AvroTraversal`;
+  // the prism supplies its parent record (the schema at `path`) and how a step extends the path.
+  protected def drillLabel: String = "AvroPrism"
+
+  protected def fieldParent(who: String, scalaName: String): Schema =
+    AvroWalk.schemaAt(rootSchemaCached, path) match
+      case Right(parent) => parent
+      case Left(err)     =>
+        throw new IllegalArgumentException(
+          s"$who('$scalaName'): cannot resolve the schema field — $err."
+            + " Navigate by explicit schema name with .fieldNamed(\"<name>\")."
         )
-      )
+
+  protected def withStep[B](step: PathStep)(using codecB: AvroCodec[B]): AvroPrism[B] =
+    val newPath = new Array[PathStep](path.length + 1)
+    System.arraycopy(path, 0, newPath, 0, path.length)
+    newPath(path.length) = step
+    new AvroPrism[B](new AvroFocus.Leaf[B](newPath, codecB), rootSchemaCached, conditionalMode)
+
+  protected def withFields[B](names: Array[String])(using codecB: AvroCodec[B]): AvroPrism[B] =
+    new AvroPrism[B](
+      new AvroFocus.Fields[B](path, names, codecB),
+      rootSchemaCached,
+      conditionalMode,
     )
 
   /** Extend the Leaf path by an EXPLICIT schema field name — the escape hatch for a hand-written
@@ -334,71 +328,17 @@ final class AvroPrism[A] private[avro] (
       codecB: AvroCodec[B]
   ): AvroPrism[B] =
     AvroWalk.requireFieldNamed(rootSchemaCached, path, schemaName, "AvroPrism.fieldNamed")
-    widenPathStep[B](PathStep.Field(schemaName))
+    withStep[B](PathStep.Field(schemaName))
 
   /** Extend by an array-index step. Used by [[at]]. */
   private[avro] def widenPathIndex[B](i: Int)(using codecB: AvroCodec[B]): AvroPrism[B] =
-    widenPathStep[B](PathStep.Index(i))
+    withStep[B](PathStep.Index(i))
 
   /** Extend by a union-branch step. Used by `.union[Branch]`. */
   private[avro] def widenPathUnion[B](
       branchName: String
   )(using codecB: AvroCodec[B]): AvroPrism[B] =
-    widenPathStep[B](PathStep.UnionBranch(branchName))
-
-  private def widenPathStep[B](
-      step: PathStep
-  )(using codecB: AvroCodec[B]): AvroPrism[B] =
-    val newPath = new Array[PathStep](path.length + 1)
-    System.arraycopy(path, 0, newPath, 0, path.length)
-    newPath(path.length) = step
-    new AvroPrism[B](new AvroFocus.Leaf[B](newPath, codecB), rootSchemaCached, conditionalMode)
-
-  /** Hand off as an `AvroPrism` whose focus is a Fields focus over the selected fields. Used by
-    * `.fields`. `scalaNames` / `declIdxs` align 1:1 in selector order; each is resolved to the
-    * actual schema field name by the probe, then by name, then by position (issues #35, #95, #100)
-    * so the parent-record overlay hits under any codec name transform.
-    *
-    * The probe here is the WEAKER variant — [[AvroProbe.fieldNameByChange]], which accepts a single
-    * moved slot — because a `.fields` call site holds the NamedTuple codec, not the selected
-    * fields' own codecs, so there is no expected value to compare a slot against.
-    */
-  private[avro] def toFieldsPrism[B](
-      scalaNames: Array[String],
-      declIdxs: Array[Int],
-      caseNames: List[String],
-      slots: => Option[AvroProbe.Slots[A]],
-  )(using codecB: AvroCodec[B]): AvroPrism[B] =
-    new AvroPrism[B](
-      new AvroFocus.Fields[B](
-        path,
-        resolveFieldNames(scalaNames, declIdxs, caseNames, slots),
-        codecB
-      ),
-      rootSchemaCached,
-      conditionalMode,
-    )
-
-  /** Resolve a selector-order batch of `(scalaName, declIdx)` to schema field names against this
-    * prism's parent record. Shared by [[toFieldsPrism]].
-    */
-  private def resolveFieldNames(
-      scalaNames: Array[String],
-      declIdxs: Array[Int],
-      caseNames: List[String],
-      slots: => Option[AvroProbe.Slots[A]],
-  ): Array[String] =
-    Array.tabulate(scalaNames.length)(i =>
-      AvroWalk.resolveFieldName(
-        rootSchemaCached,
-        path,
-        scalaNames(i),
-        declIdxs(i),
-        caseNames,
-        "AvroPrism.fields",
-        parent => AvroProbe.fieldNameByChange(focus.codec, slots, declIdxs(i), parent),
-      )
-    )
+    withStep[B](PathStep.UnionBranch(branchName))
 
   /** Hand off as an `AvroTraversal[B]` over the iterated element type. Used by `.each`. */
   private[avro] def toTraversal[B](using codecB: AvroCodec[B]): AvroTraversal[B] =
@@ -461,35 +401,33 @@ object AvroPrism:
     transparent inline def union[Branch]: Any =
       ${ AvroPrismMacro.unionImpl[A, Branch]('o) }
 
-  /** `.each` — split into an `AvroTraversal` over the iterated array. */
   extension [A](o: AvroPrism[A])
 
+    /** `.each` — split into an `AvroTraversal` over the iterated array. */
     transparent inline def each: Any =
       ${ AvroPrismMacro.eachImpl[A]('o) }
 
-  /** `.fields(_.a, _.b, ...)` — focus a NamedTuple over selected fields.
-    *
-    * The `AvroCodec` for the synthesised NamedTuple is summoned at the call site; with no
-    * hand-written given in scope it auto-derives through kindlings. The 22-selector ceiling is
-    * gone: up to 22 selectors the focus is spelled `TupleN` and hearth builds it with that tuple's
-    * constructor; at 23 and above the focus type IS a `*:` cons chain, which hearth ≥ 0.4.2 builds
-    * through `Tuple.fromArray` instead. (Both spellings are needed — hearth's constructor branch
-    * below 23 cannot build a cons chain, and there is no `TupleN` above 22.)
-    *
-    * That is not the same as "unbounded". `.fields` selects from a case class, so '''254 selectors
-    * is a hard, permanent ceiling''' — the JVM caps a parameter list at 254 slots and a 255-field
-    * case class does not compile at all. Well below that, the binding limit is the compiler
-    * thread's stack, because the derivation recurses per field: measured, `-Xss1m` (the JVM
-    * default) tops out around 32 selectors, `-Xss4m` around 150, and `-Xss8m` — what this repo's
-    * `.jvmopts` sets — reaches 254. A downstream build gets none of that automatically, so raise
-    * `-Xss` there before concluding a cover is too wide. Compile time is the third cost: the
-    * derivation grows superlinearly in arity, so a wide cover may also want a higher
-    * `-Xmacro-settings:avroDerivation.timeout=30s` — the unit suffix is required, a bare integer is
-    * silently ignored. (Issue #96.)
-    */
-  extension [A](o: AvroPrism[A])
-
+    /** `.fields(_.a, _.b, ...)` — focus a NamedTuple over selected fields.
+      *
+      * The `AvroCodec` for the synthesised NamedTuple is summoned at the call site; with no
+      * hand-written given in scope it auto-derives through kindlings. The 22-selector ceiling is
+      * gone: up to 22 selectors the focus is spelled `TupleN` and hearth builds it with that
+      * tuple's constructor; at 23 and above the focus type IS a `*:` cons chain, which hearth ≥
+      * 0.4.2 builds through `Tuple.fromArray` instead. (Both spellings are needed — hearth's
+      * constructor branch below 23 cannot build a cons chain, and there is no `TupleN` above 22.)
+      *
+      * That is not the same as "unbounded". `.fields` selects from a case class, so '''254
+      * selectors is a hard, permanent ceiling''' — the JVM caps a parameter list at 254 slots and a
+      * 255-field case class does not compile at all. Well below that, the binding limit is the
+      * compiler thread's stack, because the derivation recurses per field: measured, `-Xss1m` (the
+      * JVM default) tops out around 32 selectors, `-Xss4m` around 150, and `-Xss8m` — what this
+      * repo's `.jvmopts` sets — reaches 254. A downstream build gets none of that automatically, so
+      * raise `-Xss` there before concluding a cover is too wide. Compile time is the third cost:
+      * the derivation grows superlinearly in arity, so a wide cover may also want a higher
+      * `-Xmacro-settings:avroDerivation.timeout=30s` — the unit suffix is required, a bare integer
+      * is silently ignored. (Issue #96.)
+      */
     transparent inline def fields(inline selectors: (A => Any)*): Any =
-      ${ AvroPrismMacro.fieldsImpl[A]('o, 'selectors) }
+      ${ AvroPrismMacro.fieldsCall[A, AvroPrism]("AvroPrism.fields", 'selectors, 'o) }
 
 end AvroPrism
