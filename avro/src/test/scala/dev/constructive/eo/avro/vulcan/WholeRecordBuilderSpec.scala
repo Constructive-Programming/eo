@@ -148,6 +148,39 @@ class WholeRecordBuilderSpec extends Specification:
     }
   }
 
+  "a codec leaf that refuses its value" should {
+
+    val holder = built(AvroVulcan.recordBuilder[PickyHolder])
+
+    def refusedAsEmpty[T](written: Conditional[Throwable, T]) =
+      written.refusals.map(_.getMessage) must beLike {
+        case List(m) => m must contain("empty Picky")
+      }
+
+    "build the record when every leaf encodes" in {
+      holder.toRecord(PickyHolder.ok).isRejected must beFalse
+    }
+
+    "refuse at the top level, inside an Option and inside a sub-record, never throwing" in {
+      org
+        .specs2
+        .execute
+        .Result
+        .foreach(PickyHolder.refused)(bad => refusedAsEmpty(holder.toRecord(bad)))
+    }
+
+    "refuse a write through asAvroCodec with EncodeRefused" in {
+      given AvroCodec[PickyHolder] = holder.asAvroCodec
+      val bytes = AvroCodec.encodeValue(PickyHolder.ok).toOption.get
+      org.specs2.execute.Result.foreach(PickyHolder.refused) { bad =>
+        codecPrism[PickyHolder].replace(bad)(bytes).refusals must beLike {
+          case List(AvroFailure.EncodeRefused(_, cause)) =>
+            cause.getMessage must contain("empty Picky")
+        }
+      }
+    }
+  }
+
   "a self-recursive shape" should {
 
     "terminate construction and build the chain through the level knot" in {

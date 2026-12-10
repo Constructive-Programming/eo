@@ -28,11 +28,13 @@ trait BridgeFacesKit:
   def diagonalExamples[J](bridge: JsonBridge[J], show: J => String) =
     def rendered(rec: IndexedRecord) = show(bridge.avroToJson(rec))
 
+    /** A [[Combo]] codec that decodes nothing and refuses every encode. */
+    val rejecting = new AvroCodec[Combo]:
+      def schema = comboCodec.schema
+      def encode(c: Combo) = Conditional.reject(new IllegalStateException("encode boom"))
+      def decodeEither(any: Any) = Left(new RuntimeException("rejected"))
+
     "valuePrism: typed tear, the mend renders, a decode miss falls back to the structural view" in {
-      val rejecting = new AvroCodec[Combo]:
-        def schema = comboCodec.schema
-        def encode(c: Combo) = comboCodec.encode(c)
-        def decodeEither(any: Any) = Left(new RuntimeException("rejected"))
       val p = bridge.valuePrism[Combo]
       (p.getOption(comboRec) === Some(combo))
         .and(show(p.reverseGet(comboRec)) === rendered(comboRec))
@@ -47,6 +49,21 @@ trait BridgeFacesKit:
       val upper = bridge.bytesPrism[Combo].modify(_.copy(name = "X"))(bytes)
       (bridge.bytesPrism[Combo].getOption(bytes) === Some(combo))
         .and(show(upper.accepted) === rendered(encoded(comboCodec, combo.copy(name = "X"))))
+    }
+
+    "bytesPrism and render: a value the codec refuses to encode is EncodeFailed" in {
+      bridge
+        .bytesPrism[Combo](using rejecting)
+        .reverseGet(combo)
+        .refusals
+        .refusedAs[AvroFailure.EncodeFailed]
+        .and(
+          bridge
+            .render[Combo](using rejecting)
+            .get(combo)
+            .refusals
+            .refusedAs[AvroFailure.EncodeFailed]
+        )
     }
 
   /** The `.json` face examples for a bridge whose documents are `J`, compared through `show`. */
@@ -96,12 +113,15 @@ trait BridgeFacesKit:
       }
     }
 
-  /** A `.avro` face over a subtree that does not parse under the focus schema: the read misses and
-    * every write is refused with `JsonParseFailed`.
+  /** A `.avro` face over a subtree that does not parse under the focus schema (`bad`): the read
+    * misses and every write is refused with `JsonParseFailed`. Bytes written back to a `good`
+    * document that do not parse under the focus schema are refused with `BinaryParseFailed`.
     */
-  def refusesUnparsable[J, E](face: AvroFace[J, E], bad: J) =
+  def refusesUnparsable[J, E](face: AvroFace[J, E], bad: J, good: J) =
     (face.getOption(bad) === None)
       .and(face.modify(identity)(bad).refusals.refusedAs[AvroFailure.JsonParseFailed])
+      // a varint cut off after its continuation bit: no Avro value of any schema
+      .and(face.replace(Array(0x80.toByte))(good).refusals.refusedAs[AvroFailure.BinaryParseFailed])
 
 end BridgeFacesKit
 

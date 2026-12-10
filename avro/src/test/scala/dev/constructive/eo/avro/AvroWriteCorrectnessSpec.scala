@@ -163,6 +163,37 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     }
   }
 
+  // covers: apache-avro's binary writer refusing the codec's datum (AvroBinaryCursor.writeAt's
+  //   catch): a String focus whose codec encodes an Integer refuses the byte write
+  "a datum the binary writer refuses is EncodeRefused on the byte face" >> {
+    given AvroCodec[String] = new AvroCodec[String]:
+      val schema: Schema = Schema.create(Schema.Type.STRING)
+      def encode(a: String): Conditional[Throwable, Any] = Integer.valueOf(a.length)
+      def decodeEither(any: Any): Either[Throwable, String] = Right(String.valueOf(any))
+    val bytes = toBinary(personRecord(Person("Alice", 30)), personSchema)
+    codecPrism[Person].field(_.name).replace("Bob")(bytes).refusals must beLike {
+      case List(AvroFailure.EncodeRefused(PathStep.Field("name"), _: ClassCastException)) => ok
+    }
+  }
+
+  // covers: AvroCodec.derived's catch around kindlings' throwing encoder — the throw is the
+  //   codec's rejection, never an exception
+  "AvroCodec.derived turns a throwing kindlings encoder into a rejection" >> {
+    val throwingEncoder: AvroEncoder[String] = new AvroEncoder[String]:
+      def schema: Schema = Schema.create(Schema.Type.STRING)
+      def encode(value: String): Any = throw new IllegalStateException("encode boom")
+    AvroCodec
+      .derived[String](using
+        throwingEncoder,
+        summon[AvroDecoder[String]],
+        summon[AvroSchemaFor[String]]
+      )
+      .encode("x")
+      .refusals
+      .map(_.getMessage) ===
+      List("encode boom")
+  }
+
   // covers: all-or-nothing multi-focus writes — one refused element refuses the whole write on
   //   both traversal faces, and every refusal is collected (two refused elements, two failures)
   "a traversal write with refused elements writes nothing and reports every refusal" >> {
