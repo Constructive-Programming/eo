@@ -206,16 +206,6 @@ object Schemes:
     }
     Review(refold(Walk[M, F, Either[S, A], S](Step.EarlyM(step), embedAlg)).compose(Right(_)))
 
-  // ----- the heap engine alone: where a fused scheme hands a subtree too deep for the stack -----
-
-  /** A fused [[ana]]'s heap engine: `coalg` into `b`, a basis the fused scheme checked is derived.
-    */
-  @publicInBinary private[schemes] def deepAna[F[_]: Traverse, A, S](
-      coalg: ForgetFold[A, F, A],
-      b: Basis[F, S],
-  ): A => S =
-    heap(b.asInstanceOf[DerivedBasis[F, S]].buildShape[A](coalg.read))
-
   // ----- the schemes' shapes on the engines -------------------------------------------------
 
   /** A fold over `S`'s layers, each read through `projectMap`, finished by `out`. */

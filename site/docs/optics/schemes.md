@@ -298,13 +298,14 @@ On a perfect tree of 4 096 leaves (`SchemesTiersBench`, time and bytes allocated
 
 | Scheme | Fused, written in place | Fused, `val` algebra | Hand-written basis (engine) | Plain recursion |
 |--------|------|------|------|------|
-| `cata` | 19 µs, 0 B | 25 µs, 0 B | 54 µs, 165 KB | 18 µs, 0 B |
-| `ana` | 30 µs, 164 KB | 40 µs, 262 KB | 58 µs, 328 KB | 25 µs, 164 KB |
-| `hylo` | 19 µs, 0 B | 42 µs, 98 KB | — | 18 µs, 0 B |
+| `cata` | 19 µs, 0 B | 25 µs, 0 B | 56 µs, 165 KB | 18 µs, 0 B |
+| `ana` | 27 µs, 164 KB | 40 µs, 262 KB | 56 µs, 328 KB | 27 µs, 164 KB |
+| `hylo` | 19 µs, 0 B | 43 µs, 98 KB | — | 18 µs, 0 B |
 
 Past 512 levels the subtree goes to the heap engine, which costs more per node: on a spine
-4 096 levels deep, the fused `cata` takes about 6 times plain recursion's time. The fused heap
-engine still folds each node with the algebra matched in place, building no layer of results.
+4 096 levels deep, the fused `cata` takes about 5 times plain recursion's time. A fused scheme
+gets its own copy of the heap engine's walk, inlined at the call site: it folds each node with
+the algebra matched in place, building no layer of results, and an `Int` result is never boxed.
 That is the price of stack safety; the [benchmarks page](../benchmarks/schemes.md) prices every
 path on both shapes.
 

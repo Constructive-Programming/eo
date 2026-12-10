@@ -28,17 +28,17 @@ Balanced (depth 12):
 
 | Scheme | fused | fused, `val` algebra | generic `F` | hand-written basis | untyped | hand |
 |---|--:|--:|--:|--:|--:|--:|
-| `cata` | 19.3 µs, 0 B | 24.7 µs, 0 B | 43.0 µs, 165 KB | 54.4 µs, 165 KB | 56.5 µs, 99 KB | 18.2 µs, 0 B |
-| `ana` | 29.9 µs, 164 KB | 39.9 µs, 262 KB | 38.6 µs, 328 KB | 57.6 µs, 328 KB | 82.1 µs, 459 KB | 25.4 µs, 164 KB |
-| `hylo` | 18.9 µs, 0 B | 42.4 µs, 98 KB | 67.6 µs, 263 KB | — | 84.1 µs, 296 KB | 17.8 µs, 0 B |
+| `cata` | 19.3 µs, 0 B | 25.2 µs, 0 B | 49.9 µs, 165 KB | 55.9 µs, 165 KB | 57.5 µs, 99 KB | 18.1 µs, 0 B |
+| `ana` | 26.5 µs, 164 KB | 40.0 µs, 262 KB | 37.0 µs, 328 KB | 55.6 µs, 328 KB | 83.3 µs, 459 KB | 26.5 µs, 164 KB |
+| `hylo` | 19.0 µs, 0 B | 42.6 µs, 98 KB | 67.4 µs, 263 KB | — | 85.0 µs, 296 KB | 17.8 µs, 0 B |
 
 Spine (depth 4 096):
 
 | Scheme | fused | fused, `val` algebra | generic `F` | hand-written basis | untyped | hand |
 |---|--:|--:|--:|--:|--:|--:|
-| `cata` | 95.0 µs, 253 KB | 124.8 µs, 261 KB | 123.1 µs, 425 KB | 170.6 µs, 625 KB | 118.6 µs, 293 KB | 15.0 µs, 0 B |
-| `ana` | 125.9 µs, 560 KB | 132.5 µs, 588 KB | 129.1 µs, 588 KB | 175.0 µs, 789 KB | 149.2 µs, 676 KB | 22.3 µs, 164 KB |
-| `hylo` | 125.4 µs, 451 KB | 153.6 µs, 480 KB | 160.9 µs, 586 KB | — | 159.7 µs, 754 KB | 11.5 µs, 0 B |
+| `cata` | 79.3 µs, 165 KB | 112.4 µs, 173 KB | 140.3 µs, 392 KB | 173.8 µs, 478 KB | 116.3 µs, 293 KB | 14.8 µs, 0 B |
+| `ana` | 117.6 µs, 527 KB | 126.9 µs, 556 KB | 142.2 µs, 556 KB | 184.2 µs, 756 KB | 146.0 µs, 682 KB | 22.9 µs, 164 KB |
+| `hylo` | 102.9 µs, 364 KB | 127.2 µs, 392 KB | 161.2 µs, 554 KB | — | 170.0 µs, 766 KB | 11.3 µs, 0 B |
 
 Reading the tables:
 
@@ -48,14 +48,15 @@ Reading the tables:
   own loops, still beats the generic engine over a hand-written basis. Untyped is three to five
   times slower than fused: pick it when a type has only a `Plated`, not for speed.
 - **Deep inputs.** Past 512 levels every eo path hands the subtree to a heap machine, so on the
-  spine almost the whole tree runs there: six to fifteen times plain recursion, which is the
+  spine almost the whole tree runs there: five to fifteen times plain recursion, which is the
   price of not overflowing the stack (plain recursion here is 4 096 frames deep; much deeper, it
   throws `StackOverflowError` where eo does not). The typed heap engine keeps no object per open
-  node and writes each child's result over the child's slot. Fused `cata` and `hylo` fold each
-  node there with the algebra matched in place again, so no layer of results is built; over a
-  derived basis a node's children are pushed straight from its fields, and `ana` makes each node
-  with the basis' `embedMap`. Fused `cata` is the fastest deep path, ahead of untyped. What is
-  left per level is mostly the engine's growing arrays and boxed results.
+  node and writes each child's result over the child's slot. A fused scheme gets its own copy of
+  the engine's walk, inlined at the call site, so its calls stay monomorphic and an `Int`, `Long`
+  or `Double` result is never boxed; it folds each node with the algebra matched in place again
+  (`ana`: makes the node from the coalgebra's layer), building no layer of results. Fused `cata`
+  is the fastest deep path, well ahead of untyped. The other paths share one walk, with the
+  derived basis pushing a node's children straight from its fields.
 
 ## Against droste
 

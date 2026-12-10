@@ -36,13 +36,12 @@ private[schemes] object FuseMacro:
   * A scheme becomes `def go(in, depth)`: the input's cases matched (`cata`) or the coalgebra's body
   * walked to the layers it returns (`ana`, `hylo`), each child run by `go` one level deeper, and at
   * `Engine.OnStackLimit` levels the input handed to the heap engine, which is stack-safe at any
-  * depth. For `cata` and `hylo` the heap engine runs a local `Engine.Shape` written here: a node's
-  * children pushed (by the derived basis' `pushChildren`, or from the coalgebra's layer), and the
-  * node folded by the algebra matched in place again, its children's results read off the engine's
-  * stack — no layer of results is built. `ana` hands the input to `Schemes.deepAna`, which makes
-  * each node with the derived basis' `embedMap`. A scheme over a basis needs a derived one
-  * (`DerivedBasis.is`), whose cases pair by name as they do here; any other basis runs the runtime
-  * version.
+  * depth. The heap engine is the inline walk `HeapStack.run`, at this call site: a node's children
+  * pushed (by the derived basis' `pushChildren`, or from the coalgebra's layer), and the node
+  * folded by the algebra matched in place again, its children's results read off the engine's stack
+  * — no layer of results is built (`ana` makes each node from the coalgebra's layer there). A
+  * scheme over a basis needs a derived one (`DerivedBasis.is`), whose cases pair by name as they do
+  * here; any other basis runs the runtime version.
   *
   * An algebra written in place (`Unfold.algebra { case … }`) is matched against the layer `go`
   * knows it is building, so the layer is never built (case-of-known-constructor): a case's binders
@@ -302,19 +301,31 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
 
   // ----- the schemes --------------------------------------------------------------------------
 
-  /** Where `go` hands an input past `Engine.OnStackLimit` levels: a heap engine bound to a `val`
-    * (`Call`), or a local `Engine.Shape` written here (`Inline`): `open(n, st)` pushes the node's
-    * children, and its `close` is `close(n, held, node)` — the scheme's step again, `node` making
-    * each node by `finish` from its children's results, read off the heap engine's stack.
+  /** Where `go` hands an input past `Engine.OnStackLimit` levels: the inline walk `HeapStack.run`,
+    * written at this call site so its calls stay monomorphic and a primitive result unboxed.
+    * `open(n, st)` pushes the node's children and returns what `close` needs; `close(n, held,
+    * node)` is the scheme's step again, `node` making each node by `finish` from its children's
+    * results, read off the heap engine's stack.
     */
-  private enum Deep:
-    case Call(fn: Symbol)
+  final case class Deep(
+      open: (Term, Term) => Term,
+      close: (Term, Term, Node) => Term,
+      finish: (Case, List[Symbol]) => Term,
+  )
 
-    case Inline(
-        open: (Term, Term) => Term,
-        close: (Term, Term, Node) => Term,
-        finish: (Case, List[Symbol]) => Term,
-    )
+  /** The heap engine's step for a coalgebra bound to `coalg`: a node opened by its layer (built by
+    * the coalgebra, its children pushed through `traverse`), and closed by that layer's case.
+    */
+  private def fromLayer(coalg: Symbol, traverse: Term, sh: Setup, a: TypeRepr, out: TypeRepr)(
+      finish: (Case, List[Symbol]) => Term
+  ): Deep =
+    val fA = sh.fOf(a)
+    val open = (n: Term, st: Term) =>
+      val (d, layer) = bind("layer", call(Select.unique(Ref(coalg), "read"), cast(n, a)), fA)
+      Block(List(d, op("pushAll", traverse, Ref(layer), st)), Ref(layer))
+    val close = (_: Term, held: Term, node: Node) =>
+      cased(cast(held, fA), fA, casesOf(fA, "pattern functor"), out)(node)
+    Deep(open, close, finish)
 
   /** `go` for one scheme: `walk` reads the input to the layers it meets, each a case and its field
     * inputs; `target` names the case the node is made as, its fields' kinds and the case of `F`
@@ -332,32 +343,20 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
       val keys = (fc.name, fc.fields.map(_._1))
       val (defs, values) = fields(tc, kinds, keys, inputs, in, setup.traverses)(rec)
       Block(defs, make(tc, values))
-    val (shapeDefs, onHeap) = deep match
-      case Deep.Call(fn)                    => (Nil, (x: Term) => call(Ref(fn), x))
-      case Deep.Inline(open, close, finish) =>
-        val stack = TypeRepr.of[HeapStack]
-        val next = (st: Term) => (_: Term) => cast(Select.unique(st, "next").appliedToNone, out)
-        val shape = instance(
-          TypeRepr.of[Engine.Shape],
-          Nil,
-          List(
-            ("open", List(any, stack), (_, ps) => open(ps(0), ps(1))),
-            (
-              "close",
-              List(any, any, stack),
-              (_, ps) => close(ps(0), ps(1), node(finish, next(ps(2))))
-            ),
-          ),
-        )
-        val Block(defs, made) = shape: @unchecked
-        val run = (x: Term) =>
-          val heap = Select(New(Inferred(stack)), stack.typeSymbol.primaryConstructor)
-          cast(Select.unique(heap.appliedTo(made), "run").appliedTo(x), out)
-        (defs, run)
+    val stack = TypeRepr.of[HeapStack]
+    val heap = Ref(Symbol.requiredModule("dev.constructive.eo.schemes.HeapStack"))
+    val next = (st: Term) =>
+      (_: Term) => Select.unique(heap, "nextOf").appliedToType(out).appliedTo(st)
+    val onHeap = (x: Term) =>
+      val o = lambda(Symbol.spliceOwner, List(any, stack), any)((_, ps) => deep.open(ps(0), ps(1)))
+      val c = lambda(Symbol.spliceOwner, List(any, any, stack), out) { (_, ps) =>
+        deep.close(ps(0), ps(1), node(deep.finish, next(ps(2))))
+      }
+      Select.unique(heap, "run").appliedToType(out).appliedTo(x).appliedToArgs(List(o, c))
     val (go, entry) = recursive(in, out) { (self, x, depth) =>
       If(atLimit(depth), onHeap(x), walk(x, node(finish, self(_, plus1(depth)))))
     }
-    Block(setup.vals ++ shapeDefs :+ go, wrap(entry))
+    Block(setup.vals :+ go, wrap(entry))
 
   /** `Schemes.<name>[types](args)(using gs)`. */
   private def schemes(name: String, types: List[TypeRepr], args: List[Term], gs: List[Term]) =
@@ -426,7 +425,7 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
         val read = (e: Term, node: Node) => cased(e, sT, pairs.map(_._1), aT)(node)
         // on the heap: the children pushed by the derived basis, the node folded in place
         val basis = cast(gs(1), TypeRepr.of[DerivedBasis].appliedTo(List(TypeRepr.of[F], sT)))
-        val deep = Deep.Inline(
+        val deep = Deep(
           (n, st) =>
             Block(List(Select.unique(basis, "pushChildren").appliedToArgs(List(n, st))), n),
           (n, _, node) => read(cast(n, sT), node),
@@ -446,15 +445,12 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
       def target(fc: Case) =
         val (sc, _, kinds) = pairs.find(_._2.name == fc.name).get
         (sc, kinds, fc)
-      // on the heap: each node made by the derived basis' `embedMap` from the coalgebra's layer
-      val heap = schemes("deepAna", types, List(Ref(syms.head), gs(1)), gs.take(1))
-      val (heapDef, heapSym) = bind("deep", heap, heap.tpe.widen)
-      val built = scheme(aT, sT, Deep.Call(heapSym), sh)(
-        unfolded(syms.head, copy, sh, aT, sT),
-        target,
-        (sc, vs) => make(sc, vs.map(Ref(_)))
-      )(e => '{ Review[S, A](${ e.asExprOf[A => S] }) }.asTerm)
-      Block(List(heapDef), built)
+      val build = (sc: Case, vs: List[Symbol]) => make(sc, vs.map(Ref(_)))
+      // on the heap: the coalgebra's layer, its children pushed, then made into the node
+      val deep = fromLayer(syms.head, gs.head, sh, aT, sT)(build)
+      scheme(aT, sT, deep, sh)(unfolded(syms.head, copy, sh, aT, sT), target, build)(e =>
+        '{ Review[S, A](${ e.asExprOf[A => S] }) }.asTerm
+      )
     }
 
   def hylo[F[_]: QType, A: QType, B: QType](in: Seq[Expr[Any]]): Expr[Getter[A, B]] =
@@ -464,17 +460,8 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
     fuse[F, Getter[A, B]]("hyloRun", types, List(coalg, alg), List(t)) { (sh, syms, gs) =>
       val kinds = sh.kinded.map((c, ks) => c.name -> ks).toMap
       val atB = byName(sh, bT)
-      val fA = sh.fOf(aT)
       // on the heap: the coalgebra's layer, its children pushed, then folded in place
-      val open = (n: Term, st: Term) =>
-        val read = call(Select.unique(Ref(syms.head), "read"), cast(n, aT))
-        val (d, layer) = bind("layer", read, fA)
-        Block(List(d, op("pushAll", gs.head, Ref(layer), st)), Ref(layer))
-      val deep = Deep.Inline(
-        open,
-        (_, held, node) => cased(cast(held, fA), fA, casesOf(fA, "pattern functor"), bT)(node),
-        algebra(syms.last, heapCopy, sh),
-      )
+      val deep = fromLayer(syms.head, gs.head, sh, aT, bT)(algebra(syms.last, heapCopy, sh))
       scheme(aT, bT, deep, sh)(
         unfolded(syms.head, coalgCopy, sh, aT, bT),
         fc => (atB(fc.name), kinds(fc.name), fc),
