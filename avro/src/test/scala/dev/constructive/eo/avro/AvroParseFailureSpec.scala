@@ -1,9 +1,5 @@
-package dev.constructive.eo.avro
-
-import cats.data.{Chain, Ior}
-import dev.constructive.eo.data.{Conditional, ConditionalMode}
-import org.apache.avro.generic.IndexedRecord
-import org.specs2.mutable.Specification
+package dev.constructive.eo
+package avro
 
 /** Regression pins for issue #101.
   *
@@ -41,13 +37,11 @@ class AvroParseFailureSpec extends Specification:
     case _: AvroFailure.JsonParseFailed => true
     case _                              => false
 
+  /** A read's first failure, when it reads nothing. */
   private def reported(ior: Ior[Chain[AvroFailure], Any]): Option[AvroFailure] =
     ior match
       case Ior.Left(chain) => chain.headOption
       case _               => None
-
-  private def reported[T](written: Conditional[AvroFailure, T]): Option[AvroFailure] =
-    written.fold(es => Some(es.head), _ => None)
 
   private def recordWriteAndReadOps(
       prism: AvroRecordPrism[String],
@@ -55,15 +49,21 @@ class AvroParseFailureSpec extends Specification:
       in: In,
   ): List[(String, Option[AvroFailure])] =
     List(
-      "prism.modify" -> reported(prism.modify(_.toUpperCase)(in)),
-      "prism.transform" -> reported(prism.transform(identity[IndexedRecord])(in)),
-      "prism.place" -> reported(prism.place("Zed")(in)),
-      "prism.transfer" -> reported(prism.transfer((s: String) => s.toUpperCase)(in)("zed")),
+      "prism.modify" -> prism.modify(_.toUpperCase)(in).refusals.headOption,
+      "prism.transform" -> prism.transform(identity[IndexedRecord])(in).refusals.headOption,
+      "prism.place" -> prism.place("Zed")(in).refusals.headOption,
+      "prism.transfer" -> prism
+        .transfer((s: String) => s.toUpperCase)(in)("zed")
+        .refusals
+        .headOption,
       "prism.get" -> reported(prism.get(in)),
-      "traversal.modify" -> reported(traversal.modify(_.toUpperCase)(in)),
-      "traversal.transform" -> reported(traversal.transform(identity[IndexedRecord])(in)),
-      "traversal.place" -> reported(traversal.place("Zed")(in)),
-      "traversal.transfer" -> reported(traversal.transfer((s: String) => s.toUpperCase)(in)("zed")),
+      "traversal.modify" -> traversal.modify(_.toUpperCase)(in).refusals.headOption,
+      "traversal.transform" -> traversal.transform(identity[IndexedRecord])(in).refusals.headOption,
+      "traversal.place" -> traversal.place("Zed")(in).refusals.headOption,
+      "traversal.transfer" -> traversal
+        .transfer((s: String) => s.toUpperCase)(in)("zed")
+        .refusals
+        .headOption,
       "traversal.getAll" -> reported(traversal.getAll(in)),
     )
 
@@ -93,13 +93,12 @@ class AvroParseFailureSpec extends Specification:
     (nameP.sliceBytes(junkBytes).left.exists(binaryParse) === true)
       .and(nameP.graftBytes(junkBytes, Array[Byte](1, 2)).left.exists(binaryParse) === true)
       .and(nameP.getOption(junkBytes) === None)
-      .and(reported(nameP.modify(_.toUpperCase)(junkBytes)).exists(binaryParse) === true)
-      .and(reported(namesT.modify(_.toUpperCase)(junkBytes)).exists(binaryParse) === true)
       .and(
-        reported(
-          nameP.withConditionalMode(ConditionalMode.Lenient).modify(_.toUpperCase)(junkBytes)
-        )
-          .exists(binaryParse) === true
+        List(
+          nameP.modify(_.toUpperCase)(junkBytes),
+          namesT.modify(_.toUpperCase)(junkBytes),
+          nameP.withConditionalMode(ConditionalMode.Lenient).modify(_.toUpperCase)(junkBytes),
+        ).forall(_.refusals.headOption.exists(binaryParse)) === true
       )
   }
 

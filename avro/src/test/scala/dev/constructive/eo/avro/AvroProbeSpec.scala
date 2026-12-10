@@ -1,14 +1,11 @@
-package dev.constructive.eo.avro
+package dev.constructive.eo
+package avro
 
 import scala.collection.immutable.ArraySeq
-import scala.language.implicitConversions
 
-import hearth.kindlings.avroderivation.{AvroDecoder, AvroEncoder, AvroSchemaFor}
 import java.nio.ByteBuffer
 import java.time.{Instant, LocalDate, LocalTime}
 import java.util.UUID
-import org.apache.avro.Schema
-import org.specs2.mutable.Specification
 
 import ProbeToken.ProbeToken
 

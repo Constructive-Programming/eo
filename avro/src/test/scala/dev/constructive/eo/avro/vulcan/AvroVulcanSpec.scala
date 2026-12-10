@@ -30,6 +30,12 @@ class AvroVulcanSpec extends Specification:
       AvroVulcan.codec[Combo].map(_.decodeEither("not a record")) must beRight(beLeft)
     }
 
+    "surface a refused encode as a rejection carrying vulcan's error, never throw" in {
+      AvroVulcan.codec[Picky].map(_.encode(Picky("")).refusals.map(_.getMessage)) must beRight(
+        beLike[List[String]] { case List(m) => m must contain("empty Picky") }
+      )
+    }
+
     "bridge under an EXPLICIT schema — the total form" in {
       val bridged = AvroVulcan.codec(summon[VCodec[Combo]].schema.toOption.get)
       bridged.decodeEither(bridged.encode(original)) must beRight(original)
@@ -43,6 +49,14 @@ class AvroVulcanSpec extends Specification:
       // evidence arrives through the bridge given (downstream: `import eo.avro.vulcan.given`).
       val bytes = AvroCodec.encodeValue(original).toOption.get
       codecPrism[Combo].getOption(bytes) must beSome(original)
+    }
+
+    "refuse an optic write the vulcan codec refuses with EncodeRefused at the focus" in {
+      val bytes = AvroCodec.encodeValue(PickyHolder.ok).toOption.get
+      codecPrism[PickyHolder].field(_.top).replace(Picky(""))(bytes).refusals must beLike {
+        case List(AvroFailure.EncodeRefused(PathStep.Field("top"), cause)) =>
+          cause.getMessage must contain("empty Picky")
+      }
     }
 
     "collapse the issue-#73 decode-or-throw sites onto the AvroJson diagonals" in {

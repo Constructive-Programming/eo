@@ -9,7 +9,7 @@ import dev.constructive.eo.generics.MacroSelectors
   * `circe.JsonPrismMacro`, with two-given codec summoning (`AvroEncoder + AvroDecoder`) collapsed
   * to one [[AvroCodec]] wrapper. Uses `'{ this }` rather than `'this` (scalafix-parser limitation).
   */
-object AvroPrismMacro:
+private[avro] object AvroPrismMacro:
 
   /** Build a child `AvroPrism[B]` from a parent `AvroPrism[A]` via a compile-time selector
     * `(_.field)` plus an in-scope [[AvroCodec]]`[B]`.

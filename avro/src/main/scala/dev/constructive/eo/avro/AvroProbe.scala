@@ -6,10 +6,8 @@ import scala.deriving.Mirror
 import scala.jdk.CollectionConverters.*
 import scala.util.control.NonFatal
 
-import java.lang.ref.{ReferenceQueue, WeakReference}
 import java.nio.ByteBuffer
 import java.time.{Instant, LocalDate, LocalTime}
-import java.util.concurrent.ConcurrentHashMap
 import java.util.{List as JList, Map as JMap, UUID}
 import org.apache.avro.Schema
 import org.apache.avro.generic.{GenericEnumSymbol, GenericFixed, IndexedRecord}
@@ -334,17 +332,9 @@ object AvroProbe extends AvroProbeLowPriority:
       declIdx: Int,
       strict: Boolean,
   )(compute: => Option[String]): Option[String] =
-    val key = new ProbeQuery(codec, declIdx, strict)
-    val hit = answers.get(key)
-    if hit != null then hit
-    else
-      val answer = compute
-      // Drain first: a purge costs nothing on the hot path because it only runs on a cache MISS,
-      // which is once per (codec, case field) for the lifetime of that codec.
-      purgeStale()
-      val raced =
-        answers.putIfAbsent(new ProbeWeakKey(codec, staleAnswers, declIdx, strict), answer)
-      if raced == null then answer else raced
+    val tag = declIdx * 2 + (if strict then 1 else 0)
+    val hit = answers.get(codec, tag)
+    if hit != null then hit else answers.put(codec, tag, compute)
 
   /** Encode the baseline and the perturbed instance, then diff. Every step is `Option`-shaped so a
     * refusal anywhere abstains instead of propagating.
@@ -529,63 +519,11 @@ object AvroProbe extends AvroProbeLowPriority:
 
   // ---- verdict cache --------------------------------------------------
   //
-  // Same design as `AvroWalk.normalisedNameIndex`'s: identity-keyed (a codec is not `equals`-shaped),
-  // WEAK so a codec built dynamically is collectable, and the value holds no reference back to the
-  // codec. One entry per `(codec, case field, verdict rule)` for the life of the codec.
+  // Weak and identity-keyed (a codec is not `equals`-shaped), like `AvroWalk.normalisedNameIndex`'s;
+  // the value holds no reference back to the codec. One entry per `(codec, case field, verdict
+  // rule)` for the life of the codec: the tag is `declIdx * 2 + strict`.
 
-  private val answers: ConcurrentHashMap[ProbeKey, Option[String]] =
-    new ConcurrentHashMap[ProbeKey, Option[String]]()
-
-  private val staleAnswers: ReferenceQueue[AnyRef] = new ReferenceQueue[AnyRef]()
-
-  private def purgeStale(): Unit =
-    @tailrec def drain(): Unit =
-      val stale = staleAnswers.poll()
-      if stale != null then
-        answers.remove(stale.asInstanceOf[ProbeKey]): Unit
-        drain()
-    drain()
-
-  // The identity-keyed cache face MIRRORS `AvroWalk.SchemaId`'s, deliberately: same identity-hash
-  // contract, same cleared-weak-key removal rule. Two caches, one shape to audit.
-  sealed private trait ProbeKey:
-    def codecRef: AnyRef | Null
-    def declIdx: Int
-    def strict: Boolean
-    def idHash: Int
-
-    final override def hashCode(): Int = idHash
-
-    final override def equals(other: Any): Boolean =
-      other match
-        case that: ProbeKey =>
-          // Identity FIRST so a cleared weak key can still be removed by the purge — its referent is
-          // gone, so the reference comparison below would refuse to match even itself.
-          (this eq that) || {
-            val mine = codecRef
-            mine != null && (mine eq that.codecRef) && declIdx == that.declIdx && strict == that.strict
-          }
-        case _ => false
-
-  end ProbeKey
-
-  /** Throwaway lookup key — a plain object, so a cache HIT costs no `WeakReference` registration.
-    */
-  final private class ProbeQuery(codec: AnyRef, val declIdx: Int, val strict: Boolean)
-      extends ProbeKey:
-    val codecRef: AnyRef = codec
-    val idHash: Int = System.identityHashCode(codec)
-
-  /** The stored key: weak, so the entry dies with the codec. */
-  final private class ProbeWeakKey(
-      codec: AnyRef,
-      queue: ReferenceQueue[AnyRef],
-      val declIdx: Int,
-      val strict: Boolean,
-  ) extends WeakReference[AnyRef](codec, queue),
-        ProbeKey:
-    val idHash: Int = System.identityHashCode(codec)
-    def codecRef: AnyRef | Null = get()
+  private val answers = new WeakIdentityCache[Option[String]]
 
 end AvroProbe
 

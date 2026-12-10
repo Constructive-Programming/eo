@@ -295,18 +295,16 @@ object ConfluentWire:
       schemaById: SchemaById,
   ): (Array[Byte], Array[Byte]) => Either[AvroFailure, Array[Byte]] =
     val branchFingerprint = SchemaNormalization.parsingFingerprint64(into.focus.codec.schema)
-    val verdicts = new ConcurrentHashMap[Int, Either[AvroFailure, Unit]]()
-
-    def verdictFor(writerId: Int): Either[AvroFailure, Unit] =
-      cachedPerWriter(verdicts, writerId, schemaById) { writerSchema =>
-        val writerFingerprint = SchemaNormalization.parsingFingerprint64(writerSchema)
-        if writerFingerprint == branchFingerprint then Right(())
-        else Left(AvroFailure.SchemaMismatch(writerId, writerFingerprint, branchFingerprint))
-      }.flatten
+    val fingerprintFor = perWriter[java.lang.Long](schemaById)(writerSchema =>
+      SchemaNormalization.parsingFingerprint64(writerSchema)
+    )
 
     (parent, framedFragment) =>
       strip(framedFragment).flatMap(f =>
-        verdictFor(f.schemaId).flatMap(_ => into.graftBytes(parent, f.body))
+        fingerprintFor(f.schemaId).flatMap { writerFingerprint =>
+          if writerFingerprint.longValue == branchFingerprint then into.graftBytes(parent, f.body)
+          else Left(AvroFailure.SchemaMismatch(f.schemaId, writerFingerprint, branchFingerprint))
+        }
       )
 
   /** Graft a Confluent-framed fragment into `parent` at `into`'s focus, ABSORBING writer/focus
@@ -402,29 +400,22 @@ object ConfluentWire:
           }
         case Left(fail) => raiseFailure(Left(fail))
 
-  /** The cached per-writer `V` for `writerId`, built from its writer schema on first sight. Only a
+  /** A per-writer-id cache of `build(writerSchema)`, built on a writer id's first sight. Only a
     * successful lookup is cached: a `Left` from `schemaById` leaves no entry, so the next message
     * asks again.
     */
-  private def cachedPerWriter[V](
-      cache: ConcurrentHashMap[Int, V],
-      writerId: Int,
-      schemaById: SchemaById,
-  )(build: Schema => V): Either[AvroFailure, V] =
-    val cached = cache.get(writerId)
-    if cached != null then Right(cached)
-    else
-      schemaById(writerId) match
-        case Right(writerSchema) =>
-          Right(cache.computeIfAbsent(writerId, _ => build(writerSchema)).nn)
-        case Left(t) => Left(AvroFailure.SchemaResolutionFailed(writerId, t))
-
-  /** A per-writer-id cache of `build(writerSchema)`, looked up through [[cachedPerWriter]]. */
   private def perWriter[V](schemaById: SchemaById)(
       build: Schema => V
   ): Int => Either[AvroFailure, V] =
     val cache = new ConcurrentHashMap[Int, V]()
-    writerId => cachedPerWriter(cache, writerId, schemaById)(build)
+    writerId =>
+      val cached = cache.get(writerId)
+      if cached != null then Right(cached)
+      else
+        schemaById(writerId) match
+          case Right(writerSchema) =>
+            Right(cache.computeIfAbsent(writerId, _ => build(writerSchema)).nn)
+          case Left(t) => Left(AvroFailure.SchemaResolutionFailed(writerId, t))
 
   /** Lift an `Either[AvroFailure, A]` into `F`, raising a `Left` as an [[AvroFailureException]]. */
   private def raiseFailure[F[_], A](e: Either[AvroFailure, A])(using F: MonadThrow[F]): F[A] =

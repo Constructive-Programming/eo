@@ -323,10 +323,11 @@ class AvroJsoniterSpec extends Specification with BridgeFacesKit:
         Some(AvroBinaryCursor.writeDatum("x", nameSchema).toSeq)
     }
 
-    "miss on read, and refuse every write, when the slice does not parse under the focus schema" in {
+    "miss on read and refuse every write on an unparsable slice; refuse unparsable bytes" in {
       refusesUnparsable(
         JsoniterPrism[Combo].field(_.size).avro,
         """{"name":"x","size":"oops","active":true}""".getBytes(UTF_8),
+        comboJson,
       )
     }
   }

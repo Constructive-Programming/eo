@@ -1,6 +1,8 @@
 package dev.constructive.eo
 package avro
 
+import org.specs2.execute.Result
+
 /** Behaviour spec for the multi-field NamedTuple Prism ([[AvroPrism]] with a Fields focus) on the
   * Avro carrier: the partial-miss and failure surfaces. Its forAll properties (modify-identity,
   * place-then-get round-trip, the focused-modify ↔ chained-single-modify equivalence) live in
@@ -10,18 +12,21 @@ class AvroFieldsPrismSpec extends Specification:
 
   import AvroSpecFixtures.*
 
+  /** `.fields(_.name, _.age)` on the record face, and a record without `name`. */
+  private val L = codecPrism[Person].fields(_.name, _.age).record
+  private val ageOnly = ageOnlyRecord(30)
+
   // ---- Atomic-read miss surface (D4) ------------------------------
   //
   // 2026-04-29 consolidation: 4 atomic-miss tests → 1 composite block.
 
   // covers: get on a record missing one of the selected fields surfaces Ior.Left(chain) with
   //   one PathMissing per missing field — never assembles a partial NamedTuple,
-  //   modify on a partial-miss record refuses with the same PathMissing (Strict) or returns the
-  //   ORIGINAL record (Lenient) — never a partially written record,
+  //   modify and create on a partial-miss record refuse with the same PathMissing (Strict) or
+  //   return the ORIGINAL record (Lenient) — never a partially written record (create used to
+  //   write the present fields and drop the missing one); create on a full cover writes,
   //   getOption on a partial-miss record returns None
-  "AvroFieldsPrism partial-miss surfaces (D4): get/modify/getOption" >> {
-    val ageOnly = ageOnlyRecord(30)
-    val L = codecPrism[Person].fields(_.name, _.age).record
+  "AvroFieldsPrism partial-miss surfaces (D4): get/modify/create/getOption" >> {
 
     val getOk = L.get(ageOnly) match
       case Ior.Left(chain) =>
@@ -30,18 +35,23 @@ class AvroFieldsPrismSpec extends Specification:
       case other =>
         unexpected("Ior.Left", other)
 
-    val modifyOk =
-      (L.modify(identity[NameAge])(ageOnly).refusals ===
-        List(AvroFailure.PathMissing(PathStep.Field("name"))))
-        .and(
-          (L.withConditionalMode(ConditionalMode.Lenient)
-            .modify(identity[NameAge])(ageOnly)
-            .accepted eq ageOnly) === true
-        )
+    // modify and create (which never decodes, but needs every selected field there) settle alike
+    val bob: NameAge = (name = "Bob", age = 31)
+    val writesOk = Result.foreach(
+      List[AvroRecordPrism[NameAge] => Conditional[AvroFailure, IndexedRecord]](
+        _.modify(identity[NameAge])(ageOnly),
+        _.create(bob)(ageOnly),
+      )
+    ) { write =>
+      (write(L).refusals === List(AvroFailure.PathMissing(PathStep.Field("name"))))
+        .and((write(L.withConditionalMode(ConditionalMode.Lenient)).accepted eq ageOnly) === true)
+    }
+    val fullCoverCreates =
+      nameAndAge(L.create(bob)(personRecord(Person("Alice", 30))).accepted) === ("Bob", 31)
 
     val optGetOk = L.getOption(ageOnly) === None
 
-    getOk.and(modifyOk).and(optGetOk)
+    getOk.and(writesOk).and(fullCoverCreates).and(optGetOk)
   }
 
   // ---- .record.transform (AvroFocus.Fields.buildSubRecord) -----------------------------
@@ -64,7 +74,6 @@ class AvroFieldsPrismSpec extends Specification:
   //   given-free expansions in one file as the standing witness.
   "AvroFieldsPrism .record.transform: sub-record rewrite splices back, sibling survives" >> {
     val record = personRecord(Person("alice", 30))
-    val L = codecPrism[Person].fields(_.name, _.age).record
 
     def upperName(sub: IndexedRecord): IndexedRecord =
       val fresh = new GenericData.Record(sub.getSchema)
@@ -83,8 +92,6 @@ class AvroFieldsPrismSpec extends Specification:
   //   non-atomic projection succeeds even when a selected field is absent from the schema, and
   //   overlayFields silently drops the update for a field the parent schema doesn't have
   "AvroFieldsPrism .record.transform on a schema-drifted parent: missing field projects as null, present field still rewrites" >> {
-    val ageOnly = ageOnlyRecord(30)
-    val L = codecPrism[Person].fields(_.name, _.age).record
 
     val bumpAge: IndexedRecord => IndexedRecord = sub =>
       val fresh = new GenericData.Record(sub.getSchema)
