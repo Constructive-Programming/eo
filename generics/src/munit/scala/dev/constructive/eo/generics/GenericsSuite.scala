@@ -3,6 +3,7 @@ package generics
 
 import scala.language.implicitConversions
 
+import cats.data.Chain
 import dev.constructive.eo.generics.samples.{
   Beacon,
   CompanionLens,
@@ -33,7 +34,6 @@ import dev.constructive.eo.generics.samples.{
   Typ,
   Var
 }
-import cats.data.Chain
 import dev.constructive.eo.laws.PlatedLaws
 import dev.constructive.eo.laws.discipline.PlatedTests
 import dev.constructive.eo.optics.Optic.*

@@ -2,8 +2,8 @@ package dev.constructive.eo
 package schemes
 package laws
 
-import cats.{Eq, Functor, Traverse}
 import cats.laws.discipline.TraverseTests
+import cats.{Eq, Functor, Traverse}
 import org.scalacheck.{Arbitrary, Gen, Test}
 
 import optics.{ForgetFold, Unfold}

@@ -10,7 +10,6 @@ import java.util.Arrays
 import vulcan.Comp
 import vulcan.DivergentCodecs.encodeBytes
 import vulcan.given
-
 import AvroSpecFixtures.Person
 
 /** Issue #99 on the avro wire carrier: `.field(_.x)` checked against the CODEC's own accessor.

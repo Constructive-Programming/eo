@@ -1,12 +1,12 @@
 package dev.constructive.eo.demo.uplc
 
 import scala.jdk.CollectionConverters.*
+import scala.util.Try
 
 import dev.constructive.eo.demo.uplc.Oracle.Verdict
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, Paths}
 import org.specs2.mutable.Specification
-import scala.util.Try
 import scalus.uplc.Program
 
 /** The Plutus conformance suite (vendored, see `plutus-conformance/SOURCE.md`) as a differential
