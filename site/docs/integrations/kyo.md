@@ -405,14 +405,14 @@ valueJsonP.andThen(field("id")).andThen(str).modify(_.toUpperCase)(
 )
 ```
 
-One wire-format wart: kyo-schema's `Structure.encode` spells a sum as a
-single-field wrapper record (`Record(Chunk(("Circle", payload)))`) and
-never emits the `Value.VariantCase` case declared for sums — kyo's own
-`Path.Variant` navigation matches only `VariantCase`, so it can't see
-the encoder's output
-([getkyo/kyo#1860](https://github.com/getkyo/kyo/issues/1860)).
-`variant(name)` accepts both spellings and rebuilds whichever it read,
-so it keeps working whichever way upstream resolves it.
+A sum has two spellings as a `Value`. Since 1.0.0-RC7, kyo-schema's
+`Structure.encode` emits the declared `Value.VariantCase(name, payload)`
+(RC6 emitted a single-field wrapper record, see
+[getkyo/kyo#1860](https://github.com/getkyo/kyo/issues/1860)). A `Value`
+read from untyped bytes, as above, still has the wrapper record
+`Record(Chunk(("Circle", payload)))`, because JSON has no variant node.
+`Structure.decode` accepts both, and so does `variant(name)`: it reads
+either spelling and rebuilds the one it read.
 
 ## JDK requirement
 

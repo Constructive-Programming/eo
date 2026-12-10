@@ -24,7 +24,7 @@ import optics.{Optional, PickMendPrism, Plated, Prism, Traversal}
   *     [[stringPrism(Schema)]]: a Prism between the untyped tree and `A` via the public
   *     `Structure.encode` / `Structure.decode` seam.
   *
-  * The kit composes with the byte faces already here: RC6 ships `Schema[Structure.Value]`
+  * The kit composes with the byte faces already here: kyo-schema ships `Schema[Structure.Value]`
   * (`Structure.valueSchema`), so `Structure.valueSchema.prism[Json] andThen
   * StructureValues.field("total")` edits one field inside encoded bytes with no typed value ever
   * materialised — under any codec.
@@ -194,11 +194,11 @@ object StructureValues:
     * Focuses the payload when the active variant matches `name`; other variants (and non-variants)
     * pass through writes untouched.
     *
-    * Matches both spellings of a variant on the wire: the declared `VariantCase(name, payload)`
-    * shape, and the single-field wrapper record `Record(Chunk((name, payload)))` that RC6's
-    * `Structure.encode` actually emits for sealed traits / enums (kyo's own `Path.Variant` matches
-    * only the former — an upstream inconsistency this optic papers over). Writes rebuild whichever
-    * spelling was read.
+    * Matches both spellings of a variant: the declared `VariantCase(name, payload)` that
+    * `Structure.encode` emits for sealed traits / enums (RC7; RC6 emitted the wrapper record), and
+    * the single-field wrapper record `Record(Chunk((name, payload)))` that a `Value` decoded from
+    * untyped JSON carries (`{"Circle":{...}}` has no variant node). `Structure.decode` accepts
+    * both. Writes rebuild whichever spelling was read.
     */
   def variant(name: String): Optional[Value, Value, Value, Value] =
     Optional[Value, Value, Value, Value](
