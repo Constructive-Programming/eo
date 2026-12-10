@@ -41,11 +41,12 @@ sbt "benchmarks/Jmh/run -i 5 -wi 3 -f 3 -t 1"
 sbt "benchmarks/Jmh/run -i 1 -wi 1 -f 1 -t 1"
 ```
 
-> The per-bench `@Fork`/`@Warmup`/`@Measurement`/`@BenchmarkMode`/
-> `@OutputTimeUnit`/`@State` preamble can't be shared via a trait *or* a
-> meta-annotation (JMH reads its config off the concrete class only — see the
-> `JmhDefaults` scaladoc); these aliases centralise the *invocation*, which is
-> the part that safely can be.
+> The `@Fork`/`@Warmup`/`@Measurement`/`@BenchmarkMode`/`@OutputTimeUnit`/
+> `@State` settings live once, on `bench-kit`'s `JmhDefaults`, which every bench
+> class extends: JMH reads them off superclasses (but not interfaces, so it must
+> stay an `abstract class`, never a `trait` — see its scaladoc). A bench
+> overrides a setting by carrying its own annotation; don't copy the block into
+> new benches. These aliases centralise the *invocation*.
 
 Or run them reproducibly in CI: the **Benchmarks** workflow
 (`.github/workflows/benchmarks.yml`, manual `workflow_dispatch`) runs a JMH
