@@ -45,7 +45,10 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   does not read). `ConditionalWriteLaws.readFails` names the sources of the last kind and
   `readFailureRefuses` requires every write on them to refuse in either mode, so `replace` is a
   partial put; writing over a focus that does not read is build-then-write,
-  `path.replace(codec.reverseGet(a))`. `ConditionalTraversalLaws` gains `unreadableElementsRefuse`.
+  `path.replace(codec.reverseGet(a))`. `ConditionalTraversalLaws` gains `unreadableElementsRefuse`
+  and the same overridable `write` hook (default `traversal.modify`), so a module with its own
+  fused traversal write checks it against the seam's reads. eo-circe's and eo-jsoniter's law
+  suites supply `elementRefusals`, so `unreadableElementsRefuse` is not vacuous there.
 - **core: `andThen` into a fallible optic implies `.conditional[E]` (#117).** Every single-focus
   optic (`Iso`, `Lens`, both prism classes, `Optional`) and `Traversal` gains `andThen` overloads
   whose inner writes `Conditional[E, _]` — a `ConditionalOptional`, a `ConditionalPrism`, or any
@@ -64,7 +67,11 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   derived optic keeps it, and `.withConditionalMode(mode)` re-targets one. `create(a)` on prisms and
   traversals (and their in-place faces) writes at the path without decoding the old focus.
   `JsonPathScanner.find` / `findAll` take `detail`: a detailed miss is `Span(-code, step)` (`Absent`
-  / `WrongShape` / `Malformed`); without it a miss is the `Miss` sentinel, as before.
+  / `WrongShape` / `Malformed`); without it a miss is the `Miss` sentinel, as before. The 1.3.0
+  calls, `find(bytes, path)` and the ranged `find(bytes, from, until, path)`, and the same for
+  `findAll`, compile unchanged. A malformed array element is one `Malformed`, not two.
+- **eo-jsoniter: `JsoniterFailure` has a cats `Eq`** (`Eq.fromUniversalEquals`, as `JsonFailure`
+  and `AvroFailure` have), so `Eq[NonEmptyChain[JsoniterFailure]]` and `===` resolve.
 
 - **eo-avro: why a write was refused, and the mode for misses (#117).**
   `AvroFailure.EncodeRefused(step, cause)`: the codec refused to encode the new value at the focus.
@@ -87,12 +94,18 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `Basis(project = ..., embed = ...)`) holds both directions as optics, derives a `Plated[S]`
   (`Basis.plated`), and may override the fused `projectMap` / `embedMap`. Every scheme is
   stack-safe at any depth; the `…M` ones recurse through `M.flatMap` while shallow, hand deeper or wider subtrees to a heap walk driven by `M.tailRecM`, and
-  stop at the first failure of a short-circuiting `M` (`Option`, `Either`): no further node is visited. On
+  stop at the first failure of a short-circuiting `M` (`Option`, `Either`): no further node is visited.
+  The `M` an `…M` scheme returns can be run more than once (an `Eval` forced twice, a `State` run
+  twice, an `IO` retried or run by two fibers): each run builds the walk's state afresh, at the
+  cost of one `flatMap` per call (`SchemesBench.eoTypedCataMEval`: +112 B/op on 625 KB). On
   `SchemesBench`'s 8,191-node tree a typed `cata` allocates 164,848 B/op (droste: 164,824 — one
   layer per node, the floor for an `F[A] => A` algebra), `ana` 327,656 (droste: 327,632), `hylo`
   328,665 (droste: 328,640). eo-schemes-laws adds `BasisLaws` and `SchemesLaws` (the hylo law,
   the degeneration laws, every `…M` in `Id` equal to its pure twin), with `discipline.BasisTests`
-  / `SchemesTests`. (#182)
+  / `SchemesTests`. `BasisTests` checks `embedMap` with a function that is not the identity, so an
+  `embedMap` that skips `f` fails it. `SchemesLaws` check the unfused engines (`F` is a type
+  parameter there, so `cata` / `ana` / `hylo` do not fuse); check fused call sites against a basis
+  that was not derived. (#182)
 - **`Fold.coalgebra`** — a recursion-scheme coalgebra `S => F[A]` as a `Fold`, the read-side dual
   of `Unfold.algebra`. (#182)
 - **Subject-first capability extensions.** Every capability trait ships `inline` extensions keyed
@@ -148,6 +161,10 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   The macros (built on Hearth) generate a class like a hand-written instance, with the fused
   `projectMap` / `embedMap`: the derived `cata` and `ana` match the hand-written fused basis in
   time and allocation (new `eoDerived*` rows in `SchemesBench`). The derived `Traverse` passes cats' `TraverseTests`, including `foldRight`'s laziness law. Both work for types declared inside a class instance (a spec class, mdoc's wrapper), reaching each case through the instance.
+  A missing `Basis[F, S]` is reported with how to derive one, and points a 1.x call over a
+  `Plated` (`Schemes.cata(alg)` with a `PSVec` algebra) to `Schemes.untyped`. `Basis.plated`'s
+  `mapChildren` (what `Plated.transform` recurses through) projects a node once:
+  `embed(projectMap(s, g))`.
 - **schemes: `Basis#prism[C]`**, the prism from `S` onto one case `C` of its layer:
   `TermF.basis.prism[AddF[Term]]` is `basis.iso.andThen(prism[TermF[Term], AddF[Term]])` built
   in one step.
@@ -172,7 +189,9 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   FArray's playbook: a fused scheme gets its own copy at the call site, so its calls stay
   monomorphic and an `Int`, `Long` or `Double` result is kept as raw bits on a primitive stack,
   never boxed; it folds each deep node with the algebra matched in place again (`ana`: makes the
-  node from the coalgebra's layer). Each thread reuses the engine's arrays from run to run (up to
+  node from the coalgebra's layer). The heap engine reads children's results back in field order,
+  so every path pushes a layer's children by its case, in field order, never through `F`'s own
+  `Traverse`: a lawful hand-written `Traverse` may visit the fields in any order. Each thread reuses the engine's arrays from run to run (up to
   16 384 slots; a run started inside another's algebra takes fresh ones), and where every case's
   child count is known a frame keeps one mark, not two. The other paths share one copy; a derived basis pushes a
   node's children straight from its fields and rebuilds through its `projectMap` / `embedMap`. On
@@ -182,7 +201,10 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `eoFusedCata`, `eoFusedHylo`, `eoFusedAna` and `eoDerivedPara`. The fused schemes need Hearth at
   compile time, which eo-schemes already brings in. The docs now set the two layers apart by the
   types they serve: typed `Schemes` for recursive types you own, `Schemes.untyped` for types that
-  only have a `Plated` (third-party trees, Multiplate families).
+  only have a `Plated` (third-party trees, Multiplate families). The members of `HeapStack` that
+  the inlined walk touches are `@publicInBinary`, and eo-schemes / eo-schemes-laws compile with
+  `-WunstableInlineAccessors`, so no compiler-named inline accessor enters the 2.x binary API. The
+  fused call site tests for a derived basis with an inline type test, not a library method.
 - **docs:** cookbook page *Recursive codecs and validation*: a parse / render prism from
   `hyloM` and `cata`, constructor prisms from `basis.prism`, and `transformC`.
 
@@ -207,12 +229,17 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   pass the input through. A focus that is there but does not decode refuses `modify` / `place` /
   `replace` with `DecodeFailed` in either mode. `place(a)` is a partial put (`modify(_ => a)`: it
   decodes the old focus); the new `create(a)` writes at the path without reading, so it also
-  overwrites a focus that does not decode. Traversal writes are all-or-nothing: one rejection with every element's
+  overwrites a focus that does not decode. A `.fields` focus follows the mode for its missing
+  fields on every write: `transform` and `create` refuse (`Strict`, naming every missing field) or
+  leave the object, or the element, as it is (`Lenient`), as `modify` does; they never write `null`
+  for a missing selected field. Traversal writes are all-or-nothing: one rejection with every element's
   failures, never a partially rewritten document. Reads (`get` / `getAll`, `Ior`) are unchanged.
   Migration: `Ior.Right(json)` → `json`; match on `.fold(failures => …, json => …)` or
   `.toEither` instead of `Ior.Both` / `Ior.Left`; compose a total optic in front with
   `lens.conditional[JsonFailure].andThen(jsonPrism)`; consume with `CanWrite[T, JsonFailure, A]`
-  instead of `CanModify[T, A]`. On `OrderCirceBench.eoStreet` a hit allocates as before.
+  instead of `CanModify[T, A]`. On `OrderCirceBench.eoStreet` a hit allocates as before; a
+  `JsonTraversal` read through the generic optic (`foldMap`, `CanFold`) builds no per-element
+  writer and no per-miss rejection (`eoSumPrices`, `eoSumPricesMiss`).
 - **BREAKING — eo-jsoniter: fallible writes (#117).** `JsoniterPrism[A]` is now
   `Optic[Array[Byte], Conditional[JsoniterFailure, Array[Byte]], A, Conditional[JsoniterFailure, A], Affine]`,
   `JsoniterTraversal[A]` the same on `MultiFocus[PSVec]`, and their in-place faces the same over
@@ -229,7 +256,10 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `ConditionalMode.Lenient` to keep the old pass-through on a miss; write template placeholders
   with `create` instead of `replace`; consume with `CanWrite[T, JsoniterFailure, A]` instead of
   `CanModify[T, A]`. On `JsoniterBench` a hit allocates as before (`jReplaceId` 936 B/op,
-  `jModifyId` 968 B/op) and a lenient miss nothing.
+  `jModifyId` 968 B/op), and a read pays for no write's refusal: a prism's read miss allocates
+  nothing in either mode (`jMissStrict`: a strict prism builds each miss rejection once and shares
+  it), and a strict traversal read keeps only a raw span per missing element
+  (`jSumAbsentStrict`), building the failures only when a write needs them.
 - **BREAKING — eo-avro: fallible writes (#117).** `AvroPrism[A]` is now
   `Optic[Array[Byte], Conditional[AvroFailure, Array[Byte]], A, Conditional[AvroFailure, A], Affine]`,
   `AvroRecordPrism[A]` the same over `IndexedRecord`, and `AvroTraversal[A]` the same on its
@@ -250,11 +280,24 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `.toEither` or `.getOrElse(input)`; build the optic with `ConditionalMode.Lenient` to keep the old
   pass-through on a miss; write over a focus that may not decode with `create`; consume with
   `CanWrite[T, AvroFailure, A]` instead of `CanModify[T, A]`.
+- **BREAKING — eo-avro: `AvroRecordPrism.reverseGet` is fallible (#117).** It returns
+  `Conditional[AvroFailure, IndexedRecord]` instead of `IndexedRecord`. A codec whose encoding is
+  not a record is a `NotARecord` rejection, and a refused encode an `EncodeRefused` one; 1.3.0
+  returned an empty `GenericData.Record(rootSchema)` with every field null. Migration: read the
+  record with `.fold` / `.toEither` / `.toOption`; code that relied on the empty-record fallback
+  builds that record itself.
 - **BREAKING — eo-avro: `AvroCodec.encode` returns `Conditional[Throwable, Any]` (#117).** It was a
   total `Any`, and a codec that could not encode threw. Migration: a hand-written codec returns the
   datum unchanged on success and `Conditional.reject(throwable)` where it threw; a caller that
   needs the datum reads it with `.fold` / `.toEither`. `AvroCodec.derived` catches the kindlings
-  encoder's exceptions into the rejection.
+  encoder's exceptions into the rejection. A codec still written against the 1.x SPI,
+  `def encode(a: A): Any`, keeps compiling with no warning: `Conditional[Throwable, Any]` is
+  bounded below by `Any`, so the old signature is a legal override. Such a codec refuses by
+  throwing, and every optic write (record and byte faces, `.fields`, traversals, `reverseGet`)
+  turns that throw into an `EncodeRefused` rejection, the same as a returned
+  `Conditional.reject(t)`. The standalone `AvroCodec.encodeValue` and the bridges' `bytesPrism` /
+  `render` do not catch: through them a throwing codec still throws. Migrate by returning
+  `Conditional.reject(t)` instead of throwing.
 - **BREAKING — eo-avro: the vulcan bridge never throws (#117).** `AvroVulcan.codec` returns the
   vulcan `AvroError` as a rejection instead of throwing it, and `WholeRecordBuilder.toRecord`
   returns `Conditional[Throwable, GenericData.Record]` (the first refusing codec-leaf arm) instead
@@ -312,15 +355,28 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   implementation that defines its own must mark it `override`. (#167)
 - **BREAKING (types only):** eo-generics' `prism[S, A]` returns `MendTearPrism[S, S, A, A]` and
   `Plated.everywhere` / `everywhereIn` return `Modify`, so they keep their fused compositions. (#167)
-- **BREAKING — `Plated.fromChildren` takes `S => Children[S]`**, the opaque non-copying children
-  view (`Plated.childrenView`). (#169, #170, #172)
+- **BREAKING — `Plated.fromChildren` is internal; hand-write a `Plated` over
+  `Traversal.selfChildren`.** 1.3.0's public `fromChildren(children: S => List[S],
+  rebuild: (S, List[S]) => S)` is now `private[eo]`, like the constructor `generics.plate[S]`
+  emits: the traversal engine hands a rebuild arrays it owns and reuses, which is no contract for
+  user code. Migration: derive with `generics.plate[S]`; to write one by hand, build the
+  self-traversal and wrap it,
+  `Traversal.selfChildren[S](s => PSVec.from(kids(s)), (s, vec) => rebuild(s, vec.toList)).asPlated`
+  (or implement `Plated#plate` with it). The public read is `Plated.childrenView`, the opaque
+  non-copying `Children` view. (#169, #170, #172)
 - **BREAKING — internals made private before the 2.0 freeze.** `PSVec`'s representation, and
-  `Plated`'s `childrenVec` / `childrenArray` / `fromChildrenVec` / `fromChildrenArray`, are
-  `private[eo]`; `ComposedTraversal` and `TraverseTraversal` (the classes behind
-  `Traversal.andThen` and `Traversal.each`) are `private[optics]`; eo-generics' `LensMacro` and
-  `PrismMacro` are `private[generics]`. None was reachable through a
-  documented API; the optics they build keep their public types (`Traversal`, `SimpleLens`,
-  `MendTearPrism`, `Plated`).
+  `Plated`'s `childrenVec` / `childrenArray` / `rebuild` / `rebuildArray` / `fromChildrenVec` /
+  `fromChildrenArray`, are `private[eo]` (for `rebuild` / `rebuildArray` use `mapChildren`, the
+  one-level rewrite, or `transform` for the whole tree); `ComposedTraversal` and
+  `TraverseTraversal` (the classes behind `Traversal.andThen` and `Traversal.each`) are
+  `private[optics]`. The macro implementations are private to their modules: eo-generics'
+  `LensMacro` and `PrismMacro` (`private[generics]`), eo-circe's `JsonPrismMacro`
+  (`private[circe]`), eo-jsoniter's `JsoniterPrismMacro` (behind `.field` / `.at` / `.each` and
+  the compile-time `path`; `private[jsoniter]`), eo-avro's `AvroPrismMacro` and
+  `vulcan.RecordBuilderMacro` (`private[avro]`), and eo-spark's `SparkEncodersMacro` (behind
+  `SparkEncoders.derived`; `private[spark]`). None was reachable through a documented API; the
+  optics they build keep their public types (`Traversal`, `SimpleLens`, `MendTearPrism`,
+  `Plated`).
 - **`PSVec`'s representation is internal.** `PSVec.Empty` / `Single` / `Slice` and
   `unsafeShareableArray` are now `private[eo]`; the stable surface is the aggregate `PSVec` type
   plus `empty` / `singleton` / `of` / `unsafeWrap` / `from` and `length` / `apply` / `head` /
@@ -336,7 +392,9 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `PLens`, which carries the fused `andThen` overloads: a lens ascribed as `Lens[S, A]` composes
   fused, and split-combine lenses (`SimpleLens`, eo-generics) gain every fused composition and
   `enplace`. The concrete single-focus optics share a `SingleFocus` trait, and every concrete writer
-  (those plus `Modify`) names its write row through `Writes[S, T, A, B, C]`. (#167)
+  (those plus `Modify`) names its write row through `Writes[S, T, A, B, C]`. A lens's `modify`
+  forwards to the overridable two-argument `modifyAt(s, f)`, as `Optional`'s does; split-combine
+  lenses implement it, and `modifyF`, with one split instead of a read and then a split. (#167)
 - **More fused compositions:** `Optional.andThen(PickMendPrism)` (the kits'
   `field("x").andThen(str)`), `PickMendPrism.andThen(Optional)`, `Iso.andThen(PickMendPrism)`;
   iso / optional ∘ traversal; `Modify.andThen` with any modifiable inner, and single-focus ∘
@@ -366,14 +424,24 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   Scala stays on 3.9.0, the latest long-term-release line. Already-current pins
   (cats 2.13.0, kyo 1.0.0-RC7, iron 3.4.1, vulcan 1.14.1, avro 1.12.2, the test
   stack) are unchanged.
+- **UPLC demo: Scalus 1.5.0's stricter parser drops seven Plutus conformance cases.** This is
+  accepted. Scalus 1.5.0 rejects a non-canonical `value` literal (unsorted, duplicate or zero
+  entries, empty token maps) that Plutus' parser normalises, so the demo can no longer compare
+  those seven programs.
+  The suite compares 936 cases (943 under Scalus 1.3.0) and skips 55 parser-only tests and 8
+  programs: the seven `value` cases and the one with a free variable. The 8 skips are pinned by
+  name, so any new skip fails the suite and a Scalus bump cannot shrink what is compared
+  unnoticed.
 - **build: `cpdCheck` bans `// CPD-OFF` / `// CPD-ON`.** Suppression comments were fencing
   whole fused-overload families out of copy-paste detection. Every existing fence is removed, and
   `cpdCheck` now fails on any marker in a Scala source. Duplication touching changed lines must
   be extracted.
   A duplication is not gated when one of its occurrences is at most a restated signature plus one
   body line, or a single line of code: the language makes overrides and capability givens repeat
-  the signature they implement; nor is one made only of an overload family's skeleton
-  (signatures, constructor calls, one-line named arguments), as in the fused `andThen` matrix.
+  the signature they implement; nor is one made only of an overload family's skeleton (closing
+  brackets, one-line named arguments, call openings, and signatures whose same-line body is empty
+  or one of those), as in the fused `andThen` matrix. A block of one-line methods with copied
+  logic after their `=` is gated.
   First extractions: the JMH annotations every bench class repeated now live on `JmhDefaults`
   (an abstract class, since JMH reads annotations off superclasses but not interfaces) in a new
   unpublished `benchKit` module shared by all bench modules, and the avro specs import what they
@@ -390,8 +458,8 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `getAll` return `Ior`), `sliceBytes` / `graftBytes` (`Either`), or `AvroRecordPrism`'s inherited
   `Optic` (`.getOption` / `.replace` on `IndexedRecord`) and byte-carried `AvroPrism` /
   `AvroTraversal`.
-- **BREAKING — `Plated.childrenList` and `Plated.fromChildrenMap`.** Use `childrenView.toList` and
-  `fromChildren`. (#169, #170, #172)
+- **BREAKING — `Plated.fromChildrenMap`.** Derive with `generics.plate[S]`, or hand-write over
+  `Traversal.selfChildren` (see Changed). (#169, #170, #172)
 - **BREAKING — eo-circe: the `Ior` write tier and the `*Unsafe` writes (#117).** `modifyUnsafe`,
   `transformUnsafe`, `placeUnsafe` and `transferUnsafe` are gone, as are the `Ior`-returning
   `modify` / `transform` / `place` / `transfer`. Migration: for the old silent pass-through, build
@@ -415,11 +483,29 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   inlining, slowing `Plated.transformM` on deep trees by up to 28%; it now calls the rewrite
   directly. `plate[S]` and the Spark encoder also build their arrays with indexed stores instead of
   `Array(xs*)`. On `PlatedBench` every `transform` / `transformM` row now matches or beats 1.3.0
-  (`eoTransformMExpr` 19–31% faster). (#193)
+  (`eoTransformMExpr` 19–31% faster). A derived `plate[S]` case with nested containers or holder
+  records builds its children array in one pass again, folding each `Traverse` field once and
+  allocating no array per part (`PlatedChildrenBench.eoUniverseNested` 1984 → 1208 B/op), and the
+  derived plate's own traversal (`Plated#plate`) reads and rebuilds through the generated array
+  code instead of `Children` wrappers and an iterator (`eoPlateModifyCall` 600 → 384 B/op,
+  `eoPlateModifyNode` 144 → 104 B/op). (#193)
+- **eo-avro: `.record.create` on a `.fields(...)` focus checks that every selected field is
+  there**, as `modify` does: a record missing one is `PathMissing` under `Strict` and the
+  untouched input under `Lenient`. It used to write the present fields and silently drop the
+  missing one in either mode.
+- **eo-avro: the byte (and `.json`) face of `.each.fields(...)` projects each element's selected
+  fields by resolved schema name before decoding**, as the prism's `.fields` already did. A parent
+  whose schema names differ from the NamedTuple codec's (a snake_case schema with an identity
+  codec) refused every element with `DecodeFailed`.
+- **eo-jsoniter: an array index too large for an `Int` is a path error.**
+  `fromPath("$[99999999999]")` threw `NumberFormatException` and the compile-time `path` crashed
+  its macro expansion; both now report `index out of range at position 2` (a `Left`, and a
+  compile error with that message).
 - The UPLC demo's Plutus conformance suite aggregates its ~1000 cases into one specs2 example.
   specs2 folds its execution `Action` chain recursively per fragment, and that many sibling
-  fragments overflow the worker's stack; all cases (and any failure, with its path and detail)
-  are still checked and reported.
+  fragments overflow the worker's stack. The example's title gives the tally (agree /
+  parser-only / skipped), every failure is reported with its path and detail, and a case that
+  throws fails alone.
 - The sbt heap floor is raised to 8 GB (`.jvmopts`): at 4 GB the aggregate multi-platform
   compile/test sweep and the Scala Native linker run out of heap.
 
