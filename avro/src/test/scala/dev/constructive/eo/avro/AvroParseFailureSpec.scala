@@ -93,15 +93,12 @@ class AvroParseFailureSpec extends Specification:
     (nameP.sliceBytes(junkBytes).left.exists(binaryParse) === true)
       .and(nameP.graftBytes(junkBytes, Array[Byte](1, 2)).left.exists(binaryParse) === true)
       .and(nameP.getOption(junkBytes) === None)
-      .and(nameP.modify(_.toUpperCase)(junkBytes).refusals.headOption.exists(binaryParse) === true)
-      .and(namesT.modify(_.toUpperCase)(junkBytes).refusals.headOption.exists(binaryParse) === true)
       .and(
-        nameP
-          .withConditionalMode(ConditionalMode.Lenient)
-          .modify(_.toUpperCase)(junkBytes)
-          .refusals
-          .headOption
-          .exists(binaryParse) === true
+        List(
+          nameP.modify(_.toUpperCase)(junkBytes),
+          namesT.modify(_.toUpperCase)(junkBytes),
+          nameP.withConditionalMode(ConditionalMode.Lenient).modify(_.toUpperCase)(junkBytes),
+        ).forall(_.refusals.headOption.exists(binaryParse)) === true
       )
   }
 

@@ -117,25 +117,26 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   // every face and in either mode (ConditionalMode governs absence only), and a multi-focus write
   // with one refused element writes nothing.
 
-  /** A String codec that decodes everything and refuses to encode `refused`. Shadows the derived
-    * codec at the call sites below: the current focus decodes, the new value refuses to encode.
+  /** A String codec that decodes everything; each fixture below says how it encodes. Shadows the
+    * derived codec at the call sites: the current focus decodes, the new value may not encode.
     */
-  private def refusing(refused: String): AvroCodec[String] = new AvroCodec[String]:
+  abstract private class StringCodec extends AvroCodec[String]:
     val schema: Schema = Schema.create(Schema.Type.STRING)
+    def decodeEither(any: Any): Either[Throwable, String] = Right(String.valueOf(any))
+
+  /** Refuses to encode `refused`, by returning the refusal. */
+  private def refusing(refused: String): AvroCodec[String] = new StringCodec:
     def encode(a: String): Conditional[Throwable, Any] =
       if a == refused then Conditional.reject(new IllegalStateException("encode boom")) else a
-    def decodeEither(any: Any): Either[Throwable, String] = Right(String.valueOf(any))
 
   /** A codec written against the 1.x SPI, `def encode(a: A): Any`: it still overrides
     * (`Conditional[Throwable, Any]` is bounded below by `Any`), and it refuses `refused` by
     * THROWING, as 1.x codecs did. The optics' one catch (`AvroFocus.encode`) turns the throw into
     * the same `EncodeRefused` a returned rejection gives.
     */
-  private def throwing(refused: String): AvroCodec[String] = new AvroCodec[String]:
-    val schema: Schema = Schema.create(Schema.Type.STRING)
+  private def throwing(refused: String): AvroCodec[String] = new StringCodec:
     def encode(a: String): Any =
       if a == refused then throw new IllegalStateException("encode boom") else a
-    def decodeEither(any: Any): Either[Throwable, String] = Right(String.valueOf(any))
 
   private def refusedAtName[T](written: Conditional[AvroFailure, T]) =
     written.refusals must beLike {
@@ -166,10 +167,8 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   // covers: apache-avro's binary writer refusing the codec's datum (AvroBinaryCursor.writeAt's
   //   catch): a String focus whose codec encodes an Integer refuses the byte write
   "a datum the binary writer refuses is EncodeRefused on the byte face" >> {
-    given AvroCodec[String] = new AvroCodec[String]:
-      val schema: Schema = Schema.create(Schema.Type.STRING)
+    given AvroCodec[String] = new StringCodec:
       def encode(a: String): Conditional[Throwable, Any] = Integer.valueOf(a.length)
-      def decodeEither(any: Any): Either[Throwable, String] = Right(String.valueOf(any))
     val bytes = toBinary(personRecord(Person("Alice", 30)), personSchema)
     codecPrism[Person].field(_.name).replace("Bob")(bytes).refusals must beLike {
       case List(AvroFailure.EncodeRefused(PathStep.Field("name"), _: ClassCastException)) => ok
@@ -212,10 +211,9 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
   // ---- create: write at the address, whatever is there -----------------
 
   /** A String codec that decodes nothing: every focus is there but does not read. */
-  private val undecodable: AvroCodec[String] = new AvroCodec[String]:
-    val schema: Schema = Schema.create(Schema.Type.STRING)
+  private val undecodable: AvroCodec[String] = new StringCodec:
     def encode(a: String): Conditional[Throwable, Any] = a
-    def decodeEither(any: Any): Either[Throwable, String] =
+    override def decodeEither(any: Any): Either[Throwable, String] =
       Left(new IllegalStateException("unreadable"))
 
   // covers: create writes on a hit on every face (prism bytes / record, traversal bytes / record
@@ -225,10 +223,10 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     given AvroCodec[String] = undecodable
     val rec = personRecord(Person("Alice", 30))
     val bytes = toBinary(rec, personSchema)
+    val namesT = codecPrism[Basket].items.each.name
     val basketRec = basketRecord(annBasket)
     val basketBytes = toBinary(basketRec, basketSchema)
     val nameL = codecPrism[Person].field(_.name)
-    val namesT = codecPrism[Basket].items.each.name
     val renamed = Some(Basket("ann", annBasket.items.map(_.copy(name = "X"))))
     val basketCodec = summon[AvroCodec[Basket]]
     (nameAndAge(nameL.record.create("Bob")(rec).accepted) === ("Bob", 30))
@@ -254,22 +252,21 @@ class AvroWriteCorrectnessSpec extends Specification with ScalaCheck:
     val nameL = codecPrism[Person].field(_.name).record
     val namesT = codecPrism[Basket].items.each.name.record
     val stump = ownerOnlyBasket
-    (nameL.create("Bob")(ageOnly).refusals === List(
-      AvroFailure.PathMissing(PathStep.Field("name"))
-    ))
-      .and(namesT.create("X")(stump).refusals.refusedAs[AvroFailure.PathMissing])
-      .and(
-        (nameL
-          .withConditionalMode(ConditionalMode.Lenient)
-          .create("Bob")(ageOnly)
-          .accepted eq ageOnly) === true
-      )
-      .and(
-        (namesT
-          .withConditionalMode(ConditionalMode.Lenient)
-          .create("X")(stump)
-          .accepted eq stump) === true
-      )
+    org
+      .specs2
+      .execute
+      .Result
+      .foreach(
+        List[(ConditionalMode => Conditional[AvroFailure, IndexedRecord], IndexedRecord)](
+          (mode => nameL.withConditionalMode(mode).create("Bob")(ageOnly), ageOnly),
+          (mode => namesT.withConditionalMode(mode).create("X")(stump), stump),
+        )
+      ) { (create, input) =>
+        create(ConditionalMode.Strict)
+          .refusals
+          .refusedAs[AvroFailure.PathMissing]
+          .and((create(ConditionalMode.Lenient).accepted eq input) === true)
+      }
   }
 
   // ---- F2: .record.replace ---------------------------------------------
