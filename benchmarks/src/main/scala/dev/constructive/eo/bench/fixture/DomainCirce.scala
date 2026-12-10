@@ -6,7 +6,7 @@ import cats.instances.list.given
 import hearth.kindlings.circederivation.KindlingsCodecAsObject
 import io.circe.{Codec, Json}
 
-import circe.{codecPrism, JsonFailure, JsonPrism}
+import circe.{codecPrism, JsonFailure, JsonPrism, JsonTraversal}
 import data.{ConditionalMode, Conditional}
 import optics.{Lens as EoLens, Traversal as EoTraversal}
 
@@ -54,6 +54,11 @@ object DomainCirce:
       .andThen(
         EoLens[LineItem, Double](_.price, (li, p) => li.copy(price = p)).conditional[JsonFailure]
       )
+
+  /** `$.lines[*].price` as circe's own `JsonTraversal`, read through the generic optic (`to`): the
+    * traversal read rows of `OrderCirceBench`.
+    */
+  val pricesEach: JsonTraversal[Double] = codecPrism[Order].lines.each.price
 
   /** `lines[*].name` write traversal, pre-built into the `Json => …` rewrite so the bench loop
     * measures only the modify.

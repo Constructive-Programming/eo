@@ -69,6 +69,10 @@ object DomainJsoniter:
   val pricesTraversal: BytesTraversal[Double] =
     JsoniterTraversal.path[Double]("$.lines[*].price")
 
+  /** `$.lines[*].absent`, `Strict`: every line misses — the strict traversal read-miss row. */
+  val absentTraversalStrict: BytesTraversal[Long] =
+    JsoniterTraversal.path[Long]("$.lines[*].absent")
+
   // ---- hand-rolled partial-scan codecs ------------------------------
 
   /** Read the value of `target` inside the current JSON object, skipping every other field, then
