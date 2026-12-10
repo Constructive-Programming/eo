@@ -1,11 +1,11 @@
 package dev.constructive.eo
 package schemes
 
-import cats.data.Writer
+import cats.data.{State, Writer}
 import cats.{Eval, Id, Monad, Traverse}
 
 import optics.{Fold, Plated, Unfold}
-import samples.{Bin, BinF, Rose, RoseF}
+import samples.{Bin, BinF, Duo, DuoF, Rose, RoseF}
 import samples.BinF.{LeafF, NodeF}
 import samples.TypedFixtures.{*, given}
 import Schemes.*
@@ -138,6 +138,13 @@ class SchemesSuite extends munit.ScalaCheckSuite:
       Plated.transform[Bin] { case Bin.Leaf(n) => Bin.Leaf(n * 10); case b => b }(tree),
       Bin.Node(Bin.Node(Bin.Leaf(10), Bin.Leaf(20)), Bin.Leaf(30))
     )
+    // a derived basis over a Traverse that lists the right child first: each child goes back
+    // where it was listed from
+    val duo = Basis.plated[DuoF, Duo]
+    val fork = Duo.Fork(Duo.Tip(1), Duo.Fork(Duo.Tip(2), Duo.Tip(3)))
+    assertEquals(duo.plate.modify(identity[Duo])(fork), fork)
+    assertEquals(duo.rebuildArray(fork, duo.childrenArray(fork)), fork)
+    assertEquals(duo.mapChildren(fork, identity), fork)
   }
 
   test(s"stack safety at depth $Deep: every fold") {
@@ -244,6 +251,20 @@ class SchemesSuite extends munit.ScalaCheckSuite:
       everyM[Eval](tree, seed).map(_()).map(_.value) == expected &&
       everyM[Logged](tree, seed).map(_()).map(_.value) == expected
     }
+  }
+
+  test(
+    "each …M scheme's M gives the same result every time it runs: Eval and State, both engines"
+  ) {
+    type Counter[A] = State[Int, A]
+    for (input, seed) <- List((tree, 3), (spine(Deep), Deep)) do
+      val expected = List.fill(3)(cata(binSum).get(input)) ++ List.fill(5)(seed)
+      val evals = everyM[Eval](input, seed).map(_())
+      val states = everyM[Counter](input, seed).map(_())
+      assertEquals(evals.map(_.value), expected)
+      assertEquals(evals.map(_.value), expected)
+      assertEquals(states.map(_.runA(0).value), expected)
+      assertEquals(states.map(_.runA(0).value), expected)
   }
 
   test("Writer: each step and fold of a …M scheme is logged once, past the on-stack limit too") {

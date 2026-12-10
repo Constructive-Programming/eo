@@ -9,15 +9,20 @@ import cats.{Foldable, Functor, Id, Monad, Traverse}
 /** The engines under [[Schemes]]. */
 private[schemes] object Engine:
 
-  /** Depth past which [[layered]] hands a subtree to the heap engine. */
+  /** Depth past which [[layered]], the fused schemes, a derived basis' loops and the untyped
+    * schemes hand a subtree to the heap engine — mirrors `Plated.transformRecursionLimit`. Balanced
+    * trees (depth ~log n) never reach it.
+    */
   final private[schemes] val OnStackLimit = 512
 
   /** How the heap engine reads a node: its layer, or (`Either`) a finished result in its place —
-    * plainly, or in `M`.
+    * plainly, or in `M`; `Stopping` is a pure read to the layer, or to a [[Stop]] holding the
+    * finished result, with no `Either` per node.
     */
   enum Step[M[_], F[_], N, R]:
     case Layer(f: N => F[N])
     case Early(f: N => Either[R, F[N]])
+    case Stopping(f: N => Any)
     case LayerM(f: N => M[F[N]])
     case EarlyM(f: N => M[Either[R, F[N]]])
 
@@ -80,10 +85,16 @@ private[schemes] object Engine:
         case Left(r)  => new Stop(r)
         case Right(l) => l
     step match
-      case Step.Layer(f)  => f
-      case Step.LayerM(f) => f
-      case Step.Early(f)  => early(f)
-      case Step.EarlyM(f) => early(f)
+      case Step.Layer(f)    => f
+      case Step.LayerM(f)   => f
+      case Step.Stopping(f) => f
+      case Step.Early(f)    => early(f)
+      case Step.EarlyM(f)   => early(f)
+
+  /** What a [[Step.Stopping]] read gives, as the `Either` the effectful engines expect. */
+  def unstopped[F[_], N, R](l: Any): Either[R, F[N]] = l match
+    case s: Stop => Left(s.value.asInstanceOf[R])
+    case _       => Right(l.asInstanceOf[F[N]])
 
   /** A [[Walk]] as a [[Shape]]: `open` reads the node's layer and pushes its children; `close`
     * refills the layer with their results and folds it.
@@ -120,9 +131,14 @@ private[schemes] object Engine:
     * sequencing each node's children left to right through `M.flatMap`, and hands a subtree that
     * would nest past [[OnStackMLimit]] — too deep or too wide — to the heap engine ([[Run]]). Each
     * effectful step and fold is sequenced before the next one starts, so a short-circuiting `M`
-    * (`Option`, `Either`) stops at the first failure. Single-shot, like [[Run]].
+    * (`Option`, `Either`) stops at the first failure. The walk's state is made when the returned
+    * `M` runs, not when it is made, so running that `M` again (an `Eval` forced twice, a `State`
+    * run twice, an `IO` retried) walks again from a fresh state. Within one run it is single-shot,
+    * like [[Run]].
     */
-  def refold[M[_], N, R](walk: Walk[M, ?, N, R]): N => M[R] = n => new OnStack(walk).run(n)
+  def refold[M[_], N, R](walk: Walk[M, ?, N, R]): N => M[R] =
+    import walk.M
+    n => M.flatMap(M.unit)(_ => new OnStack(walk).run(n))
 
   /** Nesting budget for [[refold]]'s on-stack path: one per level plus one per earlier sibling,
     * since under a strict `M` that wraps each result (`Writer`) each sibling runs inside the
@@ -245,9 +261,10 @@ private[schemes] object Engine:
       else
         open(n, budget)
         step match
-          case Step.Layer(f)  => expand(f(n))
-          case Step.Early(f)  => early(f(n))
-          case Step.LayerM(f) =>
+          case Step.Layer(f)    => expand(f(n))
+          case Step.Early(f)    => early(f(n))
+          case Step.Stopping(f) => early(unstopped(f(n)))
+          case Step.LayerM(f)   =>
             val m = seq(f(n), onLayer)
             if isDone(m) then expand(layerNow)
             else if pending then m
@@ -465,6 +482,9 @@ private[schemes] object Engine:
             case Step.Early(f) =>
               val _ = early(f(n))
               drive()
+            case Step.Stopping(f) =>
+              val _ = early(unstopped(f(n)))
+              drive()
             case Step.LayerM(f) => M.map(f(n))(onLayer)
             case Step.EarlyM(f) => M.map(f(n))(onEarly)
         case Expand =>
@@ -527,12 +547,13 @@ private[schemes] object Engine:
   */
 sealed class HeapStack @publicInBinary private[schemes] ():
   import HeapStack.{Initial, Keep}
-  private[schemes] var slots = new Array[Any](Initial)
-  private[schemes] var top = 0
-  private[schemes] var cursor = 0
-  private[schemes] var held = new Array[Any](Initial)
-  private[schemes] var marks = new Array[Int](Initial * 2) // first child, running child
-  private[schemes] var fp = 0
+  // read and written by the inline `HeapStack.run` / `put` / `window`, so by the caller's code
+  @publicInBinary private[schemes] var slots = new Array[Any](Initial)
+  @publicInBinary private[schemes] var top = 0
+  @publicInBinary private[schemes] var cursor = 0
+  @publicInBinary private[schemes] var held = new Array[Any](Initial)
+  @publicInBinary private[schemes] var marks = new Array[Int](Initial * 2) // first, running child
+  @publicInBinary private[schemes] var fp = 0
   // how far `slots` / `held` were written in this run: what `release` clears
   private var used = 0
   private var usedFrames = 0

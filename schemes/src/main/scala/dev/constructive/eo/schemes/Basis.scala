@@ -1,12 +1,13 @@
 package dev.constructive.eo
 package schemes
 
+import scala.annotation.implicitNotFound
 import scala.reflect.TypeTest
 
 import cats.{Foldable, Functor, Traverse}
 
 import data.PSVec
-import optics.{Fold, ForgetFold, Iso, MendTearPrism, Plated, Prism, Unfold}
+import optics.{Children, Fold, ForgetFold, Iso, MendTearPrism, Plated, Prism, Unfold}
 
 /** How a recursive type `S` splits into one layer of its pattern functor `F` and back. `F` is `S`
   * with each recursive position replaced by a type parameter:
@@ -22,6 +23,11 @@ import optics.{Fold, ForgetFold, Iso, MendTearPrism, Plated, Prism, Unfold}
   * Laws (`eo-schemes-laws`' `BasisLaws`): `embed(project(s)) == s`, `project(embed(fs)) == fs`,
   * `projectMap(s, f) == F.map(project(s))(f)` and `embedMap(fa, f) == embed(F.map(fa)(f))`.
   */
+@implicitNotFound(
+  "No Basis[${F}, ${S}] in scope: declare one in the pattern functor's companion " +
+    "(`given Basis[${F}, ${S}] = Basis.derived`). A type that has only a Plated[${S}] (the 1.x " +
+    "schemes) runs Schemes.untyped.cata / ana / hylo instead."
+)
 trait Basis[F[_], S]:
   def project: ForgetFold[S, F, S]
   def embed: Unfold[S, S, F]
@@ -113,18 +119,19 @@ object Basis:
 
   /** The `Plated[S]` a basis implies: the children are the recursive slots of `project(s)`, in
     * `Traverse` order. Unlocks core's `Plated.transform` / `rewrite` / `universe` and
-    * `Schemes.untyped` for any type with a basis.
+    * `Schemes.untyped` for any type with a basis. `mapChildren`, what `Plated.transform` recurses
+    * through, projects a node once: `embed(projectMap(s, g))`.
     */
   def plated[F[_], S](using B: Basis[F, S], F: Traverse[F]): Plated[S] =
-    Plated.fromChildrenVec(
-      s => PSVec.from(B.project.read(s)),
-      (parent, children) => B.embed.embed(refill(B.project.read(parent), children)),
+    /** `parent` with its children replaced by `next()`'s results, in `Traverse` order as they were
+      * listed: not by `embedMap`, whose order on a derived basis is its fields'.
+      */
+    def rebuilt(parent: S, next: () => Any): S =
+      B.embed.embed(F.map(B.project.read(parent))(_ => next().asInstanceOf[S]))
+    Plated.fromChildren[S](
+      s => Children.fromTraverse(B.project.read(s)),
+      (parent, kids) => rebuilt(parent, kids.iterator.next),
+      (s, g) => B.embed.embed(B.projectMap(s, g)),
+      (parent, kids) => rebuilt(parent, kids.iterator.next),
+      s => PSVec.from(B.project.read(s)).unsafeShareableArray,
     )
-
-  /** `fa` with its slots replaced, in order, by `children` (same arity). */
-  private[schemes] def refill[F[_], A, B](fa: F[A], children: PSVec[B])(using F: Functor[F]): F[B] =
-    var i = -1
-    F.map(fa) { _ =>
-      i += 1
-      children(i)
-    }
