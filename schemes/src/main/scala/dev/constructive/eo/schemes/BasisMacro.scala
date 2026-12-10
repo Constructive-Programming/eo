@@ -56,9 +56,10 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
     def leaves(name: String, c: TypeRepr): List[Case] =
       c.asType match
         case '[c] =>
-          if SingletonValue.parse[c].toOption.isDefined then List(Case(name, c, true, Nil))
+          if SingletonValue.parse[c].toOption.isDefined then List(Case(name, rebase(c), true, Nil))
           else if CaseClass.parse[c].toOption.isDefined then
-            List(Case(name, c, false, fieldsOf(c, role)))
+            val r = rebase(c)
+            List(Case(name, r, false, fieldsOf(r, role)))
           else
             Enum.parse[c].toOption match
               case Some(e) => children(e)
@@ -71,6 +72,35 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
             if CaseClass.parse[a].toOption.isDefined then
               List(Case(t.typeSymbol.name, t, false, fieldsOf(t, role)))
             else fail(s"$role ${sh(t)} is neither a sealed type nor a case class")
+
+  /** `t` reached through its owners' paths instead of their `this`: a case's type as Hearth lists
+    * it, `Leaf` in `Tree.this`, is valid only inside `Tree`'s body; the code a macro writes
+    * elsewhere needs `Tree` as a path (`Scope.this.Tree.Leaf`), or the compiler cannot find the
+    * instance a type nested in a class instance belongs to ("does not have an outer accessor").
+    */
+  private def rebase(t: TypeRepr): TypeRepr =
+    def path(p: TypeRepr): TypeRepr = p match
+      case th: ThisType =>
+        val cls = th.tref.typeSymbol
+        th.tref match
+          case TypeRef(pre, _) if cls.flags.is(Flags.Module) && !cls.flags.is(Flags.Package) =>
+            path(pre).select(cls.companionModule)
+          case _ => p
+      case _ => p
+    t match
+      case AppliedType(tc, args) => rebase(tc).appliedTo(args)
+      case TypeRef(pre, _)       => path(pre).select(t.typeSymbol)
+      case TermRef(pre, _)       => path(pre).select(t.termSymbol)
+      case _                     => t
+
+  /** The value of a singleton case: an enum case without parameters, or a case object. */
+  private def singleton(c: Case): Term = c.tpe match
+    case r: TermRef           => Ref.term(r)
+    case tr @ TypeRef(pre, _) =>
+      pre.select(tr.typeSymbol.companionModule) match
+        case r: TermRef => Ref.term(r)
+        case _          => fail(s"no value for ${sh(c.tpe)}")
+    case _ => fail(s"no value for ${sh(c.tpe)}")
 
   protected def fieldsOf(c: TypeRepr, role: String): List[(String, TypeRepr)] =
     val cls = c.typeSymbol
@@ -239,45 +269,34 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
       Typed(Apply(Select(New(TypeIdent(cls)), cls.primaryConstructor), Nil), Inferred(parent))
     Block(List(ClassDef(cls, parents, methods)), made)
 
-  /** `scrut match { case x: C => body(C, x) … }` over `t`'s cases (Hearth's `matchOn`, nested
-    * sealed types matched again inside), or the body alone when `t` is a single case class.
+  /** `scrut match { case x: C => body(C, x) … }` over `t`'s cases, or the body alone when `t` is a
+    * single case class. Written here, not by Hearth's `matchOn`, so each pattern names its case by
+    * the rebased type (see `rebase`).
     */
   protected def dispatch(scrut: Term, t: TypeRepr, cases: List[Case], result: TypeRepr)(
       body: (Case, Term) => Term
   ): Term =
-    def caseFor(c: TypeRepr) = cases.find(_.tpe =:= c)
-    t.asType match
-      case '[a] =>
-        result.asType match
-          case '[b] =>
-            dispatchAs[a, b](scrut, cases, result, caseFor, body)
-
-  protected def dispatchAs[a: Type, b: Type](
-      scrut: Term,
-      cases: List[Case],
-      result: TypeRepr,
-      caseFor: TypeRepr => Option[Case],
-      body: (Case, Term) => Term,
-  ): Term =
-    def on[x: Type](value: Expr[x], e: Enum[x]): Expr[b] =
-      e.matchOn[Id, b](value) { matched =>
-        import matched.{Underlying as C, value as v}
-        caseFor(TypeRepr.of[C]) match
-          case Some(c) => cast(body(c, v.asTerm), result).asExprOf[b]
-          case None    =>
-            Enum.parse[C].toOption match
-              case Some(sub) => on[C](v, sub)
-              case None      => fail(s"no case for ${sh(TypeRepr.of[C])}")
-      }.getOrElse(fail(s"${sh(TypeRepr.of[x])} has no cases"))
-    Enum.parse[a].toOption match
-      case Some(e) => on[a](scrut.asExprOf[a], e).asTerm
-      case None    => cast(body(cases.head, scrut), result)
+    def erased(c: TypeRepr): TypeRepr = c match
+      case AppliedType(tc, args) => tc.appliedTo(args.map(_ => TypeBounds.empty))
+      case _                     => c
+    val sum = t.asType match
+      case '[a] => Enum.parse[a].toOption.isDefined
+    if !sum then cast(body(cases.head, scrut), result)
+    else
+      val arms = cases.map { c =>
+        if c.singleton then CaseDef(singleton(c), None, cast(body(c, singleton(c)), result))
+        else
+          val x = Symbol.newBind(Symbol.spliceOwner, "x", Flags.EmptyFlags, erased(c.tpe))
+          val pattern = Bind(x, Typed(Wildcard(), Inferred(erased(c.tpe))))
+          CaseDef(pattern, None, cast(body(c, cast(Ref(x), c.tpe)), result))
+      }
+      Match(scrut, arms)
 
   /** A new value of case `c`, from one term per field. */
   protected def make(c: Case, values: List[Term]): Term =
     c.tpe.asType match
       case '[t] =>
-        if c.singleton then SingletonValue.parse[t].toOption.get.singletonExpr.asTerm
+        if c.singleton then singleton(c)
         else
           // Every argument that calls something is evaluated into a `val` first. Passed straight
           // to the constructor, it would run between `new` and `<init>`: a node would be

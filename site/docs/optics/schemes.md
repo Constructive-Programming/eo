@@ -70,7 +70,7 @@ position replaced by a type parameter. You declare the functor; two macros write
 and the `Basis`, how one node splits into one layer and back. Put both in the functor's
 companion, so a scheme finds them from the algebra's type alone.
 
-```scala mdoc:silent:reset-object
+```scala mdoc:silent
 import cats.Traverse
 import dev.constructive.eo.optics.{Fold, Getter, Review, Unfold}
 import dev.constructive.eo.optics.Optic.*   // get, andThen, cross
