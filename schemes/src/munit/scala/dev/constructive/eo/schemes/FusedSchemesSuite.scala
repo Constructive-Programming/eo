@@ -155,6 +155,25 @@ class FusedSchemesSuite extends munit.ScalaCheckSuite:
     intercept[MatchError](partial.get(Bin.Node(Bin.Leaf(1), Bin.Leaf(2))))
   }
 
+  test("a deep scheme inside another's algebra, or one that throws, leaves the next run right") {
+    val inner = cata[BinF, Bin, Int](binSum)
+    val deepSum = inner.get(spine(2000))
+    // every leaf runs `inner` on the heap engine while the outer run holds the thread's stack
+    val outer = cata[BinF, Bin, Int](Unfold.algebra {
+      case LeafF(n)    => if n == 0 then inner.get(spine(2000)) else n
+      case NodeF(l, r) => l + r
+    })
+    val failing = cata[BinF, Bin, Int](Unfold.algebra {
+      case LeafF(n)    => if n == 0 then throw new IllegalStateException("leaf") else n
+      case NodeF(l, r) => l + r
+    })
+    val input = spine(2000)
+    val plain = inner.get(input)
+    intercept[IllegalStateException](failing.get(input))
+    assertEquals(inner.get(input), plain)
+    assertEquals(outer.get(input), plain + deepSum) // the one 0 leaf replaced
+  }
+
   private def generic[F[_]: Traverse, S](alg: Unfold[Int, Int, F])(using
       Basis[F, S]
   ): Getter[S, Int] =

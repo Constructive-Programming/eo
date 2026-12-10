@@ -166,16 +166,18 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   plain recursion) on a balanced tree and on a spine 4 096 levels deep. Balanced, fused against
   plain recursion: `cata` 19 µs / 0 B vs 18 µs / 0 B (hand-written basis: 56 µs / 165 KB), `hylo`
   18 µs / 0 B vs 17 µs / 0 B, `ana` 28 µs / 164 KB vs 26 µs / 164 KB. On the spine every eo path
-  runs mostly on its heap machine, five to fifteen times plain recursion. The pure heap engine is
+  runs mostly on its heap machine, four to fifteen times plain recursion. The pure heap engine is
   rewritten (`HeapStack.run`): no object per open node, no phase machine, and each child's result
   written over the child's slot. It is an `inline` walk with `open` / `close` inlined, after
   FArray's playbook: a fused scheme gets its own copy at the call site, so its calls stay
   monomorphic and an `Int`, `Long` or `Double` result is kept as raw bits on a primitive stack,
   never boxed; it folds each deep node with the algebra matched in place again (`ana`: makes the
-  node from the coalgebra's layer). The other paths share one copy; a derived basis pushes a
+  node from the coalgebra's layer). Each thread reuses the engine's arrays from run to run (up to
+  16 384 slots; a run started inside another's algebra takes fresh ones), and where every case's
+  child count is known a frame keeps one mark, not two. The other paths share one copy; a derived basis pushes a
   node's children straight from its fields and rebuilds through its `projectMap` / `embedMap`. On
-  the spine, fused `cata` went from 223 µs / 527 KB to 79 µs / 165 KB (untyped: 116 µs), `hylo`
-  from 226 µs / 583 KB to 103 µs / 364 KB, `ana` from 236 µs / 691 KB to 118 µs / 527 KB.
+  the spine, fused `cata` went from 223 µs / 527 KB to 66 µs / 0 B (untyped: 120 µs), `hylo`
+  from 226 µs / 583 KB to 93 µs / 199 KB, `ana` from 236 µs / 691 KB to 123 µs / 363 KB.
   `SchemesBench` gains
   `eoFusedCata`, `eoFusedHylo`, `eoFusedAna` and `eoDerivedPara`. The fused schemes need Hearth at
   compile time, which eo-schemes already brings in. The docs now set the two layers apart by the

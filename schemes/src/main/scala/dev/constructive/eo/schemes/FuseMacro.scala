@@ -347,12 +347,26 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
     val heap = Ref(Symbol.requiredModule("dev.constructive.eo.schemes.HeapStack"))
     val next = (st: Term) =>
       (_: Term) => Select.unique(heap, "nextOf").appliedToType(out).appliedTo(st)
+    // with no children in containers each case's child count is known: a counted run
+    val counted = setup.kinded.forall(_._2.forall(k => k == Kind.Const || k == Kind.Rec))
     val onHeap = (x: Term) =>
       val o = lambda(Symbol.spliceOwner, List(any, stack), any)((_, ps) => deep.open(ps(0), ps(1)))
       val c = lambda(Symbol.spliceOwner, List(any, any, stack), out) { (_, ps) =>
-        deep.close(ps(0), ps(1), node(deep.finish, next(ps(2))))
+        val made = node(deep.finish, next(ps(2)))
+        val windowed: Node =
+          if !counted then made
+          else
+            (c, inputs) =>
+              val k = Literal(IntConstant(target(c)._2.count(_ == Kind.Rec)))
+              val w = Select.unique(heap, "window").appliedToType(out).appliedToArgs(List(ps(2), k))
+              Block(List(w), made(c, inputs))
+        deep.close(ps(0), ps(1), windowed)
       }
-      Select.unique(heap, "run").appliedToType(out).appliedTo(x).appliedToArgs(List(o, c))
+      Select
+        .unique(heap, "run")
+        .appliedToType(out)
+        .appliedToArgs(List(x, Literal(BooleanConstant(counted))))
+        .appliedToArgs(List(o, c))
     val (go, entry) = recursive(in, out) { (self, x, depth) =>
       If(atLimit(depth), onHeap(x), walk(x, node(finish, self(_, plus1(depth)))))
     }

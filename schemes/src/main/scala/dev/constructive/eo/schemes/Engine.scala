@@ -47,7 +47,7 @@ private[schemes] object Engine:
 
   /** The pure heap engine, each node opened and closed by `shape`. */
   def heap[N, R](shape: Shape): N => R = n =>
-    HeapStack.run[Any](n)(shape.open(_, _), shape.close(_, _, _)).asInstanceOf[R]
+    HeapStack.run[Any](n, false)(shape.open(_, _), shape.close(_, _, _)).asInstanceOf[R]
 
   /** How the pure heap engine ([[HeapStack]]) reads a node and folds it. Types are erased to `Any`,
     * so a derived basis' generated code can implement it without type arguments.
@@ -517,24 +517,37 @@ private[schemes] object Engine:
   * node's children wait in `slots`; each child's result is written over its slot, so the node is
   * closed reading them back in place (an `Int`, `Long` or `Double` result goes, as raw bits, on a
   * stack of its own: [[HeapStack.Bits]]). An open node's frame is what `open` returned (`held`) and
-  * where its children start with the one running (`marks`): no object per node. The node itself is
-  * still in its parent's child slot (the root in slot 0) until its own result replaces it, and the
-  * innermost node's children end at `top`, since each child's own children are popped before the
-  * next one runs. Public only for the code a derived basis and a fused scheme generate.
+  * where its children start with the one running (`marks`; only the running one where each case's
+  * child count is known: a counted run): no object per node. The node itself is still in its
+  * parent's child slot (the root in slot 0) until its own result replaces it, and the innermost
+  * node's children end at `top`, since each child's own children are popped before the next one
+  * runs. Each thread keeps one stack per kind and reuses it from run to run, so a run allocates
+  * nothing once the arrays have grown. Public only for the code a derived basis and a fused scheme
+  * generate.
   */
 sealed class HeapStack @publicInBinary private[schemes] ():
-  private[schemes] var slots = new Array[Any](16)
+  import HeapStack.{Initial, Keep}
+  private[schemes] var slots = new Array[Any](Initial)
   private[schemes] var top = 0
   private[schemes] var cursor = 0
-  private[schemes] var held = new Array[Any](8)
-  private[schemes] var marks = new Array[Int](16) // first child, running child: two per open node
+  private[schemes] var held = new Array[Any](Initial)
+  private[schemes] var marks = new Array[Int](Initial * 2) // first child, running child
   private[schemes] var fp = 0
+  // how far `slots` / `held` were written in this run: what `release` clears
+  private var used = 0
+  private var usedFrames = 0
+  // taken from the thread's cache by a run that has not finished
+  private[schemes] var busy = false
 
   /** Push a child of the node being opened. */
   @publicInBinary private[schemes] def push(c: Any): Unit =
-    if top == slots.length then slots = Array.copyOf(slots, top * 2)
+    if top >= used then grow()
     slots(top) = c
     top += 1
+
+  private def grow(): Unit =
+    if top == slots.length then slots = Array.copyOf(slots, top * 2)
+    used = top + 1
 
   /** The next result of the node being closed. */
   @publicInBinary private[schemes] def next(): Any =
@@ -547,16 +560,51 @@ sealed class HeapStack @publicInBinary private[schemes] ():
   /** Whether the node being closed has children. */
   private[schemes] def hasChildren: Boolean = cursor < top
 
+  /** Open a frame: `h` from `open`, its children from `first`, the first one running. */
   @publicInBinary private[schemes] def enter(h: Any, first: Int): Unit =
-    if fp == held.length then
-      held = Array.copyOf(held, fp * 2)
-      marks = Array.copyOf(marks, fp * 4)
-    held(fp) = h
+    frame(h)
     marks(fp * 2) = first
     marks(fp * 2 + 1) = first
     fp += 1
 
+  /** [[enter]] for a counted run: only the running child is kept. */
+  @publicInBinary private[schemes] def enterCounted(h: Any, first: Int): Unit =
+    frame(h)
+    marks(fp) = first
+    fp += 1
+
+  private def frame(h: Any): Unit =
+    if fp >= usedFrames then
+      if fp == held.length then
+        held = Array.copyOf(held, fp * 2)
+        marks = Array.copyOf(marks, fp * 4)
+      usedFrames = fp + 1
+    held(fp) = h
+
+  /** Ready for the next run: what this one wrote dropped, so no value outlives its run. Arrays that
+    * grew past `Keep` are let go rather than kept for the thread.
+    */
+  private[schemes] def release(): Unit =
+    if slots.length > Keep || held.length > Keep then
+      slots = new Array[Any](Initial)
+      held = new Array[Any](Initial)
+      marks = new Array[Int](Initial * 2)
+    else
+      java.util.Arrays.fill(slots.asInstanceOf[Array[AnyRef]], 0, used, null)
+      java.util.Arrays.fill(held.asInstanceOf[Array[AnyRef]], 0, usedFrames, null)
+    top = 0
+    cursor = 0
+    fp = 0
+    used = 0
+    usedFrames = 0
+
 object HeapStack:
+
+  private inline val Initial = 16
+
+  // ponytail: each thread keeps up to Keep slots (~200 KB with the frames); many threads each
+  // running a deep scheme once (virtual threads) keep that much each. Lower it, or pool, if so.
+  private inline val Keep = 1 << 14
 
   /** Push a child onto the stack: `F.foldLeft(layer, st)(pushTo)` pushes a layer's children. */
   private[schemes] val pushTo: (HeapStack, Any) => HeapStack = (st, c) =>
@@ -569,7 +617,7 @@ object HeapStack:
     * in order (`nextBits`).
     */
   final class Bits @publicInBinary private[schemes] () extends HeapStack:
-    private var bits = new Array[Long](16)
+    private var bits = new Array[Long](Initial)
     private var btop = 0
     private var bcursor = 0
 
@@ -586,6 +634,34 @@ object HeapStack:
       bcursor += 1
       bits(bcursor - 1)
 
+    override private[schemes] def release(): Unit =
+      super.release()
+      if bits.length > Keep then bits = new Array[Long](Initial)
+      btop = 0
+      bcursor = 0
+
+  /** One stack of a kind per thread, handed to one run at a time: a run started while it is busy (a
+    * scheme inside another's algebra) gets a fresh one.
+    */
+  final private[schemes] class Cache[S <: HeapStack](fresh: () => S) extends ThreadLocal[S]:
+    override protected def initialValue(): S = fresh()
+
+    @publicInBinary private[schemes] def take(): S =
+      val s = get()
+      if s.busy then fresh()
+      else
+        s.busy = true
+        s
+
+  @publicInBinary private[schemes] val plain: Cache[HeapStack] = new Cache(() => new HeapStack)
+  @publicInBinary private[schemes] val raw: Cache[Bits] = new Cache(() => new Bits)
+
+  /** Hand `st` back to its thread's cache, if it came from there. */
+  @publicInBinary private[schemes] def give(st: HeapStack): Unit =
+    if st.busy then
+      st.release()
+      st.busy = false
+
   /** Whether `R` is kept as raw bits: `Int`, `Long` or `Double`. */
   private transparent inline def primitive[R]: Boolean =
     summonFrom {
@@ -597,7 +673,7 @@ object HeapStack:
 
   /** The stack for results of type `R`. */
   @publicInBinary private[schemes] inline def make[R]: HeapStack =
-    inline if primitive[R] then new Bits else new HeapStack
+    inline if primitive[R] then raw.take() else plain.take()
 
   /** `r` as raw bits. */
   private inline def toBits[R](r: R): Long =
@@ -622,49 +698,63 @@ object HeapStack:
       }
     else st.next().asInstanceOf[R]
 
+  /** In a counted run, the first thing `close` does for a node with `k` children: they are popped,
+    * to be read in order.
+    */
+  @publicInBinary private[schemes] inline def window[R](st: HeapStack, k: Int): Unit =
+    st.top -= k
+    st.cursor = st.top
+    inline if primitive[R] then st.asInstanceOf[Bits].closing(k)
+
   /** The pure heap engine on `root`, results of type `R`: each node opened by `open(n, st)`, which
     * pushes its children and returns what `close` needs of it (or a [[Stop]] holding its result),
     * and closed by `close(n, held, st)`, which reads its children's results in order. `inline`,
     * with `open` and `close` inlined into the walk, so each caller gets its own walk: its calls
-    * stay monomorphic, and a primitive result stays unboxed.
+    * stay monomorphic, and a primitive result stays unboxed. In a `counted` run `close` knows its
+    * node's child count from the node's case and starts with [[window]], so a frame keeps only its
+    * running child.
     */
-  @publicInBinary private[schemes] inline def run[R](root: Any)(
+  @publicInBinary private[schemes] inline def run[R](root: Any, inline counted: Boolean)(
       inline open: (Any, HeapStack) => Any,
       inline close: (Any, Any, HeapStack) => R,
   ): R =
     val st = make[R]
-    st.slots(0) = root
-    st.top = 1
-    // `i` the slot of the node to open (`down`), or `r` the result of the node that just closed
-    @tailrec def go(i: Int, r: R, down: Boolean): R =
-      if down then
-        val n = st.slots(i)
-        val first = st.top
-        st.cursor = first
-        open(n, st) match
-          case s: Stop =>
-            st.top = first
-            go(i, s.value.asInstanceOf[R], false)
-          case h =>
-            if st.top == first then go(i, close(n, h, st), false)
-            else
-              st.enter(h, first)
-              go(first, r, true)
-      else if st.fp == 0 then r
-      else
-        val o = (st.fp - 1) * 2
-        val c = st.marks(o + 1)
-        put[R](st, c, r)
-        if c + 1 < st.top then
-          st.marks(o + 1) = c + 1
-          go(c + 1, r, true)
+    try
+      st.push(root)
+      // `i` the slot of the node to open (`down`), or `r` the result of the node that just closed
+      @tailrec def go(i: Int, r: R, down: Boolean): R =
+        if down then
+          val n = st.slots(i)
+          val first = st.top
+          inline if !counted then st.cursor = first
+          open(n, st) match
+            case s: Stop =>
+              st.top = first
+              go(i, s.value.asInstanceOf[R], false)
+            case h =>
+              if st.top == first then go(i, close(n, h, st), false)
+              else
+                inline if counted then st.enterCounted(h, first) else st.enter(h, first)
+                go(first, r, true)
+        else if st.fp == 0 then r
         else
-          st.fp -= 1
-          val first = st.marks(o)
-          st.cursor = first
-          inline if primitive[R] then st.asInstanceOf[Bits].closing(st.top - first)
-          val self = if st.fp == 0 then 0 else st.marks(o - 1)
-          val result = close(st.slots(self), st.held(st.fp), st)
-          st.top = first
-          go(self, result, false)
-    go(0, null.asInstanceOf[R], true)
+          val f = st.fp - 1
+          val m = inline if counted then f else f * 2 + 1 // the running child's mark
+          val c = st.marks(m)
+          put[R](st, c, r)
+          if c + 1 < st.top then
+            st.marks(m) = c + 1
+            go(c + 1, r, true)
+          else
+            st.fp = f
+            val self = if f == 0 then 0 else st.marks(m - (inline if counted then 1 else 2))
+            inline if counted then go(self, close(st.slots(self), st.held(f), st), false)
+            else
+              val first = st.marks(m - 1)
+              st.cursor = first
+              inline if primitive[R] then st.asInstanceOf[Bits].closing(st.top - first)
+              val result = close(st.slots(self), st.held(f), st)
+              st.top = first
+              go(self, result, false)
+      go(0, null.asInstanceOf[R], true)
+    finally give(st)

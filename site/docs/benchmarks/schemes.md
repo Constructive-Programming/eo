@@ -36,9 +36,11 @@ Spine (depth 4 096):
 
 | Scheme | fused | fused, `val` algebra | generic `F` | hand-written basis | untyped | hand |
 |---|--:|--:|--:|--:|--:|--:|
-| `cata` | 79.3 µs, 165 KB | 112.4 µs, 173 KB | 140.3 µs, 392 KB | 173.8 µs, 478 KB | 116.3 µs, 293 KB | 14.8 µs, 0 B |
-| `ana` | 117.6 µs, 527 KB | 126.9 µs, 556 KB | 142.2 µs, 556 KB | 184.2 µs, 756 KB | 146.0 µs, 682 KB | 22.9 µs, 164 KB |
-| `hylo` | 102.9 µs, 364 KB | 127.2 µs, 392 KB | 161.2 µs, 554 KB | — | 170.0 µs, 766 KB | 11.3 µs, 0 B |
+| `cata` | 65.9 µs, 0 B | 97.6 µs, 8 KB | 121.6 µs, 227 KB | 168.4 µs, 371 KB | 119.8 µs, 293 KB | 14.6 µs, 0 B |
+| `ana` | 122.6 µs, 363 KB | 127.1 µs, 391 KB | 149.6 µs, 391 KB | 208.0 µs, 592 KB | 186.0 µs, 676 KB | 22.8 µs, 164 KB |
+| `hylo` | 93.1 µs, 199 KB | 112.3 µs, 227 KB | 160.3 µs, 389 KB | — | 158.7 µs, 748 KB | 11.1 µs, 0 B |
+
+The spine's `ana` times varied by about ±20% between runs on a loaded machine; its bytes did not.
 
 Reading the tables:
 
@@ -48,10 +50,12 @@ Reading the tables:
   own loops, still beats the generic engine over a hand-written basis. Untyped is three to five
   times slower than fused: pick it when a type has only a `Plated`, not for speed.
 - **Deep inputs.** Past 512 levels every eo path hands the subtree to a heap machine, so on the
-  spine almost the whole tree runs there: five to fifteen times plain recursion, which is the
+  spine almost the whole tree runs there: four to fifteen times plain recursion, which is the
   price of not overflowing the stack (plain recursion here is 4 096 frames deep; much deeper, it
   throws `StackOverflowError` where eo does not). The typed heap engine keeps no object per open
-  node and writes each child's result over the child's slot. A fused scheme gets its own copy of
+  node and writes each child's result over the child's slot, and each thread reuses its arrays
+  from run to run, so the engine itself allocates nothing once they have grown (fused `cata`: 0
+  B on the spine). A fused scheme gets its own copy of
   the engine's walk, inlined at the call site, so its calls stay monomorphic and an `Int`, `Long`
   or `Double` result is never boxed; it folds each node with the algebra matched in place again
   (`ana`: makes the node from the coalgebra's layer), building no layer of results. Fused `cata`
