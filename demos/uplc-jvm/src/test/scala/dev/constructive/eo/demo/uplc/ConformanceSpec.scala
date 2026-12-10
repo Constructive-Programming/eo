@@ -1,8 +1,5 @@
 package dev.constructive.eo.demo.uplc
 
-import scala.jdk.CollectionConverters.*
-import scala.util.Try
-
 import dev.constructive.eo.demo.uplc.Oracle.Verdict
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, Paths}
