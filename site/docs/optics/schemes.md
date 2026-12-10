@@ -125,9 +125,7 @@ object ExprF:
 
 The macros write a class each, as a hand-written instance would be: `projectMap` / `embedMap` are
 fused, and `traverse` builds each case with one `mapN`. In `SchemesBench` (the `eoDerived*` rows)
-a derived `cata` matches the hand-written basis and a derived `ana` allocates the same but runs
-about 15% slower: its `embedMap` is the same match, and the difference is in how the JIT inlines
-the recursion around it.
+the derived `cata` and `ana` match the hand-written fused basis in time and allocation.
 
 ### Writing them by hand
 

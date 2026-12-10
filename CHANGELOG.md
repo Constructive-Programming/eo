@@ -7,36 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- **core: `Plated.transformC`** (and `.transformAllC` on a self-traversal optic): a fallible
-  bottom-up rewrite, `f: S => Conditional[E, S]`, that reports every refusal. Siblings
-  accumulate; a node whose children were refused is not rebuilt and `f` is not called on it.
-  With an `f` that never refuses it is `transform`. `transformM` cannot do this: `Conditional`
-  has no `Monad`, and `transformM` in `Either` stops at the first failure. Stack-safe like
-  `transform`. `PlatedLaws` gains `transformCTotalConsistent` and
-  `transformCFirstFailureIsTransformM` (its first failure is the one `transformM` stops at).
-- **schemes: `Basis#iso`**, the basis as the iso `S ≅ F[S]` (`project` and `embed`). Composed
-  with a prism on one case of the pattern functor it gives a constructor prism on `S`.
-- **schemes: `Basis.derived` and `Basis.traverse`**, macros that write the `Basis[F, S]` and the
-  `Traverse[F]` for a pattern functor you declare (`given Traverse[TermF] = Basis.traverse`,
-  `given Basis[TermF, Term] = Basis.derived`). Cases pair by name (`Add` with `AddF`, or the
-  same name); a field that is `S`, `G[S]` (any `G` with a `Traverse`) or neither must be `A`,
-  `G[A]` or the same type in the functor, and anything else is a compile error naming the field.
-  `G` may be any chain of type constructors that each have a `Traverse`, of any arity:
-  `List[Option[A]]`, `Either[String, A]`, `(Int, A)`. A functor with more type parameters is
-  derived at one of them (`given [N]: Basis[[x] =>> ExprF[N, x], Expr[N]] = Basis.derived`).
-  The macros (built on Hearth) generate a class like a hand-written instance, with the fused
-  `projectMap` / `embedMap` (new `eoDerived*` rows in `SchemesBench`): a derived `cata` matches
-  the hand-written fused basis in time and allocation, a derived `ana` in allocation, with about
-  15% more time from how the JIT inlines the recursion around the same `embedMap` match. The derived `Traverse` passes cats'
-  `TraverseTests`, including `foldRight`'s laziness law.
-- **schemes: `Basis#prism[C]`**, the prism from `S` onto one case `C` of its layer:
-  `TermF.basis.prism[AddF[Term]]` is `basis.iso.andThen(prism[TermF[Term], AddF[Term]])` built
-  in one step.
-- **docs:** cookbook page *Recursive codecs and validation*: a parse / render prism from
-  `hyloM` and `cata`, constructor prisms from `basis.prism`, and `transformC`.
-
 ## [2.0.0] - 2026-12-09
 
 **Binary-breaking: recompile against this release.** 2.0.0 renames the artifacts (`cats-eo*` →
@@ -158,6 +128,31 @@ release against 2.0.0 on JVM, Scala.js and Scala Native.
   `Plated` API changes this brought are under Changed and Removed. (#169, #170, #172)
 - **build: MiMa checks the Scala.js and Scala Native artifacts** too (first shipped in 1.3.0), so
   every platform's binary surface is gated. (#164)
+- **core: `Plated.transformC`** (and `.transformAllC` on a self-traversal optic): a fallible
+  bottom-up rewrite, `f: S => Conditional[E, S]`, that reports every refusal. Siblings
+  accumulate; a node whose children were refused is not rebuilt and `f` is not called on it.
+  With an `f` that never refuses it is `transform`. `transformM` cannot do this: `Conditional`
+  has no `Monad`, and `transformM` in `Either` stops at the first failure. Stack-safe like
+  `transform`. `PlatedLaws` gains `transformCTotalConsistent` and
+  `transformCFirstFailureIsTransformM` (its first failure is the one `transformM` stops at).
+- **schemes: `Basis#iso`**, the basis as the iso `S ≅ F[S]` (`project` and `embed`). Composed
+  with a prism on one case of the pattern functor it gives a constructor prism on `S`.
+- **schemes: `Basis.derived` and `Basis.traverse`**, macros that write the `Basis[F, S]` and the
+  `Traverse[F]` for a pattern functor you declare (`given Traverse[TermF] = Basis.traverse`,
+  `given Basis[TermF, Term] = Basis.derived`). Cases pair by name (`Add` with `AddF`, or the
+  same name); a field that is `S`, `G[S]` (any `G` with a `Traverse`) or neither must be `A`,
+  `G[A]` or the same type in the functor, and anything else is a compile error naming the field.
+  `G` may be any chain of type constructors that each have a `Traverse`, of any arity:
+  `List[Option[A]]`, `Either[String, A]`, `(Int, A)`. A functor with more type parameters is
+  derived at one of them (`given [N]: Basis[[x] =>> ExprF[N, x], Expr[N]] = Basis.derived`).
+  The macros (built on Hearth) generate a class like a hand-written instance, with the fused
+  `projectMap` / `embedMap`: the derived `cata` and `ana` match the hand-written fused basis in
+  time and allocation (new `eoDerived*` rows in `SchemesBench`). The derived `Traverse` passes cats' `TraverseTests`, including `foldRight`'s laziness law.
+- **schemes: `Basis#prism[C]`**, the prism from `S` onto one case `C` of its layer:
+  `TermF.basis.prism[AddF[Term]]` is `basis.iso.andThen(prism[TermF[Term], AddF[Term]])` built
+  in one step.
+- **docs:** cookbook page *Recursive codecs and validation*: a parse / render prism from
+  `hyloM` and `cata`, constructor prisms from `basis.prism`, and `transformC`.
 
 ### Changed
 

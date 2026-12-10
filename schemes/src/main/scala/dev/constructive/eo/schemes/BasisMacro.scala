@@ -271,8 +271,26 @@ final private class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsScal
       case '[t] =>
         if c.singleton then SingletonValue.parse[t].toOption.get.singletonExpr.asTerm
         else
-          val args = c.fields.zip(values).map { case ((n, tpe), v) => n -> cast(v, tpe) }.toMap
-          CaseClass
+          // Every argument that calls something is evaluated into a `val` first. Passed straight
+          // to the constructor, it would run between `new` and `<init>`: a node would be
+          // allocated before the calls that build its children and held, uninitialised, across
+          // them (pre-order allocation, and C2 emits ~40% more code for `ana`'s recursion).
+          val bound = c.fields.zip(values).map {
+            case ((n, tpe), v) =>
+              val arg = cast(v, tpe)
+              if simple(arg) then (n, None, arg)
+              else
+                val sym = Symbol.newVal(
+                  Symbol.spliceOwner,
+                  s"$$$n",
+                  arg.tpe.widen,
+                  Flags.EmptyFlags,
+                  Symbol.noSymbol,
+                )
+                (n, Some(ValDef(sym, Some(arg.changeOwner(sym)))), Ref(sym))
+          }
+          val args = bound.map((n, _, a) => n -> a).toMap
+          val made = CaseClass
             .parse[t]
             .toOption
             .get
@@ -283,6 +301,16 @@ final private class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsScal
             }
             .getOrElse(fail(s"the constructor of ${sh(c.tpe)} is not accessible"))
             .asTerm
+          bound.flatMap(_._2) match
+            case Nil  => made
+            case defs => Block(defs, made)
+
+  /** A read of a local or a field (possibly cast): safe to pass straight to a constructor. */
+  private def simple(t: Term): Boolean = t match
+    case _: Ident | _: Literal                         => true
+    case Select(q, _)                                  => simple(q)
+    case TypeApply(Select(q, "asInstanceOf"), List(_)) => simple(q)
+    case _                                             => false
 
   private def get(x: Term, field: String): Term = Select.unique(x, field)
 
