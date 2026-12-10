@@ -131,9 +131,9 @@ sealed private[jsoniter] trait Doc[S]:
   def until(s: S): Int
   def wrap(out: Array[Byte]): S
 
-  /** [[JsonPathScanner.find]] over `s`: a strict scan's miss says why. */
-  inline def find(s: S, steps: List[PathStep], mode: ConditionalMode): JsonPathScanner.Span =
-    JsonPathScanner.find(array(s), from(s), until(s), steps, mode eq ConditionalMode.Strict)
+  /** [[JsonPathScanner.scan]] over `s`: the focus's span, or the miss's reason, packed. */
+  inline def scan(s: S, steps: List[PathStep]): Long =
+    JsonPathScanner.scan(array(s), from(s), until(s), steps)
 
   /** [[JsonPathScanner.findAll]] over `s`: a strict scan keeps its miss spans. */
   inline def findAll(

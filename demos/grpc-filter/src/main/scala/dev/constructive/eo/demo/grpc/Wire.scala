@@ -27,8 +27,9 @@ type WireFocus[S, A] =
   * renaming a field breaks the build rather than the filter.
   *
   * Every optic here is `ConditionalMode.Lenient`: a leaf the message does not have (a severity on a
-  * bug report) is an ordinary miss, read as `None` and allocating nothing, not a `Rejection` naming
-  * the path.
+  * bug report) is an ordinary miss, read as `None`, and a write that misses it would pass the
+  * message through rather than refuse it with a `Rejection` naming the path. (A read miss
+  * allocates nothing in either mode.)
   */
 object Wire:
 

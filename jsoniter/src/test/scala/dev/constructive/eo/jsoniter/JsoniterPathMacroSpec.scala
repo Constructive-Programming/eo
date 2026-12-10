@@ -42,3 +42,9 @@ class JsoniterPathMacroSpec extends Specification:
       typeCheckErrors("""val p = "$.a.b"; JsoniterTraversal.path[Long](p)""")
     ).mkString must contain("use fromPath")
   }
+
+  "an index too large for an Int is a compile error with fromPath's message, never a throw" >> {
+    val expected = JsoniterPrism.fromPath[Long]("$[99999999999]").left.toOption.get
+    (errors(typeCheckErrors("""JsoniterPrism.path[Long]("$[99999999999]")""")) === List(expected))
+      .and(expected === "invalid JSONPath '$[99999999999]': index out of range at position 2")
+  }

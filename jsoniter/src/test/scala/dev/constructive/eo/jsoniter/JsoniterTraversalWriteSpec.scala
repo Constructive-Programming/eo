@@ -129,7 +129,10 @@ class JsoniterTraversalWriteSpec extends Specification:
   "JsoniterTraversal .create: overwrites every element, decodable or not" >> {
     val mixed = bytes("""{"items":[1,"x",3]}""")
     (str(itemsT.create(7L)(mixed).written) === """{"items":[7,7,7]}""")
-      .and(itemsT.create(7L)(bytes("""{"other":1}""")).refusals.nonEmpty === true)
+      .and(
+        itemsT.create(7L)(bytes("""{"other":1}""")).refusals ===
+          List(JsoniterFailure.PathMissing(List(PathStep.Field("items"))))
+      )
   }
 
 end JsoniterTraversalWriteSpec

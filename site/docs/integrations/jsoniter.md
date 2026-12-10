@@ -583,9 +583,13 @@ The mode is fixed when the root optic is built —
 `JsoniterPrism[A](mode)`, `JsoniterPrism.inPlace[A](mode)`, and the
 same on `JsoniterTraversal` — and every optic derived from it
 (`.field`, `.at`, `.each`, `.raw`, `.inPlace`) keeps it.
-`.withConditionalMode(mode)` re-targets an existing optic. A hit costs
-the same in both modes; a lenient scan asks no reason, so its miss
-allocates nothing.
+`.withConditionalMode(mode)` re-targets an existing optic. The mode
+governs writes only: a hit costs the same in both modes, and a read
+pays for no write's refusal. A prism's read miss allocates nothing in
+either mode (a strict prism builds each of its miss rejections once, on
+its first miss, and shares it); a strict traversal's read keeps only a
+raw span per missing element, and builds the failures only when a write
+asks for them.
 
 | On a missing focus      | Strict                         | Lenient     |
 |-------------------------|--------------------------------|-------------|
@@ -675,8 +679,9 @@ The
 is a hand-rolled byte walker (~325 LoC) that resolves a path to a
 `(start, end)` byte span without parsing the document. It skips JSON
 strings (with all backslash escapes), numbers, objects, arrays, and
-literals; reports a Miss on the first structural mismatch (with its
-reason and the step it stopped at, when a strict optic asks). The
+literals; reports a Miss on the first structural mismatch, with its
+reason and the step it stopped at, packed with the span into one
+`Long` so a prism's scan allocates nothing, hit or miss. The
 existential `X` on `JsoniterPrism` carries `(bytes, start, end)` —
 just enough context for phase-2 splice writes to memcpy three slices
 into a fresh buffer.
