@@ -271,21 +271,23 @@ object Optic:
 
     def read(s: S): Conditional[E, Option[A]] =
       self match
-        case o: Optional[S, Conditional[E, T], A, B] @unchecked =>
-          o.getOrModify(s) match
-            case Right(a) => Some(a)
-            case Left(t)  => Conditional.rebuildWith(t)(_ => None)
-        case p: MendTearPrism[S, Conditional[E, T], A, B] @unchecked =>
-          p.tear(s) match
-            case Right(a) => Some(a)
-            case Left(t)  => Conditional.rebuildWith(t)(_ => None)
-        case _ =>
+        case o: Optional[S, Conditional[E, T], A, B] @unchecked      => readEither(o.getOrModify(s))
+        case p: MendTearPrism[S, Conditional[E, T], A, B] @unchecked => readEither(p.tear(s))
+        case _                                                       =>
           val fa = self.to(s)
           pa.getOption(fa) match
             case hit: Some[A] => hit
             // A miss holds no focus, so the same value is a miss of any focus type.
             case None =>
               Conditional.rebuildWith(self.from(fa.asInstanceOf[F[self.X, B]]))(_ => None)
+
+  /** `read` from a read that already split hit from miss (`getOrModify` / `tear`). */
+  private inline def readEither[E, T, A](
+      e: Either[Conditional[E, T], A]
+  ): Conditional[E, Option[A]] =
+    e match
+      case Right(a) => Some(a)
+      case Left(t)  => Conditional.rebuildWith(t)(_ => None)
 
   /** Build the "no context" reverse — takes a fresh `B` and produces the corresponding `T`.
     * Available when the carrier has a `ReverseAccessor[F]` instance (today: `Either` and `Direct`).
