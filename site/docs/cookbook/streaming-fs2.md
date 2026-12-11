@@ -13,12 +13,15 @@ import cats.effect.unsafe.implicits.global
 import fs2.{Pipe, Pure, Stream}
 
 import dev.constructive.eo.*
-import dev.constructive.eo.optics.Prism
+import dev.constructive.eo.optics.{Lens, MendTearPrism, Prism}
 import dev.constructive.eo.optics.Optic.*
 import dev.constructive.eo.generics.lens
 ```
 
-The running example is a stream of sensor readings:
+The running example is a stream of sensor readings. Its optics are bound as
+`given`s, so the code below calls them through the source-direct extensions
+on each element (`r.getOption[Temp]`, `o.modifyF[Double](f)`; see
+[Subject-first syntax](../decisions/capabilities.md#subject-first-syntax)):
 
 ```scala mdoc:silent
 enum Reading:
@@ -28,11 +31,11 @@ enum Reading:
 
 import Reading.*
 
-val tempP = Prism[Reading, Temp](
+given tempP: MendTearPrism[Reading, Reading, Temp, Temp] = Prism[Reading, Temp](
   { case t: Temp => Right(t); case r => Left(r) },
   identity,
 )
-val faultP = Prism[Reading, Fault](
+given faultP: MendTearPrism[Reading, Reading, Fault, Fault] = Prism[Reading, Fault](
   { case f: Fault => Right(f); case r => Left(r) },
   identity,
 )
@@ -66,14 +69,16 @@ def keepWhere[F[_], S, A](q: A => Boolean)(using CanGetOption[S, A]): Pipe[F, S,
 ```
 
 ```scala mdoc
-readings.through(only(using tempP)).toList
+readings.through(only[Pure, Reading, Temp]).toList
 
-readings.through(keepWhere[Pure, Reading, Fault](_.code >= 500)(using faultP)).toList
+readings.through(keepWhere[Pure, Reading, Fault](_.code >= 500)).toList
 ```
 
 The helpers ask for `CanGetOption[S, A]`, not for a `Prism`: anything that
 can partially read an `A` out of an `S` fits, an `Optional`, an
 `AffineFold`, a composed path, or a byte-level prism that never decodes `S`.
+The call names only the types; the prism given for `(Reading, Temp)` is the
+evidence.
 That is exactly the [stream triage demo](grpc-filter.md)'s filter: its
 policy is written once against `CanGetOption` and runs on raw message bytes,
 forwarding the kept messages byte for byte, the `keepWhere` shape.
@@ -88,7 +93,7 @@ for each element, in order:
 ```scala mdoc:silent
 case class Order(id: Int, currency: String, total: Double)
 
-val totalL = lens[Order](_.total)
+given totalL: Lens[Order, Double] = lens[Order](_.total)
 
 // Stand-in for a rates service.
 def toEur(amount: Double): IO[Double] = IO(amount * 0.9)
@@ -97,7 +102,7 @@ val orders = Stream(Order(1, "USD", 100.0), Order(2, "USD", 20.0)).covary[IO]
 ```
 
 ```scala mdoc
-orders.evalMap(totalL.modifyF(toEur)).compile.toList.unsafeRunSync()
+orders.evalMap(_.modifyF[Double](toEur)).compile.toList.unsafeRunSync()
 ```
 
 Any optic with `modifyF` fits the slot, a traversal included: the effect then
@@ -184,7 +189,7 @@ def zoomPipe[F[_]: Concurrent, S, A](field: CanGet[S, A] & CanModify[S, A])(
 
 case class Employee(name: String, bonus: Int)
 
-val bonusL = lens[Employee](_.bonus)
+given bonusL: Lens[Employee, Int] = lens[Employee](_.bonus)
 
 val staff = Stream(Employee("Ann", -5), Employee("Bo", 10), Employee("Cy", 7)).covary[IO]
 ```
@@ -211,7 +216,7 @@ key) puts each output on whichever element happens to be next.
 
 So reach for `zoomPipe` only for pipes that are one-to-one by construction.
 When the per-field work is really an `A => F[A]`, skip the pipe and modify
-in place: `_.evalMap(bonusL.modifyF(f))`, as in
+in place: `_.evalMap(_.modifyF[Int](f))`, as in
 [Effectful modify](#effectful-modify-in-a-stream), keeps each result with its
 element by construction. When the pipe filters, filter the whole element
 with the field instead (`keepWhere`).
@@ -225,7 +230,7 @@ with the field instead (`keepWhere`).
   without decoding it, kept frames forwarded byte for byte.
 - **Shared state.** cats-effect's `Ref.lens` and fs2's `SignallingRef.lens`
   zoom a reference into one part of its state; they take a getter and a
-  setter, which a lens supplies:
+  setter, which a lens given supplies as `s.get[A]` and `s.replace[A](a)`:
 
 ```scala mdoc:silent
 import cats.effect.Ref
@@ -233,13 +238,13 @@ import fs2.concurrent.SignallingRef
 
 case class Stats(seen: Long, lastFault: Option[String])
 
-val lastFaultL = lens[Stats](_.lastFault)
+given Lens[Stats, Option[String]] = lens[Stats](_.lastFault)
 
 def zoomed(ref: Ref[IO, Stats]): Ref[IO, Option[String]] =
-  Ref.lens(ref)(lastFaultL.get, s => a => lastFaultL.replace(a)(s))
+  Ref.lens(ref)(_.get[Option[String]], s => a => s.replace[Option[String]](a))
 
 def zoomedSignal(ref: SignallingRef[IO, Stats]): SignallingRef[IO, Option[String]] =
-  SignallingRef.lens(ref)(lastFaultL.get, s => a => lastFaultL.replace(a)(s))
+  SignallingRef.lens(ref)(_.get[Option[String]], s => a => s.replace[Option[String]](a))
 ```
 
 ```scala mdoc

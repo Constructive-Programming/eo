@@ -45,6 +45,8 @@ orders
 values, built from the same selector, so it addresses the same field by construction:
 
 ```scala mdoc:compile-only
+import dev.constructive.eo.*
+import dev.constructive.eo.optics.Optional
 import dev.constructive.eo.spark.ColumnOptics
 
 case class Address(line: String, country: String)
@@ -53,9 +55,12 @@ case class Order(id: String, customer: Customer, total: BigDecimal)
 
 val country = ColumnOptics.path[Order](_.customer.billing.get.country)
 
+// The test's one String focus on Order, so the eager twin can be the given.
+given Optional[Order, Order, String, String] = country.eager
+
 val sample = Order("o1", Customer("c1", Some(Address("1 Main St", "se"))), BigDecimal(10))
-assert(country.eager.modify(_.toUpperCase)(sample).customer.billing.map(_.country) == Some("SE"))
-assert(country.eager.getOption(sample.copy(customer = Customer("c2", None))) == None)
+assert(sample.modify[String](_.toUpperCase).customer.billing.map(_.country) == Some("SE"))
+assert(sample.copy(customer = Customer("c2", None)).getOption[String] == None)
 ```
 
 **When the edit isn't expressible as a column expression** (an arbitrary Scala function, say),

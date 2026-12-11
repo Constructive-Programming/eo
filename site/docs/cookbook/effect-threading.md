@@ -2,48 +2,56 @@
 
 Optics turn a host language's control flow into type
 definitions. The optic fixes *where* — which foci, at
-what depth; the effect type `G` you thread through `.modifyF` /
-`.modifyF` decides *what the control flow is*: abort on first
+what depth; the effect type `G` you thread through `.modifyF`
+decides *what the control flow is*: abort on first
 failure, accumulate every failure, log alongside the rewrite, defer
 into `IO`. Swapping behaviours means swapping `G`, never touching
 the optic.
 
 ```scala mdoc:silent
+import dev.constructive.eo.*
 import dev.constructive.eo.optics.{Lens, Optic, Prism, Traversal}
 import dev.constructive.eo.optics.Optic.*
+import dev.constructive.eo.data.{MultiFocus, PSVec}
 import dev.constructive.eo.data.MultiFocus.given   // Functor / Foldable / Traverse for MultiFocus[PSVec] (post-fold)
 ```
+
+Each optic below is bound as a `given`, so the calls are made on the
+value itself, `s.modifyF[A](f)`, with the focus type as the type
+argument (see
+[Subject-first syntax](../decisions/capabilities.md#subject-first-syntax)).
 
 ## Validate-in-place with `modifyF`
 
 **Why:** the update can fail. Bump `age` by 1, but reject a
 negative input with `None` — and keep the validation and the write
-as one expression instead of a get / check / set dance. `.modifyF[G]`
-lifts an `A => G[B]` through any carrier that admits `Functor[G]`:
+as one expression instead of a get / check / set dance. `.modifyF`
+lifts an `A => G[A]` through any carrier that admits `Functor[G]`,
+with `G` inferred from the function:
 
 ```scala mdoc:silent
 import dev.constructive.eo.generics.lens
 
 case class Visitor(name: String, age: Int)
 
-val visitorAgeL = lens[Visitor](_.age)
+given visitorAgeL: Lens[Visitor, Int] = lens[Visitor](_.age)
 ```
 
 ```scala mdoc
 import cats.syntax.functor.*
 import cats.instances.option.*
 
-visitorAgeL.modifyF[Option](age =>
+Visitor("Alice", 30).modifyF[Int](age =>
   if age >= 0 then Some(age + 1) else None
-)(Visitor("Alice", 30))
+)
 
-visitorAgeL.modifyF[Option](age =>
+Visitor("Alice", -1).modifyF[Int](age =>
   if age >= 0 then Some(age + 1) else None
-)(Visitor("Alice", -1))
+)
 ```
 
 A lens asks only `Functor[G]` of the effect; a prism or traversal
-asks `Applicative[G]` through the same `.modifyF[G]`, because it has
+asks `Applicative[G]` through the same `.modifyF`, because it has
 a miss or several foci to combine (traversal + validation, for
 instance); the next recipe is exactly that.
 `Witherable`-style filter-and-drop traversal is cross-referenced from
@@ -67,7 +75,7 @@ optic never changes; the control flow does:
 case class Line(desc: String, amount: Double)
 case class Invoice(fee: Double, lines: List[Line])
 
-val lineAmounts =
+given lineAmounts: Optic[Invoice, Invoice, Double, Double, MultiFocus[PSVec]] =
   lens[Invoice](_.lines)
     .andThen(Traversal.each[List, Line])
     .andThen(lens[Line](_.amount))
@@ -76,32 +84,29 @@ val inv = Invoice(5.0, List(Line("widgets", 10.0), Line("gadgets", 20.0)))
 ```
 
 ```scala mdoc:silent
-import cats.data.{ValidatedNel, Writer}
+import cats.data.Writer
 import cats.syntax.validated.*
-
-type Checked[A] = ValidatedNel[String, A]
-type Audit[A]   = Writer[List[String], A]
 
 val badInv = Invoice(5.0, List(Line("widgets", -10.0), Line("gadgets", -20.0)))
 ```
 
 ```scala mdoc
 // G = Option: abort on the first bad focus — short-circuit control flow.
-lineAmounts.modifyF[Option](a =>
+badInv.modifyF[Double](a =>
   if a > 0 then Some(a * 1.1) else None
-)(badInv)
+)
 
 // G = ValidatedNel: visit EVERY focus, accumulate every failure —
 // same optic, same lambda shape, completely different control flow.
-lineAmounts.modifyF[Checked](a =>
+badInv.modifyF[Double](a =>
   if a > 0 then (a * 1.1).validNel else s"non-positive amount: $a".invalidNel
-)(badInv)
+)
 
 // G = Writer: rewrite AND emit an audit line per focus — the effect
 // threads a log through the walk without touching the domain types.
-lineAmounts.modifyF[Audit](a =>
+inv.modifyF[Double](a =>
   Writer(List(s"scaled $a"), a * 1.1)
-)(inv).run
+).run
 ```
 
 The same slot takes `IO` (each focus becomes an effect to
@@ -134,21 +139,21 @@ case class Payload(id: Int, body: String)
 def fetchAll(ids: List[Int]): Map[Int, Payload] =
   ids.map(i => i -> Payload(i, s"body-$i")).toMap
 
-val eachLeaf = Traversal.each[List, Node]
+given Traversal[List[Node], List[Node], Node, Node] = Traversal.each
 ```
 
 ```scala mdoc
 val nodes = List(Node(1, "a"), Node(2, "b"), Node(3, "c"))
 
 // Pass 1: collect every ID into a single list via foldMap.
-val allIds = eachLeaf.foldMap((n: Node) => List(n.id))(nodes)
+val allIds = nodes.foldMap[Node](n => List(n.id))
 
 // Pass 2: issue ONE query for the whole set.
 val byId = fetchAll(allIds)
 
 // Pass 3: broadcast the resolved payloads back through the same
 // traversal. The structure is preserved; only the labels shift.
-eachLeaf.modify(n => n.copy(label = byId(n.id).body))(nodes)
+nodes.modify[Node](n => n.copy(label = byId(n.id).body))
 ```
 
 The pattern generalises to trees, graphs, nested containers,
@@ -188,7 +193,7 @@ import dev.constructive.eo.docs.BalanceSheet
 
 // One derived lens onto the id — no hand-written getter/setter, and
 // it works even though `id` shares the case class with two other fields.
-val sheetId = lens[BalanceSheet](_.id)
+given sheetId: Lens[BalanceSheet, Long] = lens[BalanceSheet](_.id)
 
 // The effectful store: inserts the row, hands back the generated id.
 def save(sheet: BalanceSheet): Eval[Long] = Eval.always {
@@ -197,9 +202,9 @@ def save(sheet: BalanceSheet): Eval[Long] = Eval.always {
 }
 
 // Persist, then stamp the returned id back onto the object with the
-// lens — `save(...).map(sheetId.replace(_)(sheet))`.
+// lens given — `save(...).map(sheet.replace[Long](_))`.
 def store(sheet: BalanceSheet): Eval[BalanceSheet] =
-  save(sheet).map(sheetId.replace(_)(sheet))
+  save(sheet).map(sheet.replace[Long](_))
 
 // The whole PUT handler: request bytes in, response bytes out.
 def handlePut(body: String): Eval[String] =
