@@ -85,8 +85,9 @@ class TriageSpec extends Specification with ScalaCheck with Discipline:
           (severityOf.getOption(slice) must beSome(incident.severity))
             .and(written.map(_.detail) must beSome(incident.copy(severity = bumped): Detail))
             .and((written.map(_.copy(detail = incident)) == Some(issue)) must beTrue)
-        // The leaf trusts the classification, but another kind has no `severity` to find.
-        case _ => severityOf.getOption(slice) must beNone
+        // The leaf trusts the classification, but another kind has no `severity` to find: a
+        // lenient miss (`None`), not a rejection.
+        case _ => severityOf.read(slice) === None
     }
   }
 

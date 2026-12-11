@@ -38,9 +38,8 @@ class CrossCarrierCompositionSpec extends Specification:
   // (Scenario (1) absorbed into the (1)+(2)+(3) composite immediately following.)
 
   // covers: scenario (2) — generics lens[S](_.field) → single-field AvroPrism cross-carrier,
-  //   getOption reads the embedded name on a valid envelope, getOption returns None when
-  //   the payload doesn't decode (Affine miss), diagnostic case via the direct prism's
-  //   .record.modify on an empty record is a PathMissing(name) rejection;
+  //   getOption reads the embedded name on a valid envelope, read through the chain names the
+  //   miss on an empty record (a PathMissing(name) rejection);
   //   scenario (3) — generics lens → multi-field AvroPrism (.fields) cross-carrier modify
   //   updates name + age through the chain, concrete-class write preserves age,
   //   diagnostic case via direct .fields(...).record.get on a name-only record surfaces Ior.Left
@@ -72,12 +71,9 @@ class CrossCarrierCompositionSpec extends Specification:
     val emptyRec = oneFieldRecord("Empty", "other", Schema.Type.INT, Integer.valueOf(0))
     val emptyEnv = Envelope("env", emptyRec)
 
-    val direct = codecPrism[Person].field(_.name).record
-    val diag2 = direct.modify(_.toUpperCase)(emptyRec).refusals ===
-      List(AvroFailure.PathMissing(PathStep.Field("name")))
+    val missingName = AvroFailure.PathMissing(PathStep.Field("name"))
     val s2 = (chain2.getOption(validEnv) === Some("Alice"))
-      .and(chain2.getOption(emptyEnv) === None)
-      .and(diag2)
+      .and(chain2.read(emptyEnv) === Conditional.reject(missingName))
 
     // ---- (3) multi-field ----
     val inner3: AvroOptic[NameAge] = codecPrism[Person].fields(_.name, _.age).record

@@ -23,7 +23,7 @@ class JsonFailureSpec extends Specification:
 
   import JsonSpecFixtures.*
 
-  // covers: PathMissing fires when a named field is absent (a strict write's rejection),
+  // covers: PathMissing fires when a named field is absent (a strict read's rejection),
   //   PathMissing.message includes "path missing" + "Field(x)" step identifier;
   //   NotAnObject fires when the parent is not a JsonObject for a Field step,
   //   NotAnObject.message contains "expected JSON object";
@@ -35,7 +35,7 @@ class JsonFailureSpec extends Specification:
   "JsonFailure: every case fires from a triggering input + message-projection holds" >> {
     // ---- PathMissing ----
     val missing = Json.obj("age" -> Json.fromInt(30))
-    val pmResult = codecPrism[Person].field(_.name).modify(identity)(missing)
+    val pmResult = codecPrism[Person].field(_.name).read(missing)
     val pmFireOk = pmResult === Conditional.reject(JsonFailure.PathMissing(PathStep.Field("name")))
     val pmFailure: JsonFailure = JsonFailure.PathMissing(PathStep.Field("x"))
     val pmMessageOk = (pmFailure.message must contain("path missing"))
@@ -43,7 +43,7 @@ class JsonFailureSpec extends Specification:
 
     // ---- NotAnObject ----
     val wrongShape = Json.fromValues(List(Json.fromString("Alice")))
-    val noResult = codecPrism[Person].field(_.name).modify(identity)(wrongShape)
+    val noResult = codecPrism[Person].field(_.name).read(wrongShape)
     val noFireOk = noResult === Conditional.reject(JsonFailure.NotAnObject(PathStep.Field("name")))
     val noFailure: JsonFailure = JsonFailure.NotAnObject(PathStep.Field("y"))
     val noMessageOk = noFailure.message must contain("expected JSON object")
@@ -51,7 +51,7 @@ class JsonFailureSpec extends Specification:
     // ---- NotAnArray ----
     val broken =
       Json.obj("owner" -> Json.fromString("Alice"), "items" -> Json.fromString("whoops"))
-    val naResult = codecPrism[Basket].items.at(0).modify(identity)(broken)
+    val naResult = codecPrism[Basket].items.at(0).read(broken)
     val naFireOk = naResult === Conditional.reject(JsonFailure.NotAnArray(PathStep.Index(0)))
     val naFailure: JsonFailure = JsonFailure.NotAnArray(PathStep.Index(3))
     val naMessageOk = naFailure.message must contain("expected JSON array")

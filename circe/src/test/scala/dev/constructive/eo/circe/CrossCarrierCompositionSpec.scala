@@ -28,8 +28,8 @@ class CrossCarrierCompositionSpec extends Specification:
   //   Some(name) on an adult payload, None on a minor (AffineFold miss), None on a payload
   //   that doesn't decode (Either-prism miss);
   //   scenario (2) — generics lens[S](_.field) → single-field JsonPrism cross-carrier,
-  //   getOption reads embedded name on valid envelope, getOption returns None on undecodable
-  //   payload (Affine miss), direct .modify on Json.obj() is a PathMissing(name) rejection;
+  //   getOption reads embedded name on valid envelope, read through the chain names the miss on
+  //   an empty payload (a PathMissing(name) rejection);
   //   scenario (3) — generics lens → multi-field JsonPrism (.fields), modify updates name+age
   //   through the chain, concrete-class .modify preserves address, direct .fields.get on a
   //   name-only payload surfaces Ior.Left accumulating PathMissing(age)
@@ -57,12 +57,9 @@ class CrossCarrierCompositionSpec extends Specification:
     val validEnv = Envelope("env", Person("Alice", 30, Address("Main St", 1)).asJson)
     val emptyEnv = Envelope("env", Json.obj())
 
-    val direct = codecPrism[Person].field(_.name)
-    val diag2 = direct.modify(_.toUpperCase)(Json.obj()) ===
-      Conditional.reject(JsonFailure.PathMissing(PathStep.Field("name")))
+    val missingName = JsonFailure.PathMissing(PathStep.Field("name"))
     val s2 = (envelopeName.getOption(validEnv) === Some("Alice"))
-      .and(envelopeName.getOption(emptyEnv) === None)
-      .and(diag2)
+      .and(envelopeName.read(emptyEnv) === Conditional.reject(missingName))
 
     // ---- (3) multi-field ----
     val outerGen = lens[Envelope](_.payload)
