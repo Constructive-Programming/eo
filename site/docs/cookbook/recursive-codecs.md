@@ -120,14 +120,14 @@ val codec = Optional.conditional[String, String, Term](
 ```scala mdoc
 codec.getOption("(* 6 7)")
 codec.replace(Term.Add(Term.Num(1), Term.Num(2)))("(* 6 7)")
-codec.getOrModify("(- 1 2)").left.map(_.fold(_.toChain.toList, _ => Nil))
+codec.read("(* 6 7)")
+codec.read("(- 1 2)")
 codec.replace(Term.Num(0))("(+ 1 (* 2 3)").toEither.left.map(_.toChain.toList)
 ```
 
-A read that does not parse is `None` from `getOption`, and `getOrModify` hands back the
-rejection with the message. Its `Left` is what a write would return on that miss, a
-`Conditional`: in general either a rejection or the source passed through unchanged. This codec's
-miss is always a rejection, so the `Nil` arm of the `fold` never runs. A write is a `Conditional[String, String]`: the rendered text, or
+A read that does not parse is `None` from `getOption`; `codec.read` keeps the reason:
+`Some(term)` on a hit, the rejection with the parser's message otherwise (a lenient miss would be
+`None`, which this codec never returns). A write is a `Conditional[String, String]`: the rendered text, or
 that same rejection. Both schemes are stack-safe, so no nesting depth overflows the stack. This
 small parser cuts a new substring at every level, so its cost grows with the square of the depth;
 a production parser would pass an offset into the text instead.
