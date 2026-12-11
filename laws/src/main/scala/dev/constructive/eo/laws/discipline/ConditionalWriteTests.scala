@@ -28,6 +28,7 @@ abstract class ConditionalWriteTests[S, E, A] extends org.typelevel.discipline.L
         forAll((s: S, f: A => A) => laws.lenientMissPassesThrough(s, f)),
       "getOrFail consistent" -> forAll((s: S, f: A => A) => laws.getOrFailConsistent(s, f)),
       "read failure refuses" -> forAll(laws.readFailureRefuses),
+      "read matches write" -> forAll((s: S, f: A => A) => laws.readMatchesWrite(s, f)),
     )
 
 /** Discipline `RuleSet` for [[ConditionalTraversalLaws]]. */

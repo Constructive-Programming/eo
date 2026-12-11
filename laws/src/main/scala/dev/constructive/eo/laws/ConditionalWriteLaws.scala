@@ -36,6 +36,9 @@ import optics.{ConditionalOptional, Optic, PLens}
   *   - [[strictMissReports]] / [[lenientMissPassesThrough]] — a `Strict` optic refuses a write that
   *     finds no focus; a `Lenient` one returns the source unchanged.
   *   - [[getOrFailConsistent]] — the read and the write agree on a miss.
+  *   - [[readMatchesWrite]] — the fallible read `optic.read(s)` reports what a write would do:
+  *     `Some` exactly where the focus reads, otherwise the write's own rejection, or `None` where
+  *     the write passes the source through.
   *   - [[readFailureRefuses]] — a focus that is there but does not read ([[readFails]]) refuses
   *     every write with the read's failure, in either mode: `ConditionalMode` governs absence only,
   *     so corrupt data never passes through silently, and `place` is a partial put (it writes only
@@ -142,6 +145,22 @@ trait ConditionalWriteLaws[S, E, A]:
           )
         ,
         (_, a) => read(s).contains(a) && !readFails(s),
+      )
+
+  /** The fallible read (`optic.read`, what callers of `CanRead` get) agrees with [[read]] on a hit
+    * and with the write on a miss: a rejection is the very failure every write refuses with, and
+    * `None` means the write passes the source through unchanged.
+    */
+  def readMatchesWrite(s: S, f: A => A): Boolean =
+    val written = write(f)(s)
+    optic
+      .read(s)
+      .fold(
+        failures => read(s).isEmpty && written == new Rejection(failures),
+        {
+          case Some(a) => read(s).contains(a)
+          case None    => read(s).isEmpty && written == s
+        },
       )
 
 /** Law equation for an all-or-nothing fallible traversal (`Traversal.conditional`, eo-circe's

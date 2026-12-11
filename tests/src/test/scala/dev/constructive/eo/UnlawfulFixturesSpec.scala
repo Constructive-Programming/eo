@@ -264,7 +264,7 @@ class UnlawfulFixturesSpec extends Specification:
     val optic: ConditionalList = checkedHead(mode)
     override def readFails(s: List[Int]): Boolean = corruptHead(s)
 
-  "ConditionalWriteLaws.readFailureRefuses rejects a Lenient modify passing corrupt data (N11)" >> {
+  "ConditionalWriteLaws.readFailureRefuses / readMatchesWrite reject a Lenient modify passing corrupt data (N11)" >> {
     val passes = new CheckedLaws(ConditionalMode.Lenient):
       override def write(f: Int => Conditional[String, Int])(s: List[Int]) =
         n11LenientPassesUnreadable(f)(s)
@@ -273,6 +273,9 @@ class UnlawfulFixturesSpec extends Specification:
       .and(passes.getOrFailConsistent(List(-1), identity) must beFalse)
       .and(lawful.readFailureRefuses(List(-1), identity, 5) must beTrue)
       .and(lawful.getOrFailConsistent(List(-1), identity) must beTrue)
+      // `read` reports the rejection the lawful write refuses with; this write passes through.
+      .and(passes.readMatchesWrite(List(-1), identity) must beFalse)
+      .and(lawful.readMatchesWrite(List(-1), identity) must beTrue)
   }
 
   "ConditionalWriteLaws.readFailureRefuses rejects a place that overwrites what it cannot read (N12)" >> {

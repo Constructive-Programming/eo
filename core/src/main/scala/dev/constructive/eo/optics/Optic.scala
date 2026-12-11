@@ -11,6 +11,7 @@ import cats.{Functor, Monoid}
 import accessor.*
 import forgetful.*
 import compose.*
+import data.Conditional
 
 /** Existential encoding of a profunctor optic — the single trait behind every optic family in `eo`.
   * The optic is a pair of functions `(S => F[X, A], F[X, B] => T)` over a carrier `F[_, _]` and an
@@ -254,6 +255,37 @@ object Optic:
   extension [S, T, A, B, F[_, _]](
       self: Optic[S, T, A, B, F]
   )(using A: PartialAccessor[F]) inline def getOption(s: S): Option[A] = A.getOption(self.to(s))
+
+  /** Fallible read — the focus, or why it is not there. Available on a fallible optic (its miss
+    * type is a `Conditional[E, T]`: [[ConditionalOptional]], [[ConditionalPrism]], a module optic
+    * such as eo-circe's `JsonPrism`) whose carrier may miss (`PartialAccessor[F]`). One flat result
+    * for the three outcomes: `Some(a)` on a hit, the [[data.Rejection]] when the read is refused (a
+    * strict miss, or a focus that does not decode), `None` when a lenient miss passes the source
+    * through. A hit allocates only the `Some`; a refusal returns the miss's own rejection.
+    *
+    * @group Operations
+    */
+  extension [S, E, T, A, B, F[_, _]](
+      self: Optic[S, Conditional[E, T], A, B, F]
+  )(using pa: PartialAccessor[F])
+
+    def read(s: S): Conditional[E, Option[A]] =
+      self match
+        case o: Optional[S, Conditional[E, T], A, B] @unchecked =>
+          o.getOrModify(s) match
+            case Right(a) => Some(a)
+            case Left(t)  => Conditional.rebuildWith(t)(_ => None)
+        case p: MendTearPrism[S, Conditional[E, T], A, B] @unchecked =>
+          p.tear(s) match
+            case Right(a) => Some(a)
+            case Left(t)  => Conditional.rebuildWith(t)(_ => None)
+        case _ =>
+          val fa = self.to(s)
+          pa.getOption(fa) match
+            case hit: Some[A] => hit
+            // A miss holds no focus, so the same value is a miss of any focus type.
+            case None =>
+              Conditional.rebuildWith(self.from(fa.asInstanceOf[F[self.X, B]]))(_ => None)
 
   /** Build the "no context" reverse — takes a fresh `B` and produces the corresponding `T`.
     * Available when the carrier has a `ReverseAccessor[F]` instance (today: `Either` and `Direct`).

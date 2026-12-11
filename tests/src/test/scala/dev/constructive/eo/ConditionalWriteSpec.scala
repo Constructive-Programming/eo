@@ -251,3 +251,38 @@ class ConditionalWriteSpec extends Specification:
     yield eachPort.modify(f)(r) === liftedPort.modify(f)(r)
     (heads ++ portRows).reduce(_ and _)
   }
+
+  // ---- The fallible read: `optic.read` and `CanRead` -------------------------------------------
+
+  "read gives the three outcomes flat: Some, the rejection, None for a lenient miss" >> {
+    val strict = checkedHead(ConditionalMode.Strict)
+    val lenient = checkedHead(ConditionalMode.Lenient)
+    (strict.read(List(3, 4)) === Some(3))
+      .and(strict.read(Nil) === no("empty"))
+      .and(strict.read(List(-1)) === no("corrupt: -1"))
+      .and(lenient.read(Nil) === None)
+      .and(lenient.read(List(-1)) === no("corrupt: -1"))
+  }
+
+  "read on a fallible prism" >> {
+    (port.read("8080") === Some(8080)).and(port.read("junk") === no("not a port: junk"))
+  }
+
+  "read through a chain names the optic that did not read, fused and generic" >> {
+    val fused = street.andThen(name)
+    val generic = (street: Bi[Address, Street]).andThen(name: Bi[Street, String])
+    (fused.read(hit) === Some("elm"))
+      .and(fused.read(miss) === no("no street"))
+      .and(generic.read(hit) === Some("elm"))
+      .and(generic.read(miss) === no("no street"))
+  }
+
+  "CanRead: the subject-first read and a capability-taking signature" >> {
+    given ConditionalOptional[Address, String, Street] = street
+    def streetName[S](s: S)(using CanRead[S, String, Street]): Either[List[String], String] =
+      s.read[String, Street].toEither.left.map(_.toChain.toList).map(_.fold("-")(_.name))
+    (hit.read[String, Street] === Some(Street("elm")))
+      .and(miss.read[String, Street] === no("no street"))
+      .and(streetName(hit) === Right("elm"))
+      .and(streetName(miss) === Left(List("no street")))
+  }
