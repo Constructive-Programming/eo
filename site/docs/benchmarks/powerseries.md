@@ -6,8 +6,10 @@ with Monocle (`Lens.andThen(Traversal.fromTraverse).andThen(Lens)`,
 `Traversal.andThen(Prism)`, nested traversals) — these compositions are first-class
 there too, so it's a fair peer. `Traversal.each` (carrier `MultiFocus[PSVec]`) is
 EO's vehicle for all three; a `@Setup` guard asserts the three paths agree.
+Times are JMH average time per operation in nanoseconds (ns/op, lower is
+better).
 
-| Chain (bench) | N | eo | naive | monocle | eo ÷ naive |
+| Chain (bench) | N | eo (ns/op) | naive (ns/op) | monocle (ns/op) | eo ÷ naive (×, lower is better) |
 |---|--:|--:|--:|--:|--:|
 | `Lens → each → Lens` (`PowerSeriesBench`) | 4 | 119 | 28 | 200 | 4.3× |
 | | 16 | 275 | 109 | 565 | 2.5× |

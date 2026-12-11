@@ -295,7 +295,9 @@ time:
 `hylo` needs no basis: it fuses whenever `F`'s cases can be read, and runs the generic engine
 where `F` is a type parameter.
 
-On a perfect tree of 4 096 leaves (`SchemesTiersBench`, time and bytes allocated per call):
+On a perfect tree of 4 096 leaves (`SchemesTiersBench`), each cell is the average time per call
+in microseconds, then the bytes allocated per call (`-prof gc`) in kilobytes (1 KB = 1 000 bytes;
+`0 B` is exactly none):
 
 | Scheme | Fused, written in place | Fused, `val` algebra | Hand-written basis (engine) | Plain recursion |
 |--------|------|------|------|------|
@@ -321,7 +323,7 @@ The rest of the classical zoo is one line on top of these:
 | `chrono` (`histo ∘ futu`) | `histo(alg).get(futu(coalg).reverseGet(seed))` |
 | `meta` (fold, then unfold the result) | `ana(coalg).reverseGet(cata(alg).get(s))` |
 | `coelgot` | `Schemes.untyped.hylo`: its algebra already sees the seed |
-| codec prism (parse, render) | `Prism.optional(hyloM(layer, embed).get(_).toOption, cata(render).get)`: see [Recursive codecs](../cookbook/recursive-codecs.md) |
+| codec (parse, render) | `Optional.conditional(hyloM(layer, embed).get(_).left.map(Conditional.reject), (_, t) => cata(render).get(t))`: see [Recursive codecs](../cookbook/recursive-codecs.md) |
 | constructor prism | `basis.prism[Case[S]]`: `S ⇀ Case[S]`, the same optic as `basis.iso.andThen(prism[F[S], Case[S]])` |
 
 For example, `dyna` counts the paths through a staircase without recounting shared steps —

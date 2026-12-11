@@ -7,6 +7,11 @@ metric: `eo` (this library's optic), `naive` (`decode → copy → re-encode`), 
 optic → encode), and backend-specific like-for-like comparators (circe's `hcursor` /
 `direct` AST edits; jsoniter's hand-rolled partial-scan `native`).
 
+Times in the tables are JMH average time per operation in nanoseconds (ns/op,
+lower is better); allocation, quoted in the text, is bytes allocated per
+operation, measured with `-prof gc` (B/op). `size` is the number of line items
+in the `Order`. A `÷` column is a ratio of two times: above 1, eo is faster.
+
 **The thesis, in one line:** a pinpoint read/edit through eo is *flat in
 document size*, while decode-modify-encode is *linear* — so the advantage is
 small on tiny payloads and enormous on large ones. The exception is whole-array
@@ -16,7 +21,7 @@ work, where every approach must visit every element.
 
 Scalar deep edit, `customer.address.street`:
 
-| size | eo | hcursor | direct | naive | monocle | eo vs naive |
+| size | eo (ns/op) | hcursor (ns/op) | direct (ns/op) | naive (ns/op) | monocle (ns/op) | naive ÷ eo (×) |
 |--:|--:|--:|--:|--:|--:|--:|
 | 8   | 1 358 | 1 369 | 1 256 |   3 347 |   3 582 |  2.5× |
 | 64  | 1 317 | 1 357 | 1 235 |  21 584 |  22 447 |   16× |
@@ -34,7 +39,7 @@ a strict miss 104 B/op, and a focus that does not decode refuses in ~50 ns
 
 Array write-traversal, `lines[*].name`:
 
-| size | eo | hcursor | direct | naive | monocle |
+| size | eo (ns/op) | hcursor (ns/op) | direct (ns/op) | naive (ns/op) | monocle (ns/op) |
 |--:|--:|--:|--:|--:|--:|
 | 8   |   4 869 |   5 141 |   4 722 |   3 586 |   4 095 |
 | 64  |  37 218 |  38 112 |  33 874 |  25 124 |  28 566 |
@@ -61,7 +66,7 @@ because its per-element decode is so costly.)
 Scalar `customer.address.street` (`loyaltyId` is omitted — kindlings encodes
 `Option` as a union, navigated via `.union[Branch]`):
 
-| size | eo read | naive read | eo modify | naive modify | read speedup | modify speedup |
+| size | eo read (ns/op) | naive read (ns/op) | eo modify (ns/op) | naive modify (ns/op) | read: naive ÷ eo (×) | modify: naive ÷ eo (×) |
 |--:|--:|--:|--:|--:|--:|--:|
 | 8   | 31.8 |    418 | 105 |    753 |  13× | 7.2× |
 | 64  | 31.5 |  2 869 | 105 |  5 129 |  91× |  49× |
@@ -72,7 +77,7 @@ regardless of record size**, against 69 781 B/op for the decode at 512 — a ~70
 time gap by 512 line items. The modify is flat too (~105 ns, 344 B/op). Array
 write `lines[*].name`:
 
-| size | eo | naive | monocle | eo speedup |
+| size | eo (ns/op) | naive (ns/op) | monocle (ns/op) | naive ÷ eo (×) |
 |--:|--:|--:|--:|--:|
 | 8   |    571 |    860 |  1 087 | 1.5× |
 | 64  |  4 813 |  6 485 |  7 894 | 1.3× |
@@ -89,7 +94,7 @@ since Monocle has no `IndexedRecord` carrier.)
 `native` is a hand-rolled `JsonReader` that walks to the focus and `skip()`s
 every sibling — the optimum a jsoniter expert writes, which eo automates.
 
-| metric | size | eo | native | naive | monocle | eo vs naive |
+| metric | size | eo (ns/op) | native (ns/op) | naive (ns/op) | monocle (ns/op) | naive ÷ eo (×) |
 |---|--:|--:|--:|--:|--:|--:|
 | `street` read   |   8 |   164 |    781 |   1 462 |   1 452 |  8.9× |
 | `street` read   |  64 |   164 |  4 202 |   9 472 |   9 374 |   58× |

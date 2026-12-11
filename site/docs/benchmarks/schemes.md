@@ -21,8 +21,9 @@ A typed scheme takes the fastest path its call site allows (see
 The workload is the same seed for every row: `d` grows `Node(d - 1, right)`. On the **balanced**
 shape `right` is `d - 1`, so depth 12 gives a perfect tree of 4 096 leaves (8 191 nodes); on the
 **spine** shape it is a leaf, so depth 4 096 gives a left spine of 8 193 nodes. `cata` folds the
-tree to its leaf sum, `ana` builds it, `hylo` builds and folds in one pass with no tree. Time and
-bytes allocated per call (`-prof gc`), two forks:
+tree to its leaf sum, `ana` builds it, `hylo` builds and folds in one pass with no tree. Each cell
+is the JMH average time per call in microseconds (µs/op), then the bytes allocated per call
+(`-prof gc`) in kilobytes (1 KB = 1 000 bytes; `0 B` is exactly none); two forks:
 
 Balanced (depth 12):
 
@@ -93,7 +94,7 @@ The other typed schemes over the hand-written `BinF` basis, pure and through `Sc
 `Option` and `Eval` (forced); ns/op, B/op in parentheses. `para` / `zygo` / `mutu` / `histo`
 fold the `cata` tree, `elgot` runs from the `hylo` seed, `apo` / `futu` build the `ana` tree:
 
-| Scheme | pure | `Id` | `Option` | `Eval` |
+| Scheme | pure, ns/op (B/op) | `Id`, ns/op (B/op) | `Option`, ns/op (B/op) | `Eval`, ns/op (B/op) |
 |---|--:|--:|--:|--:|
 | `cata` | 55 550 (164 848) | 268 008 (165 978) | 263 254 (165 994) | 358 745 (625 011) |
 | `para` | 80 000 (361 433) | 267 686 (362 562) | 270 969 (362 578) | 503 635 (2 001 100) |

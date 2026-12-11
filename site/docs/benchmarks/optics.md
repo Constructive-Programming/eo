@@ -4,12 +4,13 @@ For a single operation the hand-written baseline is direct field access
 (`order.id`) or a `copy` — sub-nanosecond, the floor any optic adds overhead
 over. The question these tables answer is *how little* an optic costs over
 that floor. `eo` is this library's method; `Monocle` is the same operation in
-the other optics library, shown alongside as a reference point — the `ratio` column,
-where present, is the two libraries head to head.
+the other optics library, shown alongside as a reference point — the `Monocle ÷ eo` column,
+where present, is the two libraries head to head. Every number in the tables is
+JMH average time per operation in nanoseconds (ns/op, lower is better).
 
 **Lens** (`Tuple2` carrier) — shallow `order.id` and a depth-3 `customer.address.street`:
 
-| Operation | eo | Monocle | ratio |
+| Operation | eo (ns/op) | Monocle (ns/op) | Monocle ÷ eo (×, above 1 = eo faster) |
 |---|--:|--:|--:|
 | `get` (`id`)          |  1.15 |  1.30 | 1.13× |
 | `replace` (`id`)      |  4.71 |  4.75 | 1.01× |
@@ -29,7 +30,7 @@ purpose-built `case class Lens` — a small constant that first shows at depth 3
 **Prism** (`Either` carrier) — `Option[Int]` plus an `Either[String, Int]`
 Right-prism:
 
-| Operation | eo | Monocle |
+| Operation | eo (ns/op) | Monocle (ns/op) |
 |---|--:|--:|
 | `getOption` Some | 1.01 | 1.15 |
 | `getOption` None | 1.01 | 1.15 |
@@ -40,7 +41,7 @@ Right-prism:
 
 **Iso** (`Direct` carrier) — `Address ↔ (String, String, String, String)`:
 
-| Operation | eo | Monocle |
+| Operation | eo (ns/op) | Monocle (ns/op) |
 |---|--:|--:|
 | `get`        | 4.58 | 4.68 |
 | `reverseGet` | 3.98 | 4.11 |
@@ -54,7 +55,7 @@ identities, so the hot path is unchanged.)
 `Nested0..6` Lens chain via cross-carrier `.andThen` (the `Morph[Tuple2, Affine]`
 auto-lifts each hop):
 
-| Operation | eo | Monocle |
+| Operation | eo (ns/op) | Monocle (ns/op) |
 |---|--:|--:|
 | `modify_0` (Some)  | 29.07 | 23.62 |
 | `modify_0` (None)  |  1.15 |  1.01 |
@@ -82,7 +83,7 @@ subclasses (`Getter` / `Modify`), so every row builds a *composed*
 optic on both sides and dispatches through it once — apples-to-apples with
 Monocle's composed `Getter`/`Setter`.
 
-| Depth | Getter eo | Getter Monocle | Setter eo | Setter Monocle |
+| Depth | Getter eo (ns/op) | Getter Monocle (ns/op) | Setter eo (ns/op) | Setter Monocle (ns/op) |
 |---|--:|--:|--:|--:|
 | `_0` |  1.01 |  0.58 |  3.18 |  3.20 |
 | `_3` |  5.01 |  8.39 | 12.61 | 28.92 |
@@ -107,7 +108,7 @@ not.
 `each.modify` over the canonical `Order.lines` (bump each line's `qty`), sweeping
 size:
 
-| Size | Fold eo | Fold Monocle | Traversal eo | Traversal Monocle | Traversal speedup |
+| Size | Fold eo (ns/op) | Fold Monocle (ns/op) | Traversal eo (ns/op) | Traversal Monocle (ns/op) | Traversal speedup (Monocle ÷ eo, ×) |
 |---|--:|--:|--:|--:|--:|
 | 8   |    20.7 |    21.3 |   119.8 |    341.1 | 2.8× |
 | 64  |   293.8 |   281.6 |   917.8 |  2 289.7 | 2.5× |

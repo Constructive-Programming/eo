@@ -479,7 +479,8 @@ def noise_report(deltas_list: list[dict]) -> str:
         "Profile-bound (R5): "
         + json.dumps(deltas_list[0].get("provenance", {}).get("profile")),
         "",
-        "| Family | |ns/op Δ| p50 | p90 | max | |B/op Δ| p50 | p90 | max |",
+        "| Family | ns/op \\|Δ\\| p50 | ns/op \\|Δ\\| p90 | ns/op \\|Δ\\| max "
+        "| B/op \\|Δ\\| p50 | B/op \\|Δ\\| p90 | B/op \\|Δ\\| max |",
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for cls in sorted(fam):

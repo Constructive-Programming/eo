@@ -371,7 +371,7 @@ machine: read the ratios, not the absolute values.
 
 ### Validating a transaction
 
-| validator | CEK machine (µs) | generated class (µs) | speed-up | CEK alloc/op | class alloc/op |
+| validator | CEK machine (µs) | generated class (µs) | speed-up (CEK ÷ class) | CEK alloc/op | class alloc/op |
 |---|--:|--:|--:|--:|--:|
 | `helloOwner` | 4.57 ± 0.14 | 0.29 ± 0.01 | **15.7×** | 13.3 KB | 1.0 KB |
 | `preimage` | 6.29 ± 0.35 | 0.55 ± 0.02 | **11.4×** | 17.8 KB | 1.7 KB |
@@ -402,7 +402,7 @@ slower.
 
 ### Scaling with the work: the Fibonacci puzzle
 
-| `n` | CEK machine (µs) | generated class (µs) | speed-up | CEK alloc/op | class alloc/op |
+| `n` | CEK machine (µs) | generated class (µs) | speed-up (CEK ÷ class) | CEK alloc/op | class alloc/op |
 |--:|--:|--:|--:|--:|--:|
 | 10 | 11.9 ± 0.6 | 0.25 ± 0.01 | **47.7×** | 31.8 KB | 0.9 KB |
 | 100 | 92.7 ± 3.0 | 1.87 ± 0.09 | **49.6×** | 235.1 KB | 5.8 KB |
