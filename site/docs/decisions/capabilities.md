@@ -1,7 +1,7 @@
 # Capabilities
 
 The capability traits — `CanGet`, `CanGetOption`, `CanReverseGet`, `CanModify`, `CanFold`,
-`CanPut`, `CanModifyF`, `CanPlace`, `CanTransform`, `CanWrite` — are the **consuming
+`CanPut`, `CanModifyF`, `CanPlace`, `CanTransform`, `CanWrite`, `CanRead` — are the **consuming
 surface** of eo, living at the top of the package hierarchy (`dev.constructive.eo`)
 because they are how most code should *reference* optics:
 
@@ -104,6 +104,7 @@ reschedule("retro", Duration.ofMinutes(30))(standup)
 | `CanPlace[T, B]` | `t.place[B](b)`, `t.transfer[B](f)` | — |
 | `CanTransform[T, D, B]` | `t.transform[B](f)` | `t.transformP[D, B](f)` |
 | `CanWrite[S, E, A]` | `s.write[E, A](f)` | — |
+| `CanRead[S, E, A]` | `s.read[E, A]` | — |
 
 ## The capability × family matrix
 
@@ -193,6 +194,27 @@ given ConditionalOptional[Tag, String, String] = Optional.conditional[Tag, Strin
 ```scala mdoc
 rename(Tag("draft"), "final")
 rename(Tag("draft"), "")
+```
+
+`CanRead[S, E, A]` is its read twin, provided by the same optics:
+`s.read[E, A]` returns `Some(a)`, the `Rejection` saying why the focus
+cannot be read, or `None` when a lenient optic finds no focus (see
+[Reading the reason](../optics/conditional.md#reading-the-reason-read)).
+
+```scala mdoc:silent
+def describe[T](t: T)(using CanRead[T, String, Int]): String =
+  t.read[String, Int].fold(_.toChain.toList.mkString("; "), _.fold("no port")(n => s"port $n"))
+
+case class Listener(port: String)
+given ConditionalOptional[Listener, String, Int] = Optional.conditional[Listener, String, Int](
+  l => l.port.toIntOption.toRight(Conditional.reject(s"not a number: ${l.port}")),
+  (_, n) => Listener(n.toString),
+)
+```
+
+```scala mdoc
+describe(Listener("8080"))
+describe(Listener("junk"))
 ```
 
 ## Coherence: one optic given per `(S, A)`

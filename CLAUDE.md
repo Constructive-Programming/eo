@@ -461,7 +461,10 @@ stay on `.scalafix.conf`:
   `s.modifyF[A](f)` (one effectful modify: `CanModifyF[S, A, C]` is contravariant in the
   effect gate `C`, inferred per carrier — `Functor` for a Lens, `Applicative` for a Prism /
   Traversal), `t.place[B](b)`, `t.transfer[B](f)`,
-  `t.transform[B](f)`, plus `*P` polymorphic variants), so consuming signatures can
+  `t.transform[B](f)`, and for fallible optics `s.write[E, A](f)` (`CanWrite`) and
+  `s.read[E, A]` (`CanRead`: `Some(a)`, the `Rejection` saying why the focus cannot be read, or
+  `None` for a lenient miss; the optic-side twin is `optic.read(s)`), plus `*P` polymorphic
+  variants), so consuming signatures can
   take unnamed `using` evidence and act on `s` directly. Keep ONE optic given per
   `(S, A)` pair in scope — capabilities are keyed by their type params only, so two
   same-typed foci need newtypes or explicit `(using myLens)` passing. A read-then-write
@@ -480,7 +483,8 @@ stay on `.scalafix.conf`:
 - **Source, then error, then target in type parameters.** A type-parameter list that carries an
   error type next to source / focus types puts the source (`S`, `T`) first, then the error `E`,
   then the focus (`A`, `B`, …), ZIO-style: `ConditionalOptional[S, E, A]`, `ConditionalPrism[S, E,
-  A]`, `CanWrite[S, E, A]`, `s.write[E, A](f)`, `ConditionalWriteLaws[S, E, A]`.
+  A]`, `CanWrite[S, E, A]`, `s.write[E, A](f)`, `CanRead[S, E, A]`, `s.read[E, A]`,
+  `ConditionalWriteLaws[S, E, A]`.
 
 - **No exceptions as control flow.** A failure is a value: return
   `Either`/`Ior`/`Option`, a `Conditional` rejection for a refused write, or

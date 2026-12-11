@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **core: the fallible read.** `optic.read(s): Conditional[E, Option[A]]` on every fallible optic
+  (miss type `Conditional[E, T]`) whose carrier can miss: `ConditionalOptional`,
+  `ConditionalPrism`, their chains, and the single-focus eo-circe / eo-jsoniter / eo-avro optics.
+  One flat result for the three outcomes: `Some(a)` on a hit, the `Rejection` a write would return
+  when the read is refused (a strict miss, or a focus that does not decode), `None` for a lenient
+  miss. It replaces nested-`Either` extraction from `getOrModify` and writes run only to learn why
+  a focus is missing. The `CanRead[S, E, A]` capability, with `s.read[E, A]`, is its consuming
+  surface, the read twin of `CanWrite`. eo-laws adds `ConditionalWriteLaws.readMatchesWrite`
+  (rule "read matches write" in `ConditionalWriteTests`).
+
 ## [2.0.0] - 2026-12-11
 
 **Binary-breaking: recompile against this release.** 2.0.0 renames the artifacts (`cats-eo*` →
