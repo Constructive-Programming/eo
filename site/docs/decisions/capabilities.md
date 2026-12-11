@@ -45,10 +45,12 @@ bringing an optic given (or passing one explicitly at the call site with `(using
 
 ## Subject-first syntax
 
-Every capability trait ships `inline` extension methods directly on the subject `S` (or on
-the focus `B` / `A` for `CanReverseGet` / `CanPut`), parameterized by the target type `A` —
-including derived operations like `replace`, `headOption`, `length`, `exists`, `foci`, and
-`transfer`:
+Every capability trait ships `inline` extension methods called **directly on the source
+value**: `s.modify[A](f)` instead of `optic.modify(f)(s)`. The receiver is the value you hold
+(the subject `S`, or the focus `B` / `A` for `CanReverseGet` / `CanPut`), the type argument
+names the focus `A`, and the one given in scope for that `(S, A)` pair supplies the optic, so
+the call site names no optic at all. They cover derived operations too: `replace`,
+`headOption`, `length`, `exists`, `foci` and `transfer`:
 
 ```scala mdoc
 val delay = Duration.ofHours(1)
@@ -105,6 +107,90 @@ reschedule("retro", Duration.ofMinutes(30))(standup)
 | `CanTransform[T, D, B]` | `t.transform[B](f)` | `t.transformP[D, B](f)` |
 | `CanWrite[S, E, A]` | `s.write[E, A](f)` | — |
 | `CanRead[S, E, A]` | `s.read[E, A]` | — |
+
+### Every extension, by example
+
+Each block below brings the optic givens once; after that, every call is made on a plain value.
+A lens and an optional on an `Order`:
+
+```scala mdoc:silent
+import dev.constructive.eo.optics.{Iso, Lens, Optional, SimpleLens, Traversal}
+
+case class Order(id: String, qty: Int, note: Option[String])
+
+given Lens[Order, Int] = Lens[Order, Int](_.qty, (o, q) => o.copy(qty = q))
+given Optional[Order, Order, String, String] =
+  Optional[Order, Order, String, String](o => o.note.toRight(o), (o, n) => o.copy(note = Some(n)))
+
+val order = Order("A-1", 2, None)
+val gift = Order("A-2", 1, Some("gift wrap"))
+```
+
+```scala mdoc
+order.get[Int]
+order.modify[Int](_ + 1)
+order.replace[Int](5)
+order.modifyF[Int](q => Option.when(q > 1)(q - 1))
+order.getOption[String]
+gift.getOption[String]
+gift.modify[String](_.toUpperCase)
+order.replace[String]("rush") // no note: a miss leaves the order unchanged
+```
+
+The fold operations, on every element of a `Vector` through `Traversal.each`:
+
+```scala mdoc:silent
+given Traversal[Vector[Long], Vector[Long], Long, Long] = Traversal.each
+
+val sizes = Vector(3L, 10L, 7L)
+```
+
+```scala mdoc
+sizes.foldMap[Long](identity)
+sizes.headOption[Long]
+sizes.length[Long]
+sizes.exists[Long](_ > 9)
+sizes.foci[Long]
+sizes.modify[Long](_ * 2)
+```
+
+The build direction starts from the focus: `b.reverseGet[T]` builds a `T`, and `a.put[T](f)`
+builds one from `f(a)`. An iso has both:
+
+```scala mdoc:silent
+case class Celsius(degrees: Double)
+
+given Iso[Celsius, Double] = Iso[Celsius, Celsius, Double, Double](_.degrees, Celsius(_))
+```
+
+```scala mdoc
+Celsius(21.5).get[Double]
+21.5.reverseGet[Celsius]
+21.5.put[Celsius](_ + 1)
+```
+
+`place`, `transfer` and `transform` write into an already-built `T`. They have no derived given
+(see the matrix below), so the evidence is built once with `CanPlace.from` / `CanTransform.from`.
+`SimpleLens.transformEvidence` supplies the lens's split as the `T`-side evidence they need:
+
+```scala mdoc:silent
+import dev.constructive.eo.optics.SimpleLens.transformEvidence
+
+given firstOf: SimpleLens[(String, Int), String, Int] = Lens.first
+given CanPlace[(String, Int), String] = CanPlace.from(firstOf)
+given CanTransform[(String, Int), String, String] = CanTransform.from(firstOf)
+```
+
+```scala mdoc
+("draft", 1).place[String]("final")
+("draft", 1).transfer[String]((n: Int) => s"v$n")(2)
+("draft", 1).transform[String](_.toUpperCase)
+```
+
+The polymorphic variants (`modifyP`, `replaceP`, `putP`, `modifyFP`, `transformP`) take every
+type parameter explicitly, for optics that change the type they write. The fallible pair,
+`s.write[E, A](f)` and `s.read[E, A]`, has its own examples in
+[Writes that can fail](#writes-that-can-fail-canwrite).
 
 ## The capability × family matrix
 
