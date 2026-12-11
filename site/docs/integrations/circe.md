@@ -377,10 +377,14 @@ Reads are unchanged: `get` returns `Ior[Chain[JsonFailure], A]`
 elements that did not decode next to the ones that did.
 `getOptionUnsafe` / `getAllUnsafe` are the silent reads, and the
 generic `getOption` / `foldMap` work through the `Optic` supertype.
+So does `read`, the [fallible read](../optics/conditional.md#reading-the-reason-read)
+every fallible optic has: one `Conditional[JsonFailure, Option[A]]`,
+the focus or the rejection a write would return.
 
 ```scala mdoc
 codecPrism[Basket].items.each.name.getAll(brokenBasket)
 streetP.get(stumpJson)
+streetP.read(stumpJson)
 ```
 
 ### Failure flow

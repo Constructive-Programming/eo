@@ -528,10 +528,14 @@ Reads are unchanged: `.record.get` returns
 read) and `.record.getAll` returns
 `Ior[Chain[AvroFailure], Vector[A]]`, where `Ior.Both` lists the
 elements that did not decode next to the ones that did. The
-generic `getOption` / `foldMap` work through the `Optic` supertype.
+generic `getOption` / `foldMap` work through the `Optic` supertype,
+and so does `read`, the [fallible read](../optics/conditional.md#reading-the-reason-read):
+one `Conditional[AvroFailure, Option[A]]`, the focus or the rejection
+a write would return.
 
 ```scala mdoc
 streetP.record.get(stump)
+streetP.record.read(stump)
 ```
 
 ### Failure flow

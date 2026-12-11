@@ -18,9 +18,10 @@ between them. Their definitions are in the [last section](#the-type-and-its-patt
 ```scala mdoc:invisible:reset-object
 import scala.annotation.tailrec
 import cats.Traverse
+import dev.constructive.eo.*
 import dev.constructive.eo.data.Conditional
 import dev.constructive.eo.generics.lens
-import dev.constructive.eo.optics.{Optional, Plated, Review, Unfold}
+import dev.constructive.eo.optics.{ConditionalOptional, Getter, MendTearPrism, Optional, Plated, Review, Unfold}
 import dev.constructive.eo.optics.Optic.*
 import dev.constructive.eo.schemes.{Basis, Schemes}
 
@@ -46,10 +47,12 @@ import TermF.{AddF, MulF, NumF}
 ### Render with `cata`
 
 Rendering is a fold, so it is `Schemes.cata`: each layer becomes text once its children have.
-It returns a `Getter[Term, String]`.
+It returns a `Getter[Term, String]`. Bound as a `given`, it renders a term with the source-direct
+extension `t.get[String]` (see
+[Subject-first syntax](../decisions/capabilities.md#subject-first-syntax)).
 
 ```scala mdoc:silent
-val render = Schemes.cata[TermF, Term, String](Unfold.algebra {
+given render: Getter[Term, String] = Schemes.cata[TermF, Term, String](Unfold.algebra {
   case NumF(n)    => n.toString
   case AddF(l, r) => s"(+ $l $r)"
   case MulF(l, r) => s"(* $l $r)"
@@ -108,26 +111,28 @@ parse.get("(- 1 2)")
 The two halves make one optic from text to terms: a parse that may fail, and a render that
 always succeeds. `Optional.conditional` builds it as a `ConditionalOptional[String, String, Term]`
 (source, error, focus): a failed parse is not just a miss but a rejection carrying the parser's
-message, so a write to text that does not parse is refused with the reason.
+message, so a write to text that does not parse is refused with the reason. As a `given`, the codec
+is used through the text itself: `s.getOption[Term]`, `s.read[String, Term]` (error type, then
+focus type), and `s.write[String, Term](f)`.
 
 ```scala mdoc:silent
-val codec = Optional.conditional[String, String, Term](
+given codec: ConditionalOptional[String, String, Term] = Optional.conditional[String, String, Term](
   s => parse.get(s).left.map(Conditional.reject),
-  (_, t) => render.get(t),
+  (_, t) => t.get[String],
 )
 ```
 
 ```scala mdoc
-codec.getOption("(* 6 7)")
-codec.replace(Term.Add(Term.Num(1), Term.Num(2)))("(* 6 7)")
-codec.getOrModify("(- 1 2)").left.map(_.fold(_.toChain.toList, _ => Nil))
-codec.replace(Term.Num(0))("(+ 1 (* 2 3)").toEither.left.map(_.toChain.toList)
+"(* 6 7)".getOption[Term]
+"(* 6 7)".write[String, Term](_ => Term.Add(Term.Num(1), Term.Num(2)))
+"(* 6 7)".read[String, Term]
+"(- 1 2)".read[String, Term]
+"(+ 1 (* 2 3)".write[String, Term](_ => Term.Num(0)).toEither.left.map(_.toChain.toList)
 ```
 
-A read that does not parse is `None` from `getOption`, and `getOrModify` hands back the
-rejection with the message. Its `Left` is what a write would return on that miss, a
-`Conditional`: in general either a rejection or the source passed through unchanged. This codec's
-miss is always a rejection, so the `Nil` arm of the `fold` never runs. A write is a `Conditional[String, String]`: the rendered text, or
+A read that does not parse is `None` from `getOption`; `read` keeps the reason:
+`Some(term)` on a hit, the rejection with the parser's message otherwise (a lenient miss would be
+`None`, which this codec never returns). A write is a `Conditional[String, String]`: the rendered text, or
 that same rejection. Both schemes are stack-safe, so no nesting depth overflows the stack. This
 small parser cuts a new substring at every level, so its cost grows with the square of the depth;
 a production parser would pass an offset into the text instead.
@@ -145,27 +150,33 @@ generator of canonical text.
 alone, and a build goes back through the basis's `embed`:
 
 ```scala mdoc:silent
-val add = TermF.basis.prism[AddF[Term]]
+given add: MendTearPrism[Term, Term, AddF[Term], AddF[Term]] = TermF.basis.prism[AddF[Term]]
 val left = lens[AddF[Term]](_.l)
 ```
 
 ```scala mdoc
-add.getOption(Term.Add(Term.Num(1), Term.Num(2)))
-add.getOption(Term.Num(7))
+// Typed as Term: the given is found by the value's static type, and
+// `Term.Num(7)` alone is a `Term.Num`.
+val sum: Term = Term.Add(Term.Num(1), Term.Num(2))
+val seven: Term = Term.Num(7)
+
+sum.getOption[AddF[Term]]
+seven.getOption[AddF[Term]]
 ```
 
 These compose with the codec like any other optic. Here is an edit to the left operand of a
 top-level addition, made through the text. The total part goes last, lifted with
 `.conditional[String]` so it shares the codec's error type. The parse runs once, the render once,
 text that is not an addition passes through unchanged, and text that does not parse is refused
-with the parser's message:
+with the parser's message. The composite stays a named optic: it focuses a `Term` in a `String`,
+the pair the `codec` given already holds.
 
 ```scala mdoc
 val leftOfSum = codec.andThen(add.andThen(left).conditional[String])
 
 leftOfSum.replace(Term.Num(9))("(+ 1 (* 2 3))")
 leftOfSum.replace(Term.Num(9))("(* 1 2)")
-leftOfSum.getOption("(+ (* 4 5) 6)").map(render.get)
+leftOfSum.getOption("(+ (* 4 5) 6)").map(_.get[String])
 leftOfSum.replace(Term.Num(9))("(+ 1 2").toEither.left.map(_.toChain.toList)
 ```
 

@@ -61,6 +61,30 @@ composition all read the same. `GenLens[S](_.field)` becomes
 Monocle's polymorphic `PLens` / `PPrism` / `PIso` shapes map onto
 eo's `pLens` / polymorphic constructors one-for-one.
 
+eo adds a second spelling of each call. Declare the optic as a `given`
+and call the operation on the value, with the focus type as the type
+argument: `s.get[A]`, `s.modify[A](f)`, `s.replace[A](a)`,
+`s.getOption[A]`, `s.foldMap[A](f)`, `a.reverseGet[S]`. The call
+names no optic; the one given for that `(S, A)` pair supplies it (see
+[Subject-first syntax](../decisions/capabilities.md#subject-first-syntax)):
+
+```scala mdoc:silent
+import dev.constructive.eo.*
+import dev.constructive.eo.generics.lens
+import dev.constructive.eo.optics.Lens
+
+case class Person(name: String, age: Int)
+
+given ageL: Lens[Person, Int] = lens[Person](_.age)
+```
+
+```scala mdoc
+val ann = Person("Ann", 41)
+ageL.get(ann)       // Monocle's spelling, unchanged
+ann.get[Int]        // the source-direct spelling
+ann.modify[Int](_ + 1)
+```
+
 Law testing ports directly too. Monocle ships
 `monocle-law` with discipline rule-sets; `eo-laws` follows the
 same `checkAll` pattern, with one wiring difference: eo's `FooTests`
@@ -313,14 +337,14 @@ See the [cookbook recipe](navigating-structures.md#visit-across-whole-trees).
 | `lens.andThen(otherLens)`                          | `lens.andThen(otherLens)` — same                    |
 | `lens.andThen(optional)`                           | `lens.andThen(optional)` — cross-carrier `.andThen` lifts via `Composer[Tuple2, Affine]` |
 | `traversal.andThen(lens)`                          | `traversal.andThen(lens)` — auto-morph via the carrier bridges |
-| `lens.get(s)`                                      | `lens.get(s)` — same                                |
-| `lens.replace(a)(s)` / `lens.set(a)(s)`            | `lens.replace(a)(s)` — same                         |
-| `lens.modify(f)(s)`                                | `lens.modify(f)(s)` — same                          |
-| `prism.getOption(s)`                               | `prism.getOption(s)` — on the concrete returned class; `prism.to(s).toOption` through the generic trait |
-| `prism.reverseGet(a)`                              | `prism.reverseGet(a)` — same                        |
-| `optional.getOption(s)`                            | `optional.getOption(s)` — generic `.getOption` extension on any `Optic[_, _, _, _, Affine]` (Optional and AffineFold both ship it) |
-| `traversal.modify(f)(xs)`                          | `traversal.modify(f)(xs)` — same                    |
-| `fold.foldMap(f)(xs)`                              | `fold.foldMap(f)(xs)` — same                        |
+| `lens.get(s)`                                      | `lens.get(s)` — same; with the lens as a given, `s.get[A]` |
+| `lens.replace(a)(s)` / `lens.set(a)(s)`            | `lens.replace(a)(s)` — same; with a given, `s.replace[A](a)` |
+| `lens.modify(f)(s)`                                | `lens.modify(f)(s)` — same; with a given, `s.modify[A](f)` |
+| `prism.getOption(s)`                               | `prism.getOption(s)` — on the concrete returned class; `prism.to(s).toOption` through the generic trait; with a given, `s.getOption[A]` |
+| `prism.reverseGet(a)`                              | `prism.reverseGet(a)` — same; with a given, `a.reverseGet[S]` |
+| `optional.getOption(s)`                            | `optional.getOption(s)` — generic `.getOption` extension on any `Optic[_, _, _, _, Affine]` (Optional and AffineFold both ship it); with a given, `s.getOption[A]` |
+| `traversal.modify(f)(xs)`                          | `traversal.modify(f)(xs)` — same; with a given, `xs.modify[A](f)` |
+| `fold.foldMap(f)(xs)`                              | `fold.foldMap(f)(xs)` — same; with a given, `xs.foldMap[A](f)` |
 
 If a Monocle idiom is missing from this table, its absence on the
 eo side is a decision, not an unfinished port: eo either replaces

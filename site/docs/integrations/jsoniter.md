@@ -645,7 +645,14 @@ idP.create(7L)(corruptId).map(new String(_, "UTF-8"))
 ```
 
 Reads are unchanged: `getOption` / `foldMap` / `headOption` read what
-decodes and treat the rest as a miss.
+decodes and treat the rest as a miss. To learn why a read missed, use
+`read`, the [fallible read](../optics/conditional.md#reading-the-reason-read):
+the focus, or the rejection a write would return.
+
+```scala mdoc
+idP.getOption(corruptId)
+idP.read(corruptId).fold(_.iterator.map(f => s"${f.productPrefix} at ${f.path}").toList, _ => Nil)
+```
 
 ## JSONPath subset
 

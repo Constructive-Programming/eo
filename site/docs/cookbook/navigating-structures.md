@@ -140,6 +140,8 @@ hand-roll; here it's a one-liner.
 
 ```scala mdoc:silent
 import scala.collection.immutable.ArraySeq
+import dev.constructive.eo.*
+import dev.constructive.eo.data.{MultiFocus, PSVec}
 
 // Result (Ok | Err) is hosted in dev.constructive.eo.docs like Expr
 // above — enum macro targets need a package-level home under mdoc.
@@ -147,7 +149,7 @@ import dev.constructive.eo.docs.Result
 
 val okP = prism[Result, Result.Ok]
 
-val bumpOks =
+given okValues: Optic[ArraySeq[Result], ArraySeq[Result], Int, Int, MultiFocus[PSVec]] =
   Traversal.each[ArraySeq, Result]
     .andThen(okP)
     // Result.Ok is single-field, where the full-cover lens macro returns
@@ -156,10 +158,12 @@ val bumpOks =
 ```
 
 ```scala mdoc
-bumpOks.modify(_ + 1)(
-  ArraySeq(Result.Ok(10), Result.Err("nope"), Result.Ok(20))
-)
+ArraySeq(Result.Ok(10), Result.Err("nope"), Result.Ok(20)).modify[Int](_ + 1)
 ```
+
+With the optic in scope as a `given`, the source-direct extension
+`s.modify[A](f)` finds it by the pair of types `(ArraySeq[Result], Int)`
+(see [Subject-first syntax](../decisions/capabilities.md#subject-first-syntax)).
 
 Performance: the `PowerSeriesPrismBench` suite measures this
 shape at ~4.5× over a hand-rolled naive loop — and that's the
@@ -186,8 +190,11 @@ import dev.constructive.eo.generics.lens
 
 case class OrderItem(sku: String, quantity: Int, price: Double)
 
-// Focus both pricing fields at once, then walk every item.
-val lineValue =
+// The focus: both pricing fields at once, as a NamedTuple.
+type Pricing = (quantity: Int, price: Double)
+
+// Focus both pricing fields, then walk every item.
+given lineValue: Optic[List[OrderItem], List[OrderItem], Pricing, Pricing, MultiFocus[PSVec]] =
   Traversal.each[List, OrderItem]
     .andThen(lens[OrderItem](_.quantity, _.price))
 ```
@@ -201,7 +208,7 @@ val inventory = List(
 
 // One pass: see each item's (quantity, price) NamedTuple, multiply,
 // and let the Double monoid sum the line values into a grand total.
-lineValue.foldMap(nt => nt.quantity * nt.price)(inventory)
+inventory.foldMap[Pricing](nt => nt.quantity * nt.price)
 ```
 
 The focus arrives in selector order, so `nt.quantity` and
@@ -296,7 +303,8 @@ case class ReportRow(value: Double, distanceFromMean: Double)
 
 val readings = List(12.0, 14.0, 11.0, 15.0)
 
-val readingsMF = MultiFocus.apply[List, Double]
+given readingsMF: Optic[List[Double], List[Double], Double, Double, MultiFocus[List]] =
+  MultiFocus.apply[List, Double]
 ```
 
 ```scala mdoc
@@ -322,7 +330,7 @@ MultiFocus.pApply[List, Double, ReportRow].collectWith { xs =>
 // (4) The batch-level statistics for the report footer: count, sum
 //     and sum of squares in ONE foldMap pass via the tuple monoid,
 //     then the moments fall out.
-val (n, sum, sumSq) = readingsMF.foldMap(v => (1, v, v * v))(readings)
+val (n, sum, sumSq) = readings.foldMap[Double](v => (1, v, v * v))
 val mean     = sum / n
 val variance = sumSq / n - mean * mean   // population variance
 val stdDev   = math.sqrt(variance)
@@ -368,7 +376,7 @@ never read. Navigation doesn't stop at the case-class boundary:
 leaf is materialised as `A`:
 
 ```scala mdoc:silent
-import dev.constructive.eo.circe.codecPrism
+import dev.constructive.eo.circe.{codecPrism, JsonFailure, JsonPrism}
 import io.circe.syntax.*
 
 // The payload's case classes — hosted at package level in
@@ -382,12 +390,13 @@ import io.circe.syntax.*
 //   case class SiteUser(name: String, address: UserAddress)   // ditto
 import dev.constructive.eo.docs.{SiteUser, UserAddress}
 
-val userStreet = codecPrism[SiteUser].address.street
+// Bound as a given: a write through it is `json.write[JsonFailure, String](f)`.
+given userStreet: JsonPrism[String] = codecPrism[SiteUser].address.street
 ```
 
 ```scala mdoc
 val userJson = SiteUser("Alice", UserAddress("Main St", 12345)).asJson
-userStreet.modify(_.toUpperCase)(userJson).map(_.noSpacesSortKeys)
+userJson.write[JsonFailure, String](_.toUpperCase).map(_.noSpacesSortKeys)
 ```
 
 The
@@ -398,7 +407,7 @@ whole payload, so the gap grows from ~3× on a tiny record to ~190× on a large
 one. circe-optics' analogous `root.user.address.street` surface forces a full
 decode per level; eo's cursor walk does not.
 
-`modify` returns `Conditional[JsonFailure, Json]` — the new document
+`write` returns `Conditional[JsonFailure, Json]` — the new document
 itself, or a `Rejection` naming the step that refused (a missing
 path is refused under the default `ConditionalMode.Strict`; build the prism
 with `ConditionalMode.Lenient` to pass such documents through unchanged).
@@ -424,6 +433,8 @@ import dev.constructive.eo.docs.{Basket, Item}
 
 ```scala mdoc
 val basket = Basket("Alice", Vector(Item("apple", 1.0), Item("pear", 2.0)))
+// `userStreet` above already holds the (Json, String) given, so this
+// traversal stays a named optic.
 val everyItemName = codecPrism[Basket].items.each.name
 
 everyItemName.modify(_.toUpperCase)(basket.asJson).map(_.noSpacesSortKeys)

@@ -231,13 +231,51 @@ the rebuild is an algebra whose result can fail. A stopped read
 keeps no address to write to; the address belongs to the optic one
 step out.
 
-## Consuming: `CanWrite`
+## Reading the reason: `read`
+
+`getOption` says only whether the focus is there. `read` also says
+why it is not: it returns one `Conditional[E, Option[A]]` for the
+three outcomes of the table above.
+
+| The read | `read(s)` |
+|----------|-----------|
+| finds the focus | `Some(a)` |
+| no focus (strict), or a focus that does not read | the rejection every write would return |
+| no focus, lenient | `None` |
+
+```scala mdoc:silent
+// No `port` key: a lenient miss. A `port` that is not a port: a rejection.
+val portSetting = Optional.conditional[Map[String, String], String, Int](
+  m =>
+    m.get("port") match
+      case None    => Left(m)
+      case Some(p) => port.getOption(p).toRight(Conditional.reject(s"not a port: $p")),
+  (m, n) => m.updated("port", n.toString),
+)
+```
+
+```scala mdoc
+portSetting.read(Map("port" -> "8080"))
+portSetting.read(Map("port" -> "junk"))
+portSetting.read(Map.empty)
+```
+
+`read` works on every fallible optic whose carrier can miss: a
+`ConditionalOptional`, a `ConditionalPrism`, a chain of them, and the
+single-focus module optics (eo-circe's `JsonPrism`, eo-jsoniter's
+`JsoniterPrism`, eo-avro's `AvroPrism`). It reads only: no write
+runs, and a hit allocates only the `Some`.
+
+## Consuming: `CanWrite` and `CanRead`
 
 `CanWrite[S, E, A]` is the capability a fallible optic provides: an
 alias of `CanModifyP[S, Conditional[E, S], A, Conditional[E, A]]`.
 A method that edits through any fallible optic takes it as
 evidence and calls `s.write[E, A](f)`; see
 [Capabilities](../decisions/capabilities.md#writes-that-can-fail-canwrite).
+`CanRead[S, E, A]` is its read twin: a method that reads through any
+fallible optic takes it and calls `s.read[E, A]`, which is `read`
+above.
 
 ## Where it appears
 

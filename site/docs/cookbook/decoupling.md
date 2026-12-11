@@ -86,8 +86,9 @@ calendar subsystem edits wall-clock times:
 
 ```scala mdoc:silent
 import java.time.{LocalDateTime, ZoneOffset}
+import dev.constructive.eo.*
 
-val meetingWallClock =
+given meetingWallClock: Optic[Meeting, Meeting, LocalDateTime, LocalDateTime, MultiFocus[PSVec]] =
   Optic
     .innerProfunctor[Meeting, Meeting, MultiFocus[PSVec]]
     .dimap(meetingTimes)((wall: LocalDateTime) => wall.toInstant(ZoneOffset.UTC))(
@@ -95,10 +96,14 @@ val meetingWallClock =
     )
 ```
 
+Bound as a `given`, the re-aimed optic serves the source-direct
+extensions: the call names the value and the focus type, and the
+given supplies the optic (see
+[Subject-first syntax](../decisions/capabilities.md#subject-first-syntax)):
+
 ```scala mdoc
-meetingWallClock.modify(_.plusHours(2))(
-  Meeting("standup", Instant.EPOCH, Instant.EPOCH.plusSeconds(900))
-)
+Meeting("standup", Instant.EPOCH, Instant.EPOCH.plusSeconds(900))
+  .modify[LocalDateTime](_.plusHours(2))
 ```
 
 Re-aim the source — the scheduling gateway never sees `Meeting`, only
@@ -106,7 +111,7 @@ the `(startEpochSecond, endEpochSecond)` pair it puts on the wire.
 The same optic serves it too:
 
 ```scala mdoc:silent
-val wireTimes =
+given wireTimes: Optic[(Long, Long), (Long, Long), Instant, Instant, MultiFocus[PSVec]] =
   Optic
     .outerProfunctor[Instant, Instant, MultiFocus[PSVec]]
     .dimap(meetingTimes)((p: (Long, Long)) =>
@@ -115,7 +120,7 @@ val wireTimes =
 ```
 
 ```scala mdoc
-wireTimes.modify(_.plusSeconds(3600))((0L, 900L))
+(0L, 900L).modify[Instant](_.plusSeconds(3600))
 ```
 
 The same moves cover any representation split: UTF-8 vs UTF-16 text
@@ -142,8 +147,6 @@ type stays fully generic. This is the article's
 `implicit T: Traversal[T, DateTime]` move, with the carrier erased:
 
 ```scala mdoc:silent
-import dev.constructive.eo.*
-
 // Read-side contract: anything that can fold Doubles out of S —
 // Lens, Prism, Optional, Traversal, Fold, Iso all qualify.
 def total[S](s: S)(using CanFold[S, Double]): Double =
@@ -223,7 +226,7 @@ materialised on either side:
 
 ```scala mdoc:silent
 import dev.constructive.eo.avro as eoavro
-import dev.constructive.eo.avro.AvroCodec
+import dev.constructive.eo.avro.{AvroCodec, AvroFailure, AvroPrism}
 import java.io.ByteArrayOutputStream
 import org.apache.avro.generic.{GenericDatumWriter, GenericRecord}
 import org.apache.avro.io.EncoderFactory
@@ -249,24 +252,26 @@ val sampleBytes: Array[Byte] =
 
 // The optic: walk into `customer` once at construction time,
 // reuse on every inbound record. Qualified through the `eoavro`
-// alias: eo-circe has a `codecPrism` of its own.
-val upperCustomer = eoavro.codecPrism[OrderEvent].customer
+// alias: eo-circe has a `codecPrism` of its own. Bound as givens,
+// the field prism and the whole-record prism serve the
+// source-direct extensions on the raw bytes.
+given upperCustomer: AvroPrism[String] = eoavro.codecPrism[OrderEvent].customer
+given AvroPrism[OrderEvent] = eoavro.codecPrism[OrderEvent]
 ```
 
 ```scala mdoc
 // Kafka hot path: bytes in → splice in place → bytes out. No
 // re-serialisation step — the prism's write side IS the emit path.
 val outBytes: Array[Byte] =
-  upperCustomer.modify(_.toUpperCase)(sampleBytes).getOrElse(sampleBytes)
+  sampleBytes.write[AvroFailure, String](_.toUpperCase).getOrElse(sampleBytes)
 
 // Round-trip witness — decode the output to confirm the customer
 // field changed and the rest is preserved.
-(upperCustomer.getOption(outBytes),
- eoavro.codecPrism[OrderEvent].getOption(outBytes))
+(outBytes.getOption[String], outBytes.getOption[OrderEvent])
 ```
 
-`.modify` on the byte optic returns `Conditional[AvroFailure,
-Array[Byte]]`: on success that is the spliced payload itself, with
+A write through the byte optic, `write[AvroFailure, String]`,
+returns `Conditional[AvroFailure, Array[Byte]]`: on success that is the spliced payload itself, with
 no wrapper allocated on the happy path. Bad bytes, a missing field
 (under the default `ConditionalMode.Strict`), or a focus that does
 not decode come back as a `Rejection` listing why — route it to a
@@ -310,7 +315,9 @@ given JsoniterCodec[String] = JsoniterCodec.derived
 // One byte optic per format, same focus type. Drilled once,
 // reused for every message. (A literal path is checked at compile time;
 // a runtime one goes through `JsoniterPrism.fromPath`, which returns an
-// `Either` — a path is data.)
+// `Either` — a path is data.) Both focus a String in an
+// Array[Byte]: one (S, A) pair, which only one given may hold, so
+// the bridge names each optic.
 val customerAvro = eoavro.codecPrism[OrderEvent].customer
 val customerJson = JsoniterPrism.path[String]("$.customer")
 
@@ -341,7 +348,7 @@ val updatedAvro = customerJson.getOption(inbound) match
 
 // Witness (this read DOES construct the object — the bridge
 // above never did): the branch moved, the siblings survived.
-eoavro.codecPrism[OrderEvent].getOption(updatedAvro)
+updatedAvro.getOption[OrderEvent]
 ```
 
 Cost model worth knowing: each `.replace` locates the span,
