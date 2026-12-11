@@ -69,7 +69,8 @@ final class JsoniterTraversal[A] private[jsoniter] (
       A,
       Conditional[JsoniterFailure, A]
     ],
-      JsoniterPath[A, JsoniterTraversal]:
+      JsoniterPath[A, JsoniterTraversal],
+      dev.constructive.eo.optics.NoSingleRead[Array[Byte]]:
 
   type X = (Array[Byte], List[JsonPathScanner.Span | JsoniterFailure])
 
@@ -336,7 +337,8 @@ final class JsoniterInPlaceTraversal[A] private[jsoniter] (
       A,
       Conditional[JsoniterFailure, A]
     ],
-      JsoniterPath[A, JsoniterInPlaceTraversal]:
+      JsoniterPath[A, JsoniterInPlaceTraversal],
+      dev.constructive.eo.optics.NoSingleRead[JsonSlice]:
 
   type X = (JsonSlice, List[JsonPathScanner.Span | JsoniterFailure])
 

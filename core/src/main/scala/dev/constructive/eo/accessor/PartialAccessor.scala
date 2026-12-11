@@ -1,6 +1,8 @@
 package dev.constructive.eo
 package accessor
 
+import scala.annotation.implicitNotFound
+
 import data.Affine
 
 /** Partial counterpart to [[Accessor]] — read the focus `A` out of `F[X, A]` when present, `None`
@@ -10,6 +12,11 @@ import data.Affine
   * @tparam F
   *   the carrier
   */
+@implicitNotFound(
+  "No PartialAccessor[${F}]: getOption and read need an optic with at most one focus that may " +
+    "miss (Either for a Prism, Affine for an Optional). A Lens or Iso always has its focus: use " +
+    "get. A Traversal or Fold has many foci: use foldMap, headOption or a fold."
+)
 trait PartialAccessor[F[_, _]]:
 
   def getOption[X, A](fa: F[X, A]): Option[A]

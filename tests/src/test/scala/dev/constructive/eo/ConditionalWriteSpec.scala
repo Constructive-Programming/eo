@@ -286,3 +286,17 @@ class ConditionalWriteSpec extends Specification:
       .and(streetName(hit) === Right("elm"))
       .and(streetName(miss) === Left(List("no street")))
   }
+
+  "read on a traversal, and a missing CanRead, are compile errors that say why" >> {
+    import scala.compiletime.testing.typeCheckErrors
+    val onTraversal = typeCheckErrors("""
+        import dev.constructive.eo.optics.Traversal
+        Traversal.each[List, Int].conditional[String].read(List(1))
+      """).map(_.message)
+    val noGiven = typeCheckErrors("""
+        import dev.constructive.eo.*
+        "x".read[String, Int]
+      """).map(_.message)
+    (onTraversal.exists(_.contains("A Traversal or Fold has many foci")) must beTrue)
+      .and(noGiven.exists(_.contains("No CanRead[String, String, Int]")) must beTrue)
+  }

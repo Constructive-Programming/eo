@@ -1,5 +1,7 @@
 package dev.constructive.eo
 
+import scala.annotation.implicitNotFound
+
 import accessor.PartialAccessor
 import data.Conditional
 import optics.Optic
@@ -13,6 +15,12 @@ import optics.Optic
   * consuming signatures over a concrete optic type; see [[CanGet]] for the doctrine and the
   * one-optic-given-per-`(S, A)` coherence rule.
   */
+@implicitNotFound(
+  "No CanRead[${S}, ${E}, ${A}]: put ONE fallible single-focus optic from ${S} to ${A} in scope " +
+    "as a given (a ConditionalOptional[${S}, ${E}, ${A}], a ConditionalPrism, or a module prism " +
+    "such as eo-circe's JsonPrism), whose miss type is Conditional[${E}, _]. A total optic has no " +
+    "failure to report: read it with getOption. A traversal has many foci: fold them instead."
+)
 @FunctionalInterface
 trait CanRead[S, E, A]:
   def read(s: S): Conditional[E, Option[A]]

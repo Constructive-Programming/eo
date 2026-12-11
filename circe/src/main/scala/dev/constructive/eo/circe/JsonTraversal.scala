@@ -31,7 +31,8 @@ final class JsonTraversal[A] private[circe] (
     private[circe] val prefix: Array[PathStep],
     private[circe] val focus: JsonFocus[A],
     final val conditionalMode: ConditionalMode,
-) extends JsonOpticOps[A, MultiFocus[PSVec]]:
+) extends JsonOpticOps[A, MultiFocus[PSVec]],
+      dev.constructive.eo.optics.NoSingleRead[Json]:
 
   /** Reassembly context: the source (or, on a prefix miss, the write's result already — the source
     * when lenient, a rejection when strict), the walked array's elements (`null` on a prefix miss),

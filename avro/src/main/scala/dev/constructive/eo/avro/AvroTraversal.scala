@@ -67,7 +67,8 @@ final class AvroTraversal[A] private[avro] (
       Conditional[AvroFailure, A],
     ],
       AvroFieldDrill[A, AvroTraversal],
-      Dynamic:
+      Dynamic,
+      optics.NoSingleRead[Array[Byte]]:
 
   /** Structural leftover: the original payload, the located element-span plan (`None` on a
     * whole-walk failure) and the source's own refusals in element order.

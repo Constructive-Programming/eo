@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a focus is missing. The `CanRead[S, E, A]` capability, with `s.read[E, A]`, is its consuming
   surface, the read twin of `CanWrite`. eo-laws adds `ConditionalWriteLaws.readMatchesWrite`
   (rule "read matches write" in `ConditionalWriteTests`).
+- **Clearer compile errors for reads that cannot apply.** `CanRead` and `PartialAccessor` carry an
+  `@implicitNotFound` message: a missing `CanRead[S, E, A]` says which optic to put in scope, and
+  `read` / `getOption` on a multi-focus optic says to fold instead. The `Dynamic` module
+  traversals (eo-circe `JsonTraversal`, `JsoniterTraversal`, `JsoniterInPlaceTraversal`,
+  `AvroTraversal`) reject `read` with the same advice instead of a missing `applyDynamic`.
 
 ## [2.0.0] - 2026-12-11
 
