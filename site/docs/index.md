@@ -75,11 +75,9 @@ def shout[T](using CanModify[T, String]): T => T =
 shout(using personName)(alice)
 shout(using street)(alice)
 
-locally {
-  given CanModify[Person, String] = street
-  alice.modify[String](_.toUpperCase)
-  alice.replace[String]("Broadway")
-}
+alice
+  .modify[String](_.toUpperCase)(using personName)
+  .replace[String]("Broadway")(using street)
 ```
 
 One generic function, two different paths — a plain lens or a
