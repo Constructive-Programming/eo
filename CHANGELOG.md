@@ -24,6 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   traversals (eo-circe `JsonTraversal`, `JsoniterTraversal`, `JsoniterInPlaceTraversal`,
   `AvroTraversal`) reject `read` with the same advice instead of a missing `applyDynamic`.
 
+### Fixed
+
+- **core: a `null` success no longer throws `MatchError` in `Conditional`.** `fold`,
+  `Conditional.rebuildWith` and the `Applicative`'s `map2` told success apart with a type test on
+  the abstract value type, which erases to `isInstanceOf[Object]` and is false for `null`. A `null`
+  written value (Avro writes `None` as `null`, so `vulcan` codecs return one for `Option` fields)
+  threw `MatchError(null)` from `toEither`, `toOption`, `getOrElse`, `map` and every write built on
+  them. `Rejection` is now the only type test; anything else, `null` included, is a success.
+  Binary compatible with 2.0.0. `fold`, `getOrElse` and `rebuildWith` are `inline`: code compiled
+  against 2.0.0 that calls them directly keeps the old test until it is recompiled; `toEither`,
+  `toOption`, `map` and eo's own optics are fixed by the new jar alone.
+
 ## [2.0.0] - 2026-12-11
 
 **Binary-breaking: recompile against this release.** 2.0.0 renames the artifacts (`cats-eo*` →
