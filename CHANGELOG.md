@@ -40,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reconfigured the decoder under the outer one. A nested call now runs on its own encoder or
   decoder and reader; the outermost call keeps the cached ones, so the usual call allocates no more
   than before.
+- **generics: `lens[S]` on a type alias.** `lens[Alias](_.field)`, where `Alias` names a case class
+  (`type Click = Message[Data, Meta]`), failed to compile with "'field' is not a field of … Known
+  fields: ." — the macro read the case fields of the alias's own symbol, which has none. `lens` and
+  the single-hop field selectors of the format modules (`.field(_.x)`, `.fields(_.a, _.b)`) now
+  follow aliases first; opaque types stay opaque. Binary compatible with 2.0.0.
 
 ## [2.0.0] - 2026-12-11
 

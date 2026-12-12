@@ -196,3 +196,9 @@ package object samples:
   object CompanionLens:
     val a = lens[CompanionLens](_.a)
     val ab = lens[CompanionLens](_.a, _.b)
+
+  // A type alias of a case class, plain and applied: `lens[Alias](...)` must read the aliased
+  // class's fields (the macro used to read the alias symbol's, which has none).
+  final case class Box[A, B](first: A, second: B, third: Int)
+  type PersonAlias = Person
+  type Box2 = Box[Int, String]
