@@ -418,6 +418,12 @@ private[avro] object AvroBinaryCursor:
       * buffer to its old sink, which is `out`), prefixing the next result with them. So every
       * encode first flushes what an aborted write left behind, THEN resets `out` — a no-op flush
       * when the previous write finished.
+      *
+      * '''Not reentrant.''' One write at a time per thread: a write started on this thread while
+      * another one is in progress — an `IndexedRecord.get` or a logical-type `Conversion` that
+      * encodes through this module while apache-avro reads it — resets `out` and the encoder under
+      * the outer write, and the outer result comes back corrupted. Encode nested values before the
+      * outer write, not from inside it.
       */
     def write(datum: Any, schema: Schema): Array[Byte] =
       encoder.flush()
