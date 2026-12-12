@@ -394,11 +394,12 @@ private[avro] object AvroBinaryCursor:
     * the bulk of the allocation gap reported in issue #119 over hand-written producers.
     *
     * '''Rebind, not rebuild:''' `EncoderFactory.binaryEncoder(out, reuse)` reconfigures a
-    * `BufferedBinaryEncoder` in place — position reset to 0, same 2 KB buffer (only replaced when
-    * the factory buffer size changes) — so steady-state writes allocate exactly the returned
-    * `toByteArray` result. The writer cache is keyed per `Schema` like the read cache is keyed per
-    * schema pair; `GenericDatumWriter` is mutable and NOT thread-safe, hence the `ThreadLocal` —
-    * the same reason [[DatumReaders.cache]] exists.
+    * `BufferedBinaryEncoder` in place — same 2 KB buffer (only replaced when the factory buffer
+    * size changes), position back to 0 once any leftover bytes are flushed (see [[write]]) — so
+    * steady-state writes allocate exactly the returned `toByteArray` result. The writer cache is
+    * keyed per `Schema` like the read cache is keyed per schema pair; `GenericDatumWriter` is
+    * mutable and NOT thread-safe, hence the `ThreadLocal` — the same reason [[DatumReaders.cache]]
+    * exists.
     *
     * '''Lifetime caveat (same as [[DatumReaders]]):''' the writer map has no eviction — it grows by
     * one entry per distinct schema written on the thread. Producers write one schema repeatedly, so
@@ -411,12 +412,15 @@ private[avro] object AvroBinaryCursor:
     private var encoder: BinaryEncoder = EncoderFactory.get().binaryEncoder(out, null)
     private val cache = new HashMap[Schema, GenericDatumWriter[Any]]()
 
-    /** Encode `datum` (of `schema` shape) to a fresh, detached `Array[Byte]`. Safe against a
-      * mid-write throw by ordering, not by state: `out` is reset at the START of every encode and
-      * the previous result was already copied out by `toByteArray`, so dirty bytes from an aborted
-      * write are never observable.
+    /** Encode `datum` (of `schema` shape) to a fresh, detached `Array[Byte]`. A write that throws
+      * partway leaves its bytes in the ENCODER's buffer, not only in `out`: rebinding would flush
+      * them into `out` after the reset (`BufferedBinaryEncoder.configure` flushes a non-empty
+      * buffer to its old sink, which is `out`), prefixing the next result with them. So every
+      * encode first flushes what an aborted write left behind, THEN resets `out` — a no-op flush
+      * when the previous write finished.
       */
     def write(datum: Any, schema: Schema): Array[Byte] =
+      encoder.flush()
       out.reset()
       encoder = EncoderFactory.get().binaryEncoder(out, encoder)
       cache

@@ -24,6 +24,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   traversals (eo-circe `JsonTraversal`, `JsoniterTraversal`, `JsoniterInPlaceTraversal`,
   `AvroTraversal`) reject `read` with the same advice instead of a missing `applyDynamic`.
 
+### Fixed
+
+- **avro: a failed binary write no longer corrupts the next one on the same thread.** The
+  per-thread encoder that `AvroCodec.encodeRecord` / `encodeValue` and every eo-avro byte write
+  share (#119) kept the bytes of a write that threw partway (a `null` in a non-null field, a value
+  of the wrong runtime type) and emitted them in front of the next write's bytes: a valid record
+  came back as `<stale prefix> ++ <record>`. Each write now flushes what an aborted write left in
+  the encoder before resetting its output. Same allocation per write (568 B/op in
+  `AvroEncodeRouteBench.eo_encodeValue`); binary compatible with 2.0.0.
+
 ## [2.0.0] - 2026-12-11
 
 **Binary-breaking: recompile against this release.** 2.0.0 renames the artifacts (`cats-eo*` →
