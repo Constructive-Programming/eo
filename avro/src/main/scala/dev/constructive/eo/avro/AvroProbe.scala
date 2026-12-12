@@ -395,7 +395,10 @@ object AvroProbe extends AvroProbeLowPriority:
 
   /** CODEC BOUNDARY — see [[encodeRecord]]. */
   private def encodeValue(codec: AvroCodec[?], value: Any): Option[Any] =
-    try codec.asInstanceOf[AvroCodec[Any]].encode(value).fold(_ => None, Some(_))
+    try
+      AvroCodec
+        .nonNull(codec.asInstanceOf[AvroCodec[Any]].encode(value))
+        .fold(_ => None, v => Some(AvroCodec.toDatum(v)))
     catch case NonFatal(_) => None
 
   /** Exactly one slot may qualify: more than one is an ambiguous signal (a field written to two

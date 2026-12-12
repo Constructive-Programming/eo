@@ -26,18 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **core: a `null` success no longer throws `MatchError` in `Conditional`.** `fold`,
-  `Conditional.rebuildWith` and the `Applicative`'s `map2` told success apart with a type test on
-  the abstract value type, which erases to `isInstanceOf[Object]` and is false for `null`. A `null`
-  written value (Avro writes `None` as `null`, so `vulcan` codecs return one for `Option` fields)
-  threw `MatchError(null)` from `toEither`, `toOption`, `getOrElse`, `map` and every write built on
-  them. `Rejection` is now the only type test; anything else, `null` included, is a success.
-  Binary compatible with 2.0.0. `fold`, `getOrElse`, `rebuildWith` and `map2` are `inline`, so
-  the old test is copied into every jar compiled against 2.0.0 that calls them, eo's own modules
-  included (eo-avro, eo-circe, eo-jsoniter, eo-laws: an `AvroPrism` write of a vulcan `None` still
-  throws if only eo core is bumped). The fix is complete once every eo-* module is on 2.0.1 and
-  code that calls those methods directly is recompiled; `toEither`, `toOption` and `map` are fixed
-  by the new eo core jar alone.
+- **avro: writing `None` no longer throws `MatchError(null)`.** Avro's runtime model encodes
+  `None` (and any `null`-typed value) as JVM `null`, so a vulcan or kindlings codec for an `Option`
+  returned a `null` success from `AvroCodec.encode`, and `Conditional` (which holds no `null`)
+  threw on it: an optic write of `None` to an optional field, `AvroCodec.encodeValue(None)` and the
+  JSON `render` face all failed. Avro's null is now the value `AvroCodec.AvroNull`: eo-avro's codecs
+  return it, the optics and `encodeValue` read a `null` from any other codec as `AvroNull`, and it
+  becomes `null` again only where the value goes to apache-avro or is rendered as JSON. Code that
+  calls `codec.encode` directly gets `AvroNull` where it used to get `null`. Binary compatible with
+  2.0.0.
 - **generics: `lens[S]` on a type alias.** `lens[Alias](_.field)`, where `Alias` names a case class
   (`type Click = Message[Data, Meta]`), failed to compile with "'field' is not a field of … Known
   fields: ." — the macro read the case fields of the alias's own symbol, which has none. `lens` and

@@ -59,19 +59,6 @@ class ConditionalWriteSpec extends Specification:
     (a, b).mapN(_ + _).toEither === Left(NonEmptyChain("a", "b"))
   }
 
-  "null is a success value (Avro writes None as null), never a MatchError" >> {
-    val n: Conditional[String, String | Null] = null
-    val one: Conditional[String, Int] = 1
-    (n.isRejected must beFalse)
-      .and(n.fold(_ => "rejected", v => s"ok:$v") === "ok:null")
-      .and(n.toEither === Right(null))
-      .and(n.toOption === Some(null))
-      .and((n.getOrElse("else"): Any) === null)
-      .and(n.map(_ == null) === true)
-      .and(Conditional.rebuildWith(n)(v => s"built:$v") === "built:null")
-      .and((n, one).mapN((v, i) => s"$v$i") === "null1")
-  }
-
   "Rejection equality compares failures" >> {
     new Rejection(NonEmptyChain.one(1)) === new Rejection(NonEmptyChain.one(1))
   }

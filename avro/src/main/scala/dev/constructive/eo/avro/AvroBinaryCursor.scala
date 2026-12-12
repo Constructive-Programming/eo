@@ -438,7 +438,7 @@ private[avro] object AvroBinaryCursor:
     * (issue #119); the returned array is always freshly copied.
     */
   private[avro] def writeDatum(datum: Any, schema: Schema): Array[Byte] =
-    writeCache.get().write(datum, schema)
+    writeCache.get().write(AvroCodec.toDatum(datum), schema)
 
   /** Read a `ByteBuffer`'s remaining bytes without disturbing its position — how a `bytes` field
     * arrives in the generic runtime model. Shared by the bridges' structural walks (`AvroJson` /
