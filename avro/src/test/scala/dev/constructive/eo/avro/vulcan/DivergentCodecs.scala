@@ -186,3 +186,7 @@ object RPair:
   given VCodec[RPair] = VCodec.record("RPair", "eo.hazard") { f =>
     (f("beta_name", _.beta), f("alpha_name", _.alpha)).mapN((b, a) => RPair(a, b))
   }
+
+// ---- type aliases of the divergent shapes: an alias parent must resolve like its case class ----
+type PairAlias = Pair
+type SnakeAlias = SnakeComputed

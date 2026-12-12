@@ -302,7 +302,7 @@ private[avro] object AvroPrismMacro:
     */
   private def declIndexOf[A: Type](name: String)(using q: Quotes): Int =
     import quotes.reflect.*
-    TypeRepr.of[A].typeSymbol.caseFields.indexWhere(_.name == name)
+    TypeRepr.of[A].dealiasKeepOpaques.typeSymbol.caseFields.indexWhere(_.name == name)
 
   /** `A`'s case-field names in declaration order (`Nil` when `A` isn't a case class — a NamedTuple
     * parent, say). Emitted as a compile-time literal list beside the declaration index so
@@ -311,7 +311,7 @@ private[avro] object AvroPrismMacro:
     */
   private def caseNamesOf[A: Type](using q: Quotes): List[String] =
     import quotes.reflect.*
-    TypeRepr.of[A].typeSymbol.caseFields.map(_.name)
+    TypeRepr.of[A].dealiasKeepOpaques.typeSymbol.caseFields.map(_.name)
 
   /** Summon `AvroCodec[B]` with a caller-supplied error message. */
   private def summonCodec[B: Type](

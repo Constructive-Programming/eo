@@ -202,3 +202,4 @@ package object samples:
   final case class Box[A, B](first: A, second: B, third: Int)
   type PersonAlias = Person
   type Box2 = Box[Int, String]
+  type RoseAlias = Rose
