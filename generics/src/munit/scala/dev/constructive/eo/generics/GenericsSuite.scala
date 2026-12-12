@@ -31,6 +31,7 @@ import dev.constructive.eo.generics.samples.{
   PlateT,
   Pong,
   Rose,
+  RoseAlias,
   Shape,
   Stm,
   Tree,
@@ -617,5 +618,25 @@ class GenericsSuite extends munit.DisciplineSuite:
     assertEquals(
       lens[Box2](_.first, _.third).replace((first = 5, third = 6))(b),
       lens[Box[Int, String]](_.first, _.third).replace((first = 5, third = 6))(b),
+    )
+  }
+
+  // covers: plate on a type alias reads, walks and rebuilds the aliased case class's children.
+  test("plate on a type alias sees the aliased case class's children") {
+    import dev.constructive.eo.optics.Plated
+    given Plated[RoseAlias] = plate[RoseAlias]
+    val r: RoseAlias = Rose(
+      1,
+      Some(Rose(2, None, Nil, Vector.empty)),
+      List(Rose(3, None, Nil, Vector(Rose(4, None, Nil, Vector.empty)))),
+      Vector(Rose(5, None, Nil, Vector.empty)),
+    )
+    assertEquals(Plated.children(r).map(_.label), List(2, 3, 5))
+    assertEquals(Plated.universe(r).map(_.label), List(1, 2, 3, 4, 5))
+    assertEquals(
+      Plated
+        .universe(Plated.transform[RoseAlias](n => n.copy(label = n.label * 10))(r))
+        .map(_.label),
+      List(10, 20, 30, 40, 50),
     )
   }
