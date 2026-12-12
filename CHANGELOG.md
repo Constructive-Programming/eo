@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   throws if only eo core is bumped). The fix is complete once every eo-* module is on 2.0.1 and
   code that calls those methods directly is recompiled; `toEither`, `toOption` and `map` are fixed
   by the new eo core jar alone.
+- **generics: `lens[S]` on a type alias.** `lens[Alias](_.field)`, where `Alias` names a case class
+  (`type Click = Message[Data, Meta]`), failed to compile with "'field' is not a field of … Known
+  fields: ." — the macro read the case fields of the alias's own symbol, which has none. `lens` and
+  the single-hop field selectors of the format modules (`.field(_.x)`, `.fields(_.a, _.b)`) now
+  follow aliases first; opaque types stay opaque. Binary compatible with 2.0.0.
 
 ## [2.0.0] - 2026-12-11
 
