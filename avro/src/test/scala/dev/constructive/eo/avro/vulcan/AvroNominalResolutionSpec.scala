@@ -123,6 +123,59 @@ class AvroNominalResolutionSpec extends Specification:
       .and(after("beta") === "BETA0")
   }
 
+  // ---- cell 7b: the same shapes through a TYPE ALIAS of the parent ---------
+  // The macros read the parent's case fields; an alias has none of its own, so they must look
+  // through it, or resolution falls back to the declaration index: the wrong slot here.
+
+  private val aliasBytes = encodeBytes(Pair("ALPHA0", "BETA0"))
+
+  /** The read saw `seen` and the write moved exactly the slots it named. */
+  private def aimed(read: Option[Any], seen: Any)(
+      written: Conditional[AvroFailure, Array[Byte]],
+      alpha: String,
+      beta: String,
+  ) =
+    (read must beSome(seen))
+      .and(
+        slots(written.accepted, summon[AvroCodec[Pair]].schema) === Map(
+          "alpha" -> alpha,
+          "beta" -> beta
+        )
+      )
+
+  "an alias parent resolves `.field`, selectDynamic and `.fields` by name, not position" >> {
+    import RPairNt.given
+    val field = codecPrism[PairAlias].field(_.alpha)
+    val dynamic = codecPrism[PairAlias].alpha
+    val both = codecPrism[PairAlias].fields(_.alpha, _.beta)
+    val pair: RPairNt.AB = (alpha = "ALPHA0", beta = "BETA0")
+    aimed(field.getOption(aliasBytes), "ALPHA0")(field.replace("A1")(aliasBytes), "A1", "BETA0")
+      .and(
+        aimed(dynamic.getOption(aliasBytes), "ALPHA0")(
+          dynamic.replace("A2")(aliasBytes),
+          "A2",
+          "BETA0"
+        )
+      )
+      .and(
+        aimed(both.getOption(aliasBytes), pair)(
+          both.replace((alpha = "A3", beta = "B3"): RPairNt.AB)(aliasBytes),
+          "A3",
+          "B3",
+        )
+      )
+  }
+
+  "an alias parent resolves a snake_case schema with a computed field" >> {
+    val optic = codecPrism[SnakeAlias].field(_.landingPageId)
+    val bytes = encodeBytes(SnakeComputed("c0", 7L))
+    (optic.getOption(bytes) must beSome(7L))
+      .and(
+        slots(optic.replace(8L)(bytes).accepted, summon[AvroCodec[SnakeComputed]].schema) ===
+          Map("click_id" -> "c0", "computed" -> "c0!", "landing_page_id" -> "8")
+      )
+  }
+
   // ---- cell 8: snake_case schema PLUS a computed field ----------------
   // No literal Scala name survives, so exact-name matching alone sends this to the wrong slot.
 

@@ -142,8 +142,13 @@ final private class HearthPlateMacro(q: Quotes) extends HearthMacro(q):
         s"plate[${Type.prettyPrint[S]}]: expected a case class, enum, sealed hierarchy, or union type."
       )
 
+    // A non-union `S` is matched as the type it names: an alias's own symbol has no case fields,
+    // so the product walk would find no children (and the rebuild no parameters) on it.
     def dispatch[R: Type](s: Expr[S], gen: BranchGen[R])(using Quotes): Expr[R] =
-      if isUnion then unionChain[S, R](branches, s, gen) else branch[S, R](s, gen)
+      if isUnion then unionChain[S, R](branches, s, gen)
+      else
+        TypeRepr.of[S].dealiasKeepOpaques.asType match
+          case '[d] => branch[d, R](s.asExprOf[d], gen)
 
     val childrenGen = new BranchGen[Children[S]]:
       def product[W: Type](b: Branch[W])(using Quotes) = productChildren[S, W](b._2, sTpe)
