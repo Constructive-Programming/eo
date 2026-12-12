@@ -48,7 +48,9 @@ trait AvroCodec[A]:
     *
     * '''SPI contract.''' Report a refusal as a rejection, never by throwing: the optics turn it
     * into [[AvroFailure.EncodeRefused]] and refuse the write. A `Rejection` is never a legitimate
-    * encoded value.
+    * encoded value. Avro's null value (how `None` encodes) is [[AvroCodec.AvroNull]], never `null`:
+    * a `Conditional` holds no `null`. eo-avro's own codecs return it, and the optics read a `null`
+    * from any other codec as `AvroNull` too.
     */
   def encode(a: A): Conditional[Throwable, Any]
 
@@ -68,6 +70,19 @@ object AvroCodec:
     */
   given default: AvroConfig = AvroConfig()
 
+  /** Avro's null value as [[AvroCodec.encode]] returns it (an encoded `None`, a `null`-typed
+    * field). apache-avro's runtime model writes `null` there, but a `Conditional` holds no `null`;
+    * eo-avro turns it back into `null` only where it hands the value to apache-avro or renders it.
+    */
+  object AvroNull:
+    override def toString: String = "AvroNull"
+
+  /** A runtime value as an encode's success: `null` is [[AvroNull]]. */
+  private[avro] def nonNull[T](v: T): T = if v == null then AvroNull.asInstanceOf[T] else v
+
+  /** An encoded value as apache-avro's runtime model takes it: [[AvroNull]] is `null`. */
+  private[avro] def toDatum(v: Any): Any = if v == AvroNull then null else v
+
   /** Combine kindlings' derived `AvroEncoder[A]` / `AvroDecoder[A]` / `AvroSchemaFor[A]` into a
     * single [[AvroCodec]]. Each kindlings typeclass is summoned independently, so this works
     * whether the user has hand-written one of the sides or used kindlings' macro derivation for
@@ -82,10 +97,10 @@ object AvroCodec:
       val schema: Schema = sf.schema
       // The boundary with kindlings' throwing encoder: its one catch.
       def encode(a: A): Conditional[Throwable, Any] =
-        try enc.encode(a)
+        try nonNull(enc.encode(a))
         catch case NonFatal(t) => Conditional.reject(t)
       def decodeEither(any: Any): Either[Throwable, A] =
-        try Right(dec.decode(any))
+        try Right(dec.decode(toDatum(any)))
         catch case NonFatal(t) => Left(t)
 
   // ---- Serialization boundary (apache-avro binary / JSON) ------------
@@ -181,16 +196,14 @@ object AvroCodec:
     * codec's own is [[AvroFailure.EncodeFailed]] too (its first cause).
     */
   def encodeValue[A](value: A)(using codec: AvroCodec[A]): Either[AvroFailure, Array[Byte]] =
-    codec
-      .encode(value)
+    nonNull(codec.encode(value))
       .fold(es => Left(AvroFailure.EncodeFailed(es.head)), encodeRecord(_, codec.schema))
 
   /** The codec's encode for a standalone value (no path to name): a refusal is
     * [[AvroFailure.EncodeFailed]], one per cause.
     */
   private[avro] def encodeOrReject[A](value: A)(using codec: AvroCodec[A]): Written[Any] =
-    codec
-      .encode(value)
+    nonNull(codec.encode(value))
       .fold(es => Conditional.rejectAll(es.map(AvroFailure.EncodeFailed(_))), identity)
 
   /** The typed codec diagonal shared by the JSON bridges: tear `S` (parsed by `parse`) into a typed
@@ -207,7 +220,7 @@ object AvroCodec:
           case Right(a) => Right(a)
           case Left(_)  => Left(render(value))
       ,
-      a => encodeOrReject(a).map(render),
+      a => encodeOrReject(a).map(v => render(toDatum(v))),
     )
 
   /** Resolve an `IndexedRecord | Array[Byte] | String` input to a parsed `IndexedRecord`, threading

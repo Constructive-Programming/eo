@@ -5,6 +5,7 @@ package vulcan
 import cats.syntax.all.*
 
 import circe.AvroJson
+import AvroSpecFixtures.Transaction
 
 // Top-level so the vulcan record codec and the derived prisms see a plain classfile.
 case class Combo(name: String, size: Long, active: Boolean)
@@ -13,6 +14,16 @@ given VCodec[Combo] =
   VCodec.record(name = "Combo", namespace = "dev.constructive.eo.avro.vulcan") { fb =>
     (fb("name", _.name), fb("size", _.size), fb("active", _.active)).mapN(Combo.apply)
   }
+
+// An optional field: vulcan (like Avro) encodes `None` as the null value.
+case class Maybe(name: String, n: Option[Int])
+
+object Maybe:
+
+  given VCodec[Maybe] =
+    VCodec.record(name = "Maybe", namespace = "dev.constructive.eo.avro.vulcan") { fb =>
+      (fb("name", _.name), fb("n", _.n)).mapN(Maybe.apply)
+    }
 
 class AvroVulcanSpec extends Specification:
 
@@ -62,5 +73,39 @@ class AvroVulcanSpec extends Specification:
     "collapse the issue-#73 decode-or-throw sites onto the AvroJson diagonals" in {
       val rec = summon[AvroCodec[Combo]].encode(original).accepted.asInstanceOf[IndexedRecord]
       AvroJson.recordPrism[Combo].getOption(rec) must beSome(original)
+    }
+  }
+
+  "Avro's null value (an encoded None)" should {
+
+    val bytes = AvroCodec.encodeValue(Maybe("ada", Some(1))).toOption.get
+
+    "write through an optional field, from the vulcan bridge and from kindlings" in {
+      val viaVulcan = codecPrism[Maybe].field(_.n).replace(None)(bytes).accepted
+      val tx = AvroCodec.encodeValue(Transaction("t", Some(5L))).toOption.get
+      val viaKindlings = codecPrism[Transaction].field(_.amount).replace(None)(tx).accepted
+      (codecPrism[Maybe].getOption(viaVulcan) must beSome(Maybe("ada", None)))
+        .and(codecPrism[Transaction].getOption(viaKindlings) must beSome(Transaction("t", None)))
+    }
+
+    "encode standalone, to bytes and to JSON" in {
+      val none: Option[Int] = None
+      (AvroCodec.encodeValue(none).map(_.toSeq) must beRight(Seq[Byte](0)))
+        .and(AvroJson.render[Option[Int]].get(none).toEither must beRight(io.circe.Json.Null))
+    }
+
+    "is a success of the codec's own encode, and decodes back" in {
+      val codec = summon[AvroCodec[Option[Int]]]
+      codec.encode(None).toEither.flatMap(codec.decodeEither) must beRight(None)
+    }
+
+    "from a hand-written codec that returns null, still writes" in {
+      val kindlings = AvroCodec.derived[Option[Int]]
+      val raw: AvroCodec[Option[Int]] = new AvroCodec[Option[Int]]:
+        val schema = kindlings.schema
+        def encode(a: Option[Int]): Conditional[Throwable, Any] = a.fold(null)(identity)
+        def decodeEither(any: Any) = kindlings.decodeEither(any)
+      val written = codecPrism[Maybe].field(_.n)(using raw).replace(None)(bytes).accepted
+      codecPrism[Maybe].getOption(written) must beSome(Maybe("ada", None))
     }
   }

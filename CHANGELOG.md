@@ -26,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **avro: writing `None` no longer throws `MatchError(null)`.** Avro's runtime model encodes
+  `None` (and any `null`-typed value) as JVM `null`, so a vulcan or kindlings codec for an `Option`
+  returned a `null` success from `AvroCodec.encode`, and `Conditional` (which holds no `null`)
+  threw on it: an optic write of `None` to an optional field, `AvroCodec.encodeValue(None)` and the
+  JSON `render` face all failed. Avro's null is now the value `AvroCodec.AvroNull`: eo-avro's codecs
+  return it, the optics and `encodeValue` read a `null` from any other codec as `AvroNull`, and it
+  becomes `null` again only where the value goes to apache-avro or is rendered as JSON. Code that
+  calls `codec.encode` directly gets `AvroNull` where it used to get `null`. Binary compatible with
+  2.0.0.
 - **generics: `lens[S]` on a type alias.** `lens[Alias](_.field)`, where `Alias` names a case class
   (`type Click = Message[Data, Meta]`), failed to compile with "'field' is not a field of … Known
   fields: ." — the macro read the case fields of the alias's own symbol, which has none. `lens` and

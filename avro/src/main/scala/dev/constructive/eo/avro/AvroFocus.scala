@@ -56,7 +56,7 @@ sealed abstract private[avro] class AvroFocus[A](
     */
   final private[avro] def encode(a: A): Written[Any] =
     AvroFocus.refusedAt(terminalStep)(
-      try codec.encode(a)
+      try AvroCodec.nonNull(codec.encode(a))
       catch case NonFatal(t) => Conditional.reject(t)
     )
 

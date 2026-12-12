@@ -66,7 +66,7 @@ trait JsonBridge[J]:
     * @group optic
     */
   def render[A](using AvroCodec[A]): Getter[A, Conditional[AvroFailure, J]] =
-    new Getter(a => AvroCodec.encodeOrReject(a).map(valueToJson))
+    new Getter(a => AvroCodec.encodeOrReject(a).map(v => valueToJson(AvroCodec.toDatum(v))))
 
 end JsonBridge
 
