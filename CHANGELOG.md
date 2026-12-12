@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   traversals (eo-circe `JsonTraversal`, `JsoniterTraversal`, `JsoniterInPlaceTraversal`,
   `AvroTraversal`) reject `read` with the same advice instead of a missing `applyDynamic`.
 
+### Fixed
+
+- **generics: `lens[S]` on a type alias.** `lens[Alias](_.field)`, where `Alias` names a case class
+  (`type Click = Message[Data, Meta]`), failed to compile with "'field' is not a field of … Known
+  fields: ." — the macro read the case fields of the alias's own symbol, which has none. `lens` and
+  the single-hop field selectors of the format modules (`.field(_.x)`, `.fields(_.a, _.b)`) now
+  follow aliases first; opaque types stay opaque. Binary compatible with 2.0.0.
+
 ## [2.0.0] - 2026-12-11
 
 **Binary-breaking: recompile against this release.** 2.0.0 renames the artifacts (`cats-eo*` →

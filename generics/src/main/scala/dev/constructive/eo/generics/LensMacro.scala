@@ -73,7 +73,8 @@ final private class HearthLensMacro(q: Quotes) extends HearthMacro(q):
         // `quotes.reflect`'s `caseFields` reads the class symbol directly; Hearth's
         // `cc.caseFields` enumerates members through `Type.companionObject`, which forces the
         // companion while a `val` in that companion is still having its type inferred (issue #171).
-        val knownFields: List[String] = TypeRepr.of[S].typeSymbol.caseFields.map(_.name)
+        val knownFields: List[String] =
+          TypeRepr.of[S].dealiasKeepOpaques.typeSymbol.caseFields.map(_.name)
 
         // Resolve every selector to a field name (position threaded through for error messages).
         val resolved: List[(Int, String)] =
@@ -104,7 +105,7 @@ final private class HearthLensMacro(q: Quotes) extends HearthMacro(q):
       selector: Expr[S => Any],
       fieldName: String,
   ): Expr[Optic[S, S, ?, ?, ?]] =
-    val sTpe = TypeRepr.of[S]
+    val sTpe = TypeRepr.of[S].dealiasKeepOpaques
     val focusSym = sTpe.typeSymbol.caseFields.find(_.name == fieldName).getOrElse {
       report.errorAndAbort(
         s"lens[${Type.prettyPrint[S]}]: internal error -- field '$fieldName' not"
@@ -329,7 +330,7 @@ final private class HearthLensMacro(q: Quotes) extends HearthMacro(q):
   private def multiPrelude[S: Type](
       selectedNames: List[String]
   ): (TypeRepr, List[Symbol], List[Symbol], List[TypeRepr]) =
-    val sTpe = TypeRepr.of[S]
+    val sTpe = TypeRepr.of[S].dealiasKeepOpaques
     val allFieldSyms: List[Symbol] = sTpe.typeSymbol.caseFields
     val syms: List[Symbol] = selectedNames.map { name =>
       allFieldSyms.find(_.name == name).getOrElse {
