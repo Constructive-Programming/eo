@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   came back as `<stale prefix> ++ <record>`. Each write now flushes what an aborted write left in
   the encoder before resetting its output. Same allocation per write (568 B/op in
   `AvroEncodeRouteBench.eo_encodeValue`); binary compatible with 2.0.0.
+- **avro: an encode or decode nested in another on the same thread no longer corrupts the outer
+  one.** The same per-thread plumbing (#119) was shared by a write or read started while another
+  was in progress on the thread — an `IndexedRecord.get` that encodes through eo-avro, or a
+  logical-type `Conversion` that decodes through it — so the nested call reset the encoder or
+  reconfigured the decoder under the outer one. A nested call now runs on its own encoder or
+  decoder and reader; the outermost call keeps the cached ones, so the usual call allocates no more
+  than before.
 
 ## [2.0.0] - 2026-12-11
 

@@ -2,8 +2,10 @@ package dev.constructive.eo
 package avro
 
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import org.apache.avro.generic.GenericDatumWriter
 import org.apache.avro.io.EncoderFactory
+import org.apache.avro.{Conversion, LogicalType, LogicalTypes}
 
 /** Encode-path reuse in [[AvroBinaryCursor.writeDatum]] — the per-thread `BinaryEncoder` the module
   * rebinds on every write (issue #119). A write that throws partway leaves bytes in the encoder's
@@ -32,10 +34,15 @@ class AvroEncoderReuseSpec extends Specification with ScalaCheck:
       new UnsupportedOperationException
     )
 
-  private def freshEncode(datum: GenericRecord): Array[Byte] =
+  /** A fresh, independent encoding: its own stream, encoder and writer, under `data`'s model. */
+  private def freshEncode(
+      datum: GenericRecord,
+      under: Schema = schema,
+      data: GenericData = GenericData.get(),
+  ): Array[Byte] =
     val out = new ByteArrayOutputStream()
     val enc = EncoderFactory.get().binaryEncoder(out, null)
-    new GenericDatumWriter[GenericRecord](schema).write(datum, enc)
+    new GenericDatumWriter[GenericRecord](under, data).write(datum, enc)
     enc.flush()
     out.toByteArray
 
@@ -45,6 +52,68 @@ class AvroEncoderReuseSpec extends Specification with ScalaCheck:
     val failed = encode(record(poison, null)).isLeft
     val good = record(n, s)
     failed && encode(good).map(_.toSeq) == Right(freshEncode(good).toSeq)
+  }
+
+  private val envelopeSchema: Schema = new Schema.Parser().parse(
+    """{"type":"record","name":"Envelope","namespace":"eo.encoder.reuse.test",
+      | "fields":[{"name":"id","type":"long"},{"name":"payload","type":"bytes"}]}""".stripMargin
+  )
+
+  /** An `Envelope` whose `payload` is encoded by the module itself, on the same thread, while the
+    * outer write is in progress: apache-avro reads it through `get(1)` mid-write.
+    */
+  final private class ReentrantEnvelope(id: Long, inner: GenericRecord) extends IndexedRecord:
+    def getSchema: Schema = envelopeSchema
+    def put(i: Int, v: Any): Unit = throw new UnsupportedOperationException
+
+    def get(i: Int): AnyRef =
+      if i == 0 then java.lang.Long.valueOf(id)
+      else java.nio.ByteBuffer.wrap(AvroCodec.encodeRecord(inner, schema).toOption.get)
+
+  "a write nested in another write on the same thread leaves the outer one intact" >> forAll {
+    (id: Long, n: Long, s: String) =>
+      val inner = record(n, s)
+      val expected = new GenericData.Record(envelopeSchema)
+      expected.put("id", id)
+      expected.put("payload", java.nio.ByteBuffer.wrap(freshEncode(inner)))
+      AvroCodec.encodeRecord(ReentrantEnvelope(id, inner), envelopeSchema).map(_.toSeq) ==
+        Right(freshEncode(expected, envelopeSchema).toSeq)
+  }
+
+  // A nested READ: a logical-type conversion that decodes through the module while apache-avro
+  // reads the outer record (registered for this spec's own logical type only).
+  private val nestedType = "eo-nested-decode-test"
+  LogicalTypes.register(nestedType, (_: Schema) => new LogicalType(nestedType))
+  GenericData
+    .get()
+    .addLogicalTypeConversion(new Conversion[IndexedRecord]:
+      def getConvertedType: Class[IndexedRecord] = classOf[IndexedRecord]
+      def getLogicalTypeName: String = nestedType
+      override def fromBytes(b: ByteBuffer, s: Schema, t: LogicalType): IndexedRecord =
+        val bytes = new Array[Byte](b.remaining)
+        b.duplicate.get(bytes)
+        AvroCodec.decodeRecord(bytes, schema).toOption.get)
+
+  private val nestedEnvelopeSchema: Schema = new Schema.Parser().parse(
+    s"""{"type":"record","name":"NestedEnvelope","namespace":"eo.encoder.reuse.test",
+      | "fields":[{"name":"id","type":"long"},
+      |           {"name":"payload","type":{"type":"bytes","logicalType":"$nestedType"}},
+      |           {"name":"tail","type":"long"}]}""".stripMargin
+  )
+
+  "a read nested in another read on the same thread leaves the outer one intact" >> forAll {
+    (id: Long, n: Long, s: String, tail: Long) =>
+      val raw = new GenericData.Record(nestedEnvelopeSchema)
+      raw.put("id", id)
+      raw.put("payload", ByteBuffer.wrap(freshEncode(record(n, s))))
+      raw.put("tail", tail)
+      // a GenericData without the conversion: the raw payload bytes go out as they are
+      val bytes = freshEncode(raw, nestedEnvelopeSchema, new GenericData())
+      AvroCodec.decodeRecord(bytes, nestedEnvelopeSchema) match
+        case Right(r: GenericRecord) =>
+          r.get("id") == id && r.get("tail") == tail &&
+          recordsEqual(r.get("payload").asInstanceOf[IndexedRecord], record(n, s))
+        case _ => false
   }
 
   "a failed write never leaks its buffered bytes into the next write on the thread" >> {
