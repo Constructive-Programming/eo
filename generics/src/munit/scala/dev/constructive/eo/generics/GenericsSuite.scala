@@ -6,12 +6,15 @@ import scala.language.implicitConversions
 import cats.data.Chain
 import dev.constructive.eo.generics.samples.{
   Beacon,
+  Box,
+  Box2,
   CompanionLens,
   Employee,
   Expr,
   LTree,
   Lang,
   Person,
+  PersonAlias,
   Ping,
   PlateArr,
   PlateBind,
@@ -600,4 +603,19 @@ class GenericsSuite extends munit.DisciplineSuite:
   test("lens derived in the companion with an inferred val type") {
     assertEquals(CompanionLens.a.get(CompanionLens(1, "x")), 1)
     assertEquals(CompanionLens.ab.get(CompanionLens(1, "x")), (a = 1, b = "x"))
+  }
+
+  // covers: lens on a type alias (plain and applied) — single, multi and full-cover selectors
+  //   compile and agree with the same lens spelled on the case class.
+  test("lens on a type alias derives the aliased case class's lens") {
+    val p = Person("ada", 36)
+    val b: Box2 = Box(1, "x", 2)
+    assertEquals(lens[PersonAlias](_.age).replace(37)(p), ageL.replace(37)(p))
+    assertEquals(lens[PersonAlias](_.name, _.age).get(p), personNameAgeIso.get(p))
+    assertEquals(lens[Box2](_.second).replace("y")(b), Box(1, "y", 2))
+    assertEquals(lens[Box2](_.third, _.first).get(b), (third = 2, first = 1))
+    assertEquals(
+      lens[Box2](_.first, _.third).replace((first = 5, third = 6))(b),
+      lens[Box[Int, String]](_.first, _.third).replace((first = 5, third = 6))(b),
+    )
   }

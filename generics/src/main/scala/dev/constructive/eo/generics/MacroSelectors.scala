@@ -53,7 +53,7 @@ object MacroSelectors:
     */
   def requireCaseField[A: Type](using Quotes)(who: String, name: String): Unit =
     import quotes.reflect.*
-    val known = TypeRepr.of[A].typeSymbol.caseFields.map(_.name)
+    val known = TypeRepr.of[A].dealiasKeepOpaques.typeSymbol.caseFields.map(_.name)
     if known.nonEmpty && !known.contains(name) then
       report.errorAndAbort(
         s"$who: '$name' is not a case field of ${Type.show[A]}."
@@ -161,7 +161,7 @@ object MacroSelectors:
     val name: String = nameE.value.getOrElse {
       report.errorAndAbort(s"$who: field name must be a compile-time string literal.")
     }
-    val aTpe = TypeRepr.of[A]
+    val aTpe = TypeRepr.of[A].dealiasKeepOpaques
     val cases = aTpe.typeSymbol.caseFields
     val fieldSym = cases.find(_.name == name).getOrElse {
       val available =
@@ -237,7 +237,7 @@ object MacroSelectors:
           + " (for one selector, use .field(_.x) instead)."
       )
 
-    val aTpe = TypeRepr.of[A]
+    val aTpe = TypeRepr.of[A].dealiasKeepOpaques
     val caseFields = aTpe.typeSymbol.caseFields
 
     if caseFields.isEmpty then
