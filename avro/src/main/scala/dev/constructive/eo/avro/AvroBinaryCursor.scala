@@ -262,14 +262,20 @@ private[avro] object AvroBinaryCursor:
     out.write(bytes, plan.array.end, bytes.length - plan.array.end)
     out.toByteArray
 
-  /** Per-thread reusable `BinaryDecoder` — `null` until a thread's first binary decode. Passed as
-    * the `reuse` argument to `DecoderFactory.binaryDecoder`, which returns the same instance
-    * reconfigured onto the new byte range, so a thread allocates a decoder only once. `null`-safe:
-    * a `null` reuse makes apache-avro allocate a fresh decoder (the first-call path). Shared by
-    * both [[DatumReaders]] instances — the decoder is datum-type-agnostic.
+  /** Per-thread reusable read plumbing, shared by both [[DatumReaders]] instances (the decoder is
+    * datum-type-agnostic). `decoder` is `null` until the thread's first binary decode; it is passed
+    * as the `reuse` argument to `DecoderFactory.binaryDecoder`, which returns the same instance
+    * reconfigured onto the new byte range, so a thread allocates a decoder only once. `busy` marks
+    * a decode in progress on the thread: a decode nested in it (a logical-type `Conversion` that
+    * decodes through this module while apache-avro reads) must not reconfigure the decoder the
+    * outer one is reading from.
     */
-  private val binaryDecoderCache: ThreadLocal[BinaryDecoder | Null] =
-    new ThreadLocal()
+  final private class ReadPlumbing:
+    var decoder: BinaryDecoder | Null = null
+    var busy: Boolean = false
+
+  private val readPlumbing: ThreadLocal[ReadPlumbing] =
+    ThreadLocal.withInitial(() => new ReadPlumbing)
 
   /** THE module's binary read — every binary Avro decode (the `AvroCodec` root-payload helpers, the
     * slice decodes below, the circe-bridge parses in `AvroJson`) funnels through [[read]] on one of
@@ -311,7 +317,9 @@ private[avro] object AvroBinaryCursor:
       * `writer`. With `threadLocalStorage` (the default everywhere except an opted-out
       * `ConfluentWire` optic) the thread's cached reader and reusable `BinaryDecoder` are used,
       * decoding straight from the array (no `ByteArrayInputStream`); without it, a fresh reader and
-      * decoder are allocated per call.
+      * decoder are allocated per call. A decode nested in another one on the same thread (a
+      * logical-type `Conversion` that decodes through this module) also takes the fresh path, so it
+      * never reconfigures the decoder or the reader the outer decode is using.
       *
       * Datum reuse (`read(reuse, …)`) is deliberately NOT used: apache-avro aliases the reused
       * record's mutable `Utf8` / bytes / fixed buffers, which would corrupt any caller that retains
@@ -327,17 +335,20 @@ private[avro] object AvroBinaryCursor:
         reader: Schema,
         threadLocalStorage: Boolean,
     ): D =
-      if threadLocalStorage then
-        val decoder =
-          DecoderFactory.get().binaryDecoder(bytes, from, len, binaryDecoderCache.get())
-        binaryDecoderCache.set(decoder)
-        cache
-          .get()
-          .computeIfAbsent((writer, reader), k => new GenericDatumReader[D](k._1, k._2))
-          .read(null, decoder)
-      else
+      val plumbing = if threadLocalStorage then readPlumbing.get() else null
+      if plumbing == null || plumbing.busy then
         new GenericDatumReader[D](writer, reader)
           .read(null, DecoderFactory.get().binaryDecoder(bytes, from, len, null))
+      else
+        plumbing.busy = true
+        try
+          val decoder = DecoderFactory.get().binaryDecoder(bytes, from, len, plumbing.decoder)
+          plumbing.decoder = decoder
+          cache
+            .get()
+            .computeIfAbsent((writer, reader), k => new GenericDatumReader[D](k._1, k._2))
+            .read(null, decoder)
+        finally plumbing.busy = false
 
     /** Whole-payload curried form of [[read]] (thread-local storage) — the parse step behind the
       * bridges' byte optics (`AvroJson` / `AvroJsoniter` diagonals and `bytesToJson`), shared here
@@ -382,7 +393,7 @@ private[avro] object AvroBinaryCursor:
   private[avro] val leaves = new DatumReaders[Any]
 
   /** Per-thread reusable binary-write plumbing — [[writeDatum]]'s engine, the write mirror of the
-    * [[DatumReaders]] reader cache + [[binaryDecoderCache]] decoder on the read side (issue #119).
+    * [[DatumReaders]] reader cache + [[readPlumbing]] decoder on the read side (issue #119).
     *
     * '''Why cache at all:''' every whole-record and leaf write funnels through [[writeDatum]]. Its
     * first form allocated a fresh `ByteArrayOutputStream` (32-byte start — a multi-KB payload
@@ -394,11 +405,12 @@ private[avro] object AvroBinaryCursor:
     * the bulk of the allocation gap reported in issue #119 over hand-written producers.
     *
     * '''Rebind, not rebuild:''' `EncoderFactory.binaryEncoder(out, reuse)` reconfigures a
-    * `BufferedBinaryEncoder` in place — position reset to 0, same 2 KB buffer (only replaced when
-    * the factory buffer size changes) — so steady-state writes allocate exactly the returned
-    * `toByteArray` result. The writer cache is keyed per `Schema` like the read cache is keyed per
-    * schema pair; `GenericDatumWriter` is mutable and NOT thread-safe, hence the `ThreadLocal` —
-    * the same reason [[DatumReaders.cache]] exists.
+    * `BufferedBinaryEncoder` in place — same 2 KB buffer (only replaced when the factory buffer
+    * size changes), position back to 0 once any leftover bytes are flushed (see [[write]]) — so
+    * steady-state writes allocate exactly the returned `toByteArray` result. The writer cache is
+    * keyed per `Schema` like the read cache is keyed per schema pair; `GenericDatumWriter` is
+    * mutable and NOT thread-safe, hence the `ThreadLocal` — the same reason [[DatumReaders.cache]]
+    * exists.
     *
     * '''Lifetime caveat (same as [[DatumReaders]]):''' the writer map has no eviction — it grows by
     * one entry per distinct schema written on the thread. Producers write one schema repeatedly, so
@@ -411,19 +423,48 @@ private[avro] object AvroBinaryCursor:
     private var encoder: BinaryEncoder = EncoderFactory.get().binaryEncoder(out, null)
     private val cache = new HashMap[Schema, GenericDatumWriter[Any]]()
 
-    /** Encode `datum` (of `schema` shape) to a fresh, detached `Array[Byte]`. Safe against a
-      * mid-write throw by ordering, not by state: `out` is reset at the START of every encode and
-      * the previous result was already copied out by `toByteArray`, so dirty bytes from an aborted
-      * write are never observable.
+    /** A write on this thread is in progress. */
+    private var busy = false
+
+    /** Encode `datum` (of `schema` shape) to a fresh, detached `Array[Byte]` that never holds bytes
+      * of another write. Two ways another write's bytes could get in:
+      *
+      *   - '''A write that threw partway''' leaves its bytes in the ENCODER's buffer, not only in
+      *     `out`: rebinding would flush them into `out` after the reset
+      *     (`BufferedBinaryEncoder.configure` flushes a non-empty buffer to its old sink, which is
+      *     `out`), prefixing the next result with them. So every encode first flushes what an
+      *     aborted write left behind, THEN resets `out` — a no-op flush when the previous write
+      *     finished.
+      *   - '''A write nested in this one''' on the same thread — an `IndexedRecord.get` or a
+      *     logical-type `Conversion` that encodes through this module while apache-avro reads it —
+      *     would reset `out` and the encoder under the outer write. A nested write runs on its own
+      *     stream, encoder and writer instead ([[fresh]]); only the outermost write uses the cached
+      *     plumbing, so the usual write allocates nothing more.
       */
     def write(datum: Any, schema: Schema): Array[Byte] =
-      out.reset()
-      encoder = EncoderFactory.get().binaryEncoder(out, encoder)
-      cache
-        .computeIfAbsent(schema, s => new GenericDatumWriter[Any](s))
-        .write(datum, encoder)
-      encoder.flush()
-      out.toByteArray
+      if busy then fresh(datum, schema)
+      else
+        busy = true
+        try
+          encoder.flush()
+          out.reset()
+          encoder = EncoderFactory.get().binaryEncoder(out, encoder)
+          cache
+            .computeIfAbsent(schema, s => new GenericDatumWriter[Any](s))
+            .write(datum, encoder)
+          encoder.flush()
+          out.toByteArray
+        finally busy = false
+
+    /** The pre-#119 write: its own stream, encoder and writer, sharing nothing with the cached
+      * ones.
+      */
+    private def fresh(datum: Any, schema: Schema): Array[Byte] =
+      val bytes = new ByteArrayOutputStream()
+      val enc = EncoderFactory.get().binaryEncoder(bytes, null)
+      new GenericDatumWriter[Any](schema).write(datum, enc)
+      enc.flush()
+      bytes.toByteArray
 
   end DatumWriters
 
