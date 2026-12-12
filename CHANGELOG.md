@@ -32,9 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written value (Avro writes `None` as `null`, so `vulcan` codecs return one for `Option` fields)
   threw `MatchError(null)` from `toEither`, `toOption`, `getOrElse`, `map` and every write built on
   them. `Rejection` is now the only type test; anything else, `null` included, is a success.
-  Binary compatible with 2.0.0. `fold`, `getOrElse` and `rebuildWith` are `inline`: code compiled
-  against 2.0.0 that calls them directly keeps the old test until it is recompiled; `toEither`,
-  `toOption`, `map` and eo's own optics are fixed by the new jar alone.
+  Binary compatible with 2.0.0. `fold`, `getOrElse`, `rebuildWith` and `map2` are `inline`, so
+  the old test is copied into every jar compiled against 2.0.0 that calls them, eo's own modules
+  included (eo-avro, eo-circe, eo-jsoniter, eo-laws: an `AvroPrism` write of a vulcan `None` still
+  throws if only eo core is bumped). The fix is complete once every eo-* module is on 2.0.1 and
+  code that calls those methods directly is recompiled; `toEither`, `toOption` and `map` are fixed
+  by the new eo core jar alone.
 
 ## [2.0.0] - 2026-12-11
 
