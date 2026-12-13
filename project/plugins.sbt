@@ -1,4 +1,4 @@
-addSbtPlugin("org.scoverage" % "sbt-scoverage" % "2.4.4")
+addSbtPlugin("org.scoverage" % "sbt-scoverage" % "2.4.5")
 addSbtPlugin("pl.project13.scala" % "sbt-jmh" % "0.4.8")
 
 // `sbt-stryker4s` drives mutation testing. Mutation testing was
