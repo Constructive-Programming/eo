@@ -14,6 +14,7 @@ import optics.{Lens, Optional}
 case class Address(street: String, zip: Int)
 case class Job(title: String, office: Option[Address])
 case class Person(name: String, address: Address, work: Option[Address], previous: Option[Job])
+type AddressAlias = Address
 
 object Fixtures:
   import SparkEncoders.given

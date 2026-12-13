@@ -28,6 +28,8 @@ object JsonSpecFixtures:
   object Person:
     given Codec.AsObject[Person] = KindlingsCodecAsObject.derived
 
+  type PersonAlias = Person
+
   case class Order(name: String)
 
   object Order:

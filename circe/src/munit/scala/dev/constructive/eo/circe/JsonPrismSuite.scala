@@ -434,3 +434,27 @@ class JsonPrismSuite extends munit.DisciplineSuite:
     assertEquals(strictEach.transform(identity)(people), ageMissing)
     assertEquals(strictEach.create(nt)(people), ageMissing)
   }
+
+  // covers: a type-alias parent — `.field`, selectDynamic and `.fields` resolve and write like the
+  //   case class, on a document whose keys are NOT in declaration order.
+  test("an alias parent: .field, selectDynamic and .fields behave like the case class") {
+    val doc = Json.obj(
+      "address" -> Address("elm", 1).asJson,
+      "age" -> Json.fromInt(36),
+      "name" -> Json.fromString("ada"),
+    )
+    assertEquals(codecPrism[PersonAlias].field(_.age).getOption(doc), Some(36))
+    assertEquals(codecPrism[PersonAlias].age.getOption(doc), Some(36))
+    assertEquals(
+      codecPrism[PersonAlias].fields(_.name, _.age).getOption(doc),
+      Some((name = "ada", age = 36): NameAge),
+    )
+    assertEquals(
+      codecPrism[PersonAlias].field(_.age).replace(37)(doc),
+      codecPrism[Person].field(_.age).replace(37)(doc),
+    )
+    assertEquals(
+      codecPrism[PersonAlias].fields(_.name, _.age).replace((name = "bo", age = 1): NameAge)(doc),
+      codecPrism[Person].fields(_.name, _.age).replace((name = "bo", age = 1): NameAge)(doc),
+    )
+  }

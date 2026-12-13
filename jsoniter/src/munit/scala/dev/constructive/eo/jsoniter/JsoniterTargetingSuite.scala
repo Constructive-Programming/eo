@@ -48,10 +48,24 @@ class JsoniterTargetingSuite extends munit.DisciplineSuite:
     .targeting(using arbUserBytes, summon[Arbitrary[String]], summon[Cogen[String]]),
   )
 
+  // covers: a type-alias parent — `.field` reads and writes the named key, on a document whose
+  //   keys are NOT in declaration order.
+  test("an alias parent: .field reads and writes the named key") {
+    val doc = """{"age":3,"name":"ada"}""".getBytes("UTF-8")
+    val optic = JsoniterPrism[TargetUserAlias](ConditionalMode.Strict).field(_.name)
+    assertEquals(optic.getOption(doc), Some("ada"))
+    assertEquals(
+      optic.replace("bo")(doc).toOption.map(readFromArray[TargetUser](_)),
+      Some(TargetUser("bo", 3)),
+    )
+  }
+
 /** Fixture for [[JsoniterTargetingSuite]] — top level so `JsonCodecMaker.make` derives a codec for
   * a plain product type.
   */
 final case class TargetUser(name: String, age: Int)
+
+type TargetUserAlias = TargetUser
 
 object TargetUser:
   given JsonValueCodec[TargetUser] = JsonCodecMaker.make

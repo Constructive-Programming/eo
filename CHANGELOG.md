@@ -26,11 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **generics: `lens[S]` on a type alias.** `lens[Alias](_.field)`, where `Alias` names a case class
-  (`type Click = Message[Data, Meta]`), failed to compile with "'field' is not a field of … Known
-  fields: ." — the macro read the case fields of the alias's own symbol, which has none. `lens` and
-  the single-hop field selectors of the format modules (`.field(_.x)`, `.fields(_.a, _.b)`) now
-  follow aliases first; opaque types stay opaque. Binary compatible with 2.0.0.
+- **generics, avro, spark: macros on a type alias read the aliased case class.** The macros read
+  a type's case fields from its symbol, and an alias's own symbol has none (`type Click =
+  Message[Data, Meta]`). `lens[Alias](_.field)` failed to compile ("'field' is not a field of …
+  Known fields: ."); `plate[Alias]` compiled but found no children, so `transform` / `universe` /
+  `rewrite` never descended; `SparkEncoders.derived[Alias]` built a struct with no columns; and the
+  format modules' `.field` / `.fields` / `selectDynamic` on an alias parent did not compile. Every
+  one of these now follows aliases first, and resolves schema fields by name as on the case class;
+  opaque types stay opaque. Binary compatible with 2.0.0.
 
 ## [2.0.0] - 2026-12-11
 

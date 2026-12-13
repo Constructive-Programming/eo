@@ -29,6 +29,12 @@ class ColumnPathSpec extends Specification with Discipline:
 
   private def normalized(plan: String): String = plan.replaceAll("#\\d+", "#")
 
+  "SparkEncoders.derived on a type alias has the case class's columns" >> {
+    SparkEncoders
+      .derived[AddressAlias]
+      .schema === summon[org.apache.spark.sql.catalyst.encoders.AgnosticEncoder[Address]].schema
+  }
+
   "ColumnOptics.path on Spark Connect" should {
 
     "derive a Total path (Lens + Lens) and match the hand-composed optics" >> {
