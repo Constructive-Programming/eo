@@ -1,6 +1,7 @@
 package dev.constructive.eo.avro.vulcan
 
-import _root_.vulcan.Codec as VCodec
+import _root_.vulcan.{AvroError, Codec as VCodec}
+import cats.data.NonEmptyChain
 import dev.constructive.eo.avro.AvroCodec
 import dev.constructive.eo.data.Conditional
 import org.apache.avro.Schema
@@ -116,3 +117,26 @@ object AvroVulcan:
   */
 given vulcanAvroCodec[A](using VCodec[A]): AvroCodec[A] =
   AvroVulcan.codec[A].fold(e => throw e, identity)
+
+extension [A](codec: AvroCodec[A])
+
+  /** `codec` as a `vulcan.Codec[A]` (issue #211), the eo → vulcan direction of [[AvroVulcan]]: for
+    * vulcan records, fs2-kafka serdes or anything else that demands a vulcan codec.
+    *
+    * Avro's null leaves as apache-avro's `null` ([[AvroCodec.AvroNull.toDatum]]); a refused encode
+    * or a failed decode becomes a `Left(AvroError)` whose message joins every failure's message
+    * (its `toString` when the message is `null`). vulcan's `AvroError` takes no cause, so the
+    * original `Throwable`s are lost. The datum vulcan hands `decode` passes through unchanged,
+    * `null` for Avro's null. Explicit, not a given: a reverse given beside [[vulcanAvroCodec]]
+    * would turn every summon into a round trip through both bridges.
+    */
+  def asVulcan: VCodec[A] =
+    VCodec.instance[Any, A](
+      Right(codec.schema),
+      a =>
+        codec.encode(a).fold(es => Left(avroError(es)), v => Right(AvroCodec.AvroNull.toDatum(v))),
+      (datum, _) => codec.decodeEither(datum).left.map(e => avroError(NonEmptyChain.one(e)))
+    )
+
+private def avroError(failures: NonEmptyChain[Throwable]): AvroError =
+  AvroError(failures.iterator.map(e => Option(e.getMessage).getOrElse(e.toString)).mkString("; "))
