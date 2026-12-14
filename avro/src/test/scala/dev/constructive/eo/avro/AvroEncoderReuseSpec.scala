@@ -83,16 +83,20 @@ class AvroEncoderReuseSpec extends Specification with ScalaCheck:
   // A nested READ: a logical-type conversion that decodes through the module while apache-avro
   // reads the outer record (registered for this spec's own logical type only).
   private val nestedType = "eo-nested-decode-test"
-  LogicalTypes.register(nestedType, (_: Schema) => new LogicalType(nestedType))
-  GenericData
-    .get()
-    .addLogicalTypeConversion(new Conversion[IndexedRecord]:
-      def getConvertedType: Class[IndexedRecord] = classOf[IndexedRecord]
-      def getLogicalTypeName: String = nestedType
-      override def fromBytes(b: ByteBuffer, s: Schema, t: LogicalType): IndexedRecord =
-        val bytes = new Array[Byte](b.remaining)
-        b.duplicate.get(bytes)
-        AvroCodec.decodeRecord(bytes, schema).toOption.get)
+  decodesThrough(nestedType, schema)
+
+  /** Registers logical type `name` with a conversion that decodes its bytes under `into`. */
+  private def decodesThrough(name: String, into: => Schema): Unit =
+    LogicalTypes.register(name, (_: Schema) => new LogicalType(name))
+    GenericData
+      .get()
+      .addLogicalTypeConversion(new Conversion[IndexedRecord]:
+        def getConvertedType: Class[IndexedRecord] = classOf[IndexedRecord]
+        def getLogicalTypeName: String = name
+        override def fromBytes(b: ByteBuffer, s: Schema, t: LogicalType): IndexedRecord =
+          val bytes = new Array[Byte](b.remaining)
+          b.duplicate.get(bytes)
+          AvroCodec.decodeRecord(bytes, into).toOption.get)
 
   private val nestedEnvelopeSchema: Schema = new Schema.Parser().parse(
     s"""{"type":"record","name":"NestedEnvelope","namespace":"eo.encoder.reuse.test",
@@ -114,6 +118,44 @@ class AvroEncoderReuseSpec extends Specification with ScalaCheck:
           r.get("id") == id && r.get("tail") == tail &&
           recordsEqual(r.get("payload").asInstanceOf[IndexedRecord], record(n, s))
         case _ => false
+  }
+
+  // A read nested under the SAME schema instance, with apache-avro's fast reader off: there every
+  // `GenericDatumReader` of one (writer, reader) pair on a thread shares one `ResolvingDecoder`
+  // from avro's static per-thread cache, so the nested read must not use that one.
+  private val selfType = "eo-nested-self-decode-test"
+  decodesThrough(selfType, nodeSchema)
+
+  private lazy val nodeSchema: Schema = new Schema.Parser().parse(
+    s"""{"type":"record","name":"Node","namespace":"eo.encoder.reuse.test",
+      | "fields":[{"name":"id","type":"long"},
+      |           {"name":"child","type":["null",{"type":"bytes","logicalType":"$selfType"}]},
+      |           {"name":"tail","type":"long"}]}""".stripMargin
+  )
+
+  private def node(id: Long, child: Array[Byte] | Null, tail: Long): Array[Byte] =
+    val r = new GenericData.Record(nodeSchema)
+    r.put("id", id)
+    r.put("child", if child == null then null else ByteBuffer.wrap(child))
+    r.put("tail", tail)
+    freshEncode(r, nodeSchema, new GenericData())
+
+  "a read nested under the same schema, with avro's fast reader off, leaves the outer one intact" >> {
+    val data = GenericData.get()
+    val fast = data.isFastReaderEnabled
+    data.setFastReaderEnabled(false): Unit
+    try
+      AvroCodec.decodeRecord(node(1, node(2, null, 3), 4), nodeSchema) must beRight(
+        beLike[IndexedRecord] {
+          case r: GenericRecord =>
+            val child = r.get("child").asInstanceOf[GenericRecord]
+            (r.get("id") === 1L)
+              .and(r.get("tail") === 4L)
+              .and(child.get("id") === 2L)
+              .and(child.get("tail") === 3L)
+        }
+      )
+    finally data.setFastReaderEnabled(fast): Unit
   }
 
   "a failed write never leaks its buffered bytes into the next write on the thread" >> {

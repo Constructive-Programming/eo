@@ -303,6 +303,27 @@ private[avro] object AvroBinaryCursor:
     * on large pools), and virtual-thread-per-task executors (each task is a fresh thread, so
     * caching only adds ThreadLocal + map overhead to every decode).
     */
+  /** A reader used for one decode, sharing no state with any other reader on the thread. With
+    * apache-avro's fast reader on (the default) a fresh `GenericDatumReader` already shares none.
+    * With it off (`GenericData.setFastReaderEnabled(false)`, `-Dorg.apache.avro.fastread=false`),
+    * every reader of one `(writer, reader)` schema pair on a thread takes the same
+    * `ResolvingDecoder` from avro's static per-thread cache, and reading reconfigures it: a decode
+    * nested under the same schemas would reset the resolver the outer decode is part-way through.
+    * So on that path this reader builds its own.
+    */
+  final private class OneShotReader[D](writer: Schema, reader: Schema)
+      extends GenericDatumReader[D](writer, reader):
+
+    def readOnce(in: Decoder): D =
+      if getData.isFastReaderEnabled then read(null, in)
+      else
+        val resolver = DecoderFactory
+          .get()
+          .resolvingDecoder(Schema.applyAliases(writer, reader), reader, in)
+        val datum = read(null, reader, resolver).asInstanceOf[D]
+        resolver.drain()
+        datum
+
   final private[avro] class DatumReaders[D]:
 
     /** One reader per distinct `(writer, reader)` schema pair, per thread. Keyed on BOTH schemas
@@ -319,7 +340,8 @@ private[avro] object AvroBinaryCursor:
       * decoding straight from the array (no `ByteArrayInputStream`); without it, a fresh reader and
       * decoder are allocated per call. A decode nested in another one on the same thread (a
       * logical-type `Conversion` that decodes through this module) also takes the fresh path, so it
-      * never reconfigures the decoder or the reader the outer decode is using.
+      * never reconfigures the decoder, the reader or the resolver the outer decode is using (see
+      * [[OneShotReader]]).
       *
       * Datum reuse (`read(reuse, …)`) is deliberately NOT used: apache-avro aliases the reused
       * record's mutable `Utf8` / bytes / fixed buffers, which would corrupt any caller that retains
@@ -337,8 +359,8 @@ private[avro] object AvroBinaryCursor:
     ): D =
       val plumbing = if threadLocalStorage then readPlumbing.get() else null
       if plumbing == null || plumbing.busy then
-        new GenericDatumReader[D](writer, reader)
-          .read(null, DecoderFactory.get().binaryDecoder(bytes, from, len, null))
+        new OneShotReader[D](writer, reader)
+          .readOnce(DecoderFactory.get().binaryDecoder(bytes, from, len, null))
       else
         plumbing.busy = true
         try

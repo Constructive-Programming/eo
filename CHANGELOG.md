@@ -37,9 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one.** The same per-thread plumbing (#119) was shared by a write or read started while another
   was in progress on the thread — an `IndexedRecord.get` that encodes through eo-avro, or a
   logical-type `Conversion` that decodes through it — so the nested call reset the encoder or
-  reconfigured the decoder under the outer one. A nested call now runs on its own encoder or
-  decoder and reader; the outermost call keeps the cached ones, so the usual call allocates no more
-  than before.
+  reconfigured the decoder under the outer one. A nested call now runs on its own encoder, or its
+  own decoder and reader, and with apache-avro's fast reader off
+  (`GenericData.setFastReaderEnabled(false)`) its own resolver too: there every reader of one schema
+  pair on a thread shares avro's cached `ResolvingDecoder`. The outermost call keeps the cached
+  plumbing, so the usual call allocates no more than before.
 - **generics: `lens[S]` on a type alias.** `lens[Alias](_.field)`, where `Alias` names a case class
   (`type Click = Message[Data, Meta]`), failed to compile with "'field' is not a field of … Known
   fields: ." — the macro read the case fields of the alias's own symbol, which has none. `lens` and
