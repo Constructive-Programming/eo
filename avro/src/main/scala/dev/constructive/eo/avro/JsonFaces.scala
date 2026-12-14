@@ -66,7 +66,7 @@ trait JsonBridge[J]:
     * @group optic
     */
   def render[A](using AvroCodec[A]): Getter[A, Conditional[AvroFailure, J]] =
-    new Getter(a => AvroCodec.encodeOrReject(a).map(v => valueToJson(AvroCodec.toDatum(v))))
+    new Getter(a => AvroCodec.encodeOrReject(a).map(valueToJson))
 
 end JsonBridge
 
@@ -98,7 +98,7 @@ private[avro] object JsonFaces:
         type X = (Conditional[E, J], W)
       },
       schema: Schema,
-      parse: R => Written[Any],
+      parse: R => Written[Any | Null],
       render: Any => R,
   ) extends Optic[
         J,

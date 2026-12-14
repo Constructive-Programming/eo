@@ -54,9 +54,9 @@ sealed abstract private[avro] class AvroFocus[A](
     * bounded below by `Any`) refuses by throwing; its throw is the same `EncodeRefused` a returned
     * rejection gives, never an exception out of a write.
     */
-  final private[avro] def encode(a: A): Written[Any] =
+  final private[avro] def encode(a: A): Written[Any | Null] =
     AvroFocus.refusedAt(terminalStep)(
-      try AvroCodec.nonNull(codec.encode(a))
+      try codec.encode(a)
       catch case NonFatal(t) => Conditional.reject(t)
     )
 

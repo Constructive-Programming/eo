@@ -32,7 +32,9 @@ final class Rejection[+E](val failures: NonEmptyChain[E]):
   * write is a `rebuild` that returns one.
   *
   * '''Precondition.''' A `Rejection` is never a legitimate value of `T`: success and failure are
-  * told apart by one type test.
+  * told apart by one type test, for `Rejection`. Anything else is a success, `null` included (Avro
+  * writes `None` as `null`), so no success branch may test for `T`: erased, that test is
+  * `isInstanceOf[Object]`, false for `null`.
   */
 opaque type Conditional[+E, +T] >: T = Rejection[E] | T
 
@@ -58,7 +60,7 @@ object Conditional:
   ): Conditional[E, T] =
     b match
       case r: Rejection[E @unchecked] => r
-      case v: B @unchecked            => ok(v)
+      case v                          => ok(v.asInstanceOf[B])
 
   extension [E, T](w: Conditional[E, T])
 
@@ -66,7 +68,7 @@ object Conditional:
     inline def fold[C](inline onRejected: NonEmptyChain[E] => C, inline onOk: T => C): C =
       w match
         case r: Rejection[E @unchecked] => onRejected(r.failures)
-        case v: T @unchecked            => onOk(v)
+        case v                          => onOk(v.asInstanceOf[T])
 
     def isRejected: Boolean = w.isInstanceOf[Rejection[?]]
 
@@ -94,9 +96,9 @@ object Conditional:
       (fa, fb) match
         case (ra: Rejection[E @unchecked], rb: Rejection[E @unchecked]) =>
           new Rejection(ra.failures ++ rb.failures)
-        case (ra: Rejection[E @unchecked], _)   => ra
-        case (_, rb: Rejection[E @unchecked])   => rb
-        case (a: A @unchecked, b: B @unchecked) => f(a, b)
+        case (ra: Rejection[E @unchecked], _) => ra
+        case (_, rb: Rejection[E @unchecked]) => rb
+        case (a, b)                           => f(a.asInstanceOf[A], b.asInstanceOf[B])
 
     override def map[A, B](fa: Conditional[E, A])(f: A => B): Conditional[E, B] = fa.map(f)
 
