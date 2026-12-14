@@ -85,6 +85,19 @@ class DerivedBasisSuite extends munit.FunSuite:
     )
   }
 
+  test("a type alias of a case class derives its basis and folds like the class") {
+    // ChainF's companion holds the Basis for Chain; ChainAlias is the same type, so the alias's own
+    // derivation is checked through compileErrors (a second given would be ambiguous).
+    assertEquals(compileErrors("Basis.derived[ChainF, ChainAlias]"), "")
+    val chain: ChainAlias = Chain(Some(Chain(None, 2)), 1)
+    assertEquals(
+      Schemes
+        .cata[ChainF, ChainAlias, Int](Unfold.algebra(c => c.n + c.next.getOrElse(0)))
+        .get(chain),
+      3
+    )
+  }
+
   test("a case of the type with no case in the functor is a compile error") {
     val errors = compileErrors("Basis.derived[MissingF, Missing]")
     assert(errors.contains("Missing's case B has no case BF (or B)"), errors)
@@ -142,6 +155,8 @@ object JsF:
   given Basis[JsF, Js] = Basis.derived
 
 final case class Chain(next: Option[Chain], n: Int)
+
+type ChainAlias = Chain
 
 final case class ChainF[A](next: Option[A], n: Int)
 

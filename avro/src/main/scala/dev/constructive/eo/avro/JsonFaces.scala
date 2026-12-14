@@ -66,7 +66,9 @@ trait JsonBridge[J]:
     * @group optic
     */
   def render[A](using AvroCodec[A]): Getter[A, Conditional[AvroFailure, J]] =
-    new Getter(a => AvroCodec.encodeOrReject(a).map(valueToJson))
+    new Getter(a =>
+      AvroCodec.encodeOrReject(a).map(v => valueToJson(AvroCodec.AvroNull.toDatum(v)))
+    )
 
 end JsonBridge
 
@@ -115,7 +117,7 @@ private[avro] object JsonFaces:
         case m: Affine.Miss[raw.X @unchecked]              => new Affine.Miss[X](m.fst)
         case h: Affine.Hit[raw.X @unchecked, R @unchecked] =>
           // explicit: `Conditional[AvroFailure, Any]` is `Any`-wide, so `.fold` infers `E = Any`
-          Conditional.fold[AvroFailure, Any](parse(h.b))(
+          Conditional.fold[AvroFailure, Any](AvroCodec.nonNull(parse(h.b)))(
             es => new Affine.Miss[X](Conditional.rejectAll(es)),
             value =>
               new Affine.Hit[X, AvroBytes](h.snd, AvroBinaryCursor.writeDatum(value, schema)),
@@ -128,8 +130,15 @@ private[avro] object JsonFaces:
         identity,
         (at, b) =>
           Conditional.rebuildWith(b)(bytes =>
-            Conditional.rebuildWith(AvroBinaryCursor.leaves.parseOrReject(bytes, schema))(value =>
-              raw.from(new Affine.Hit[raw.X, Conditional[E, R]](at, render(value)))
+            Conditional.rebuildWith(
+              AvroCodec.nonNull(AvroBinaryCursor.leaves.parseOrReject(bytes, schema))
+            )(value =>
+              raw.from(
+                new Affine.Hit[raw.X, Conditional[E, R]](
+                  at,
+                  render(AvroCodec.AvroNull.toDatum(value))
+                )
+              )
             )
           ),
       )

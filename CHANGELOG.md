@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **avro: `AvroCodec.AvroNull`.** Avro's null as an encoded value (see Fixed), and
+  `AvroNull.toDatum(v)`, which turns it back into apache-avro's `null` for code that hands an
+  encode's value to apache-avro directly.
 - **core: the fallible read.** `optic.read(s): Conditional[E, Option[A]]` on every fallible optic
   (miss type `Conditional[E, T]`) whose carrier can miss: `ConditionalOptional`,
   `ConditionalPrism`, their chains, and the single-focus eo-circe / eo-jsoniter / eo-avro optics.
@@ -26,14 +29,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **generics, avro, spark: macros on a type alias read the aliased case class.** The macros read
-  a type's case fields from its symbol, and an alias's own symbol has none (`type Click =
-  Message[Data, Meta]`). `lens[Alias](_.field)` failed to compile ("'field' is not a field of …
+- **avro: a failed binary write no longer corrupts the next one on the same thread.** The
+  per-thread encoder that `AvroCodec.encodeRecord` / `encodeValue` and every eo-avro byte write
+  share (#119) kept the bytes of a write that threw partway (a `null` in a non-null field, a value
+  of the wrong runtime type) and emitted them in front of the next write's bytes: a valid record
+  came back as `<stale prefix> ++ <record>`. Each write now flushes what an aborted write left in
+  the encoder before resetting its output. Same allocation per write (568 B/op in
+  `AvroEncodeRouteBench.eo_encodeValue`); binary compatible with 2.0.0.
+- **avro: an encode or decode nested in another on the same thread no longer corrupts the outer
+  one.** The same per-thread plumbing (#119) was shared by a write or read started while another
+  was in progress on the thread — an `IndexedRecord.get` that encodes through eo-avro, or a
+  logical-type `Conversion` that decodes through it — so the nested call reset the encoder or
+  reconfigured the decoder under the outer one. A nested call now runs on its own encoder, or its
+  own decoder and reader, and with apache-avro's fast reader off
+  (`GenericData.setFastReaderEnabled(false)`) its own resolver too: there every reader of one schema
+  pair on a thread shares avro's cached `ResolvingDecoder`. The outermost call keeps the cached
+  plumbing, so the usual call allocates no more than before.
+- **core: `Conditional` refuses `null` with a clear error.** A `null` success used to throw
+  `MatchError(null)` from `fold`, `toEither`, `toOption`, `getOrElse`, `map`, `rebuildWith` and
+  `map2`: the success branch is a type test on the value type, which erases to
+  `isInstanceOf[Object]` and is false for `null`. `null` is not a valid `T` (the type cannot tell a
+  `null` success from nothing without an unchecked cast), so every success branch now throws
+  `IllegalArgumentException("Conditional prohibits null as a valid T: …")` instead. A Java API whose
+  values may be `null` maps them to a value of its own at the boundary, as eo-avro now does. Binary
+  compatible with 2.0.0.
+- **avro: writing `None` works.** apache-avro's runtime value for Avro's null (an encoded `None`,
+  a `null`-typed field) is JVM `null`, so a vulcan or kindlings codec for an `Option` returned a
+  `null` success and every write of `None` threw: the byte face, the `.record` and `.json` faces,
+  `AvroCodec.encodeValue`, `render`, and the circe and jsoniter `.avro` faces on a nullable focus
+  (read and write). Avro's null is now the value `AvroCodec.AvroNull`: eo-avro's codecs return it,
+  eo-avro reads a `null` from any other codec or from apache-avro's reader as `AvroNull`, and turns
+  it back into `null` wherever the value leaves eo (the binary writer, the record it is spliced
+  into, the JSON renderers, `decodeEither`). '''Behaviour change:''' code that hands
+  `codec.encode(v)`'s value to apache-avro itself (`GenericRecordBuilder.set("n",
+  codec.encode(None))`, `GenericDatumWriter.write`) now gets `AvroNull` there and fails with
+  "Unknown datum type …AvroNull$"; convert it with `AvroCodec.AvroNull.toDatum`.
+- **generics, schemes, avro, spark: macros on a type alias read the aliased case class.** The
+  macros read a type's case fields from its symbol, and an alias's own symbol has none (`type Click
+  = Message[Data, Meta]`). `lens[Alias](_.field)` failed to compile ("'field' is not a field of …
   Known fields: ."); `plate[Alias]` compiled but found no children, so `transform` / `universe` /
-  `rewrite` never descended; `SparkEncoders.derived[Alias]` built a struct with no columns; and the
-  format modules' `.field` / `.fields` / `selectDynamic` on an alias parent did not compile. Every
-  one of these now follows aliases first, and resolves schema fields by name as on the case class;
-  opaque types stay opaque. Binary compatible with 2.0.0.
+  `rewrite` never descended; `Basis.derived` on an alias failed to compile ("… has no case
+  AliasF"), and `Schemes.cata` / `ana` over an alias fell back to the unfused runtime scheme;
+  `SparkEncoders.derived[Alias]` built a struct with no columns; and `selectDynamic` on an alias
+  parent in the format modules did not compile. `.field` / `.fields` on an alias parent compiled,
+  but skipped the case-class resolution and used the literal Scala name, so a snake_case schema's
+  field was not found. Every one of these now follows aliases first: an alias parent resolves its
+  schema fields exactly as its case class does (probe, then all-or-nothing name match, then
+  position), including that rule's limit, a partly-named schema whose case class has no probe
+  falls back to position. Opaque types stay opaque. Binary compatible with 2.0.0.
 
 ## [2.0.0] - 2026-12-11
 

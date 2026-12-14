@@ -32,11 +32,19 @@ final class Rejection[+E](val failures: NonEmptyChain[E]):
   * write is a `rebuild` that returns one.
   *
   * '''Precondition.''' A `Rejection` is never a legitimate value of `T`: success and failure are
-  * told apart by one type test.
+  * told apart by one type test. Neither is `null`: the success branch is a type test on `T`, which
+  * erases to `isInstanceOf[Object]` and is false for `null`, so every success branch first refuses
+  * a `null` with an `IllegalArgumentException` (a broken precondition, not a write failure). A Java
+  * API whose values may be `null` maps it to a value of its own at the boundary, as eo-avro does
+  * with `AvroCodec.AvroNull`.
   */
 opaque type Conditional[+E, +T] >: T = Rejection[E] | T
 
 object Conditional:
+
+  /** The message of the `IllegalArgumentException` a `null` success raises. */
+  inline val NullRefused =
+    "Conditional prohibits null as a valid T: map a nullable value to a value of its own first"
 
   /** A refused write with one failure. */
   inline def reject[E](e: E): Conditional[E, Nothing] = new Rejection(NonEmptyChain.one(e))
@@ -58,6 +66,7 @@ object Conditional:
   ): Conditional[E, T] =
     b match
       case r: Rejection[E @unchecked] => r
+      case null                       => throw new IllegalArgumentException(NullRefused)
       case v: B @unchecked            => ok(v)
 
   extension [E, T](w: Conditional[E, T])
@@ -66,6 +75,7 @@ object Conditional:
     inline def fold[C](inline onRejected: NonEmptyChain[E] => C, inline onOk: T => C): C =
       w match
         case r: Rejection[E @unchecked] => onRejected(r.failures)
+        case null                       => throw new IllegalArgumentException(NullRefused)
         case v: T @unchecked            => onOk(v)
 
     def isRejected: Boolean = w.isInstanceOf[Rejection[?]]
@@ -96,6 +106,7 @@ object Conditional:
           new Rejection(ra.failures ++ rb.failures)
         case (ra: Rejection[E @unchecked], _)   => ra
         case (_, rb: Rejection[E @unchecked])   => rb
+        case (null, _) | (_, null)              => throw new IllegalArgumentException(NullRefused)
         case (a: A @unchecked, b: B @unchecked) => f(a, b)
 
     override def map[A, B](fa: Conditional[E, A])(f: A => B): Conditional[E, B] = fa.map(f)

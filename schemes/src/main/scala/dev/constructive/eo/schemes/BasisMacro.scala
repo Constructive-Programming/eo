@@ -72,7 +72,10 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
           case Some(e) => children(e)
           case None    =>
             if CaseClass.parse[a].toOption.isDefined then
-              List(Case(t.typeSymbol.name, t, false, fieldsOf(t, role)))
+              // Hearth's parse follows an alias; the name and fields must too (an alias's own
+              // symbol has no case fields)
+              val d = t.dealiasKeepOpaques
+              List(Case(d.typeSymbol.name, d, false, fieldsOf(d, role)))
             else fail(s"$role ${sh(t)} is neither a sealed type nor a case class")
 
   /** `t` reached through its owners' paths instead of their `this`: a case's type as Hearth lists
@@ -104,7 +107,8 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
         case _          => fail(s"no value for ${sh(c.tpe)}")
     case _ => fail(s"no value for ${sh(c.tpe)}")
 
-  protected def fieldsOf(c: TypeRepr, role: String): List[(String, TypeRepr)] =
+  protected def fieldsOf(c0: TypeRepr, role: String): List[(String, TypeRepr)] =
+    val c = c0.dealiasKeepOpaques
     val cls = c.typeSymbol
     if cls.primaryConstructor.paramSymss.count(!_.exists(_.isTypeParam)) > 1 then
       fail(s"${cls.name} in $role has more than one parameter list")
