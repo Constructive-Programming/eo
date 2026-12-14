@@ -107,19 +107,26 @@ class AvroVulcanSpec extends Specification:
         .and(AvroJson.render[Option[Int]].get(none).toEither must beRight(io.circe.Json.Null))
     }
 
-    "is a success of the codec's own encode, and decodes back, for vulcan and kindlings" in {
+    "is AvroNull from the codec's own encode, decodes back, and toDatum gives avro's null" in {
       val vulcan = summon[AvroCodec[Option[Int]]]
-      (vulcan.encode(None).toEither.flatMap(vulcan.decodeEither) must beRight(None))
+      val none = vulcan.encode(None).toEither
+      val record = new org.apache.avro.generic.GenericRecordBuilder(summon[AvroCodec[Maybe]].schema)
+        .set("name", "ada")
+        .set("n", none.map(AvroCodec.AvroNull.toDatum).toOption.get)
+        .build()
+      (none must beRight(AvroCodec.AvroNull))
+        .and(none.flatMap(vulcan.decodeEither) must beRight(None))
         .and(
           kindlingsLong.encode(None).toEither.flatMap(kindlingsLong.decodeEither) must beRight(None)
         )
+        .and(AvroCodec.encodeRecord(record, record.getSchema).isRight must beTrue)
     }
 
     "from a hand-written codec that returns null, still writes" in {
       val kindlings = AvroCodec.derived[Option[Int]]
       val raw: AvroCodec[Option[Int]] = new AvroCodec[Option[Int]]:
         val schema = kindlings.schema
-        def encode(a: Option[Int]): Conditional[Throwable, Any | Null] = a.fold(null)(identity)
+        def encode(a: Option[Int]): Conditional[Throwable, Any] = a.fold(null)(identity)
         def decodeEither(any: Any) = kindlings.decodeEither(any)
       val written = codecPrism[Maybe].field(_.n)(using raw).replace(None)(bytes).accepted
       codecPrism[Maybe].getOption(written) must beSome(Maybe("ada", None))

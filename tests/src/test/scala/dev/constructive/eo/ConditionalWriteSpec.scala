@@ -59,17 +59,25 @@ class ConditionalWriteSpec extends Specification:
     (a, b).mapN(_ + _).toEither === Left(NonEmptyChain("a", "b"))
   }
 
-  "null is a success value (Avro writes None as null), never a MatchError" >> {
+  "null is not a value of T: every success branch refuses it with IllegalArgumentException" >> {
     val n: Conditional[String, String | Null] = null
     val one: Conditional[String, Int] = 1
+    def refused(run: => Any) =
+      scala.util.Try(run).failed.toOption must beSome(
+        beLike[Throwable] {
+          case e: IllegalArgumentException =>
+            e.getMessage must contain("Conditional prohibits null")
+        }
+      )
     (n.isRejected must beFalse)
-      .and(n.fold(_ => "rejected", v => s"ok:$v") === "ok:null")
-      .and(n.toEither === Right(null))
-      .and(n.toOption === Some(null))
-      .and((n.getOrElse("else"): Any) === null)
-      .and(n.map(_ == null) === true)
-      .and(Conditional.rebuildWith(n)(v => s"built:$v") === "built:null")
-      .and((n, one).mapN((v, i) => s"$v$i") === "null1")
+      .and(refused(n.fold(_ => "rejected", v => s"ok:$v")))
+      .and(refused(n.toEither))
+      .and(refused(Conditional.toOption(n)))
+      .and(refused(n.getOrElse("else")))
+      .and(refused(n.map(_ == null)))
+      .and(refused(Conditional.rebuildWith(n)(v => s"built:$v")))
+      .and(refused((n, one).mapN((v, i) => s"$v$i")))
+      .and(refused((one, n).mapN((i, v) => s"$i$v")))
   }
 
   "Rejection equality compares failures" >> {

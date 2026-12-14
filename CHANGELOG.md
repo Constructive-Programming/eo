@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **avro: `AvroCodec.AvroNull`.** Avro's null as an encoded value (see Fixed), and
+  `AvroNull.toDatum(v)`, which turns it back into apache-avro's `null` for code that hands an
+  encode's value to apache-avro directly.
 - **core: the fallible read.** `optic.read(s): Conditional[E, Option[A]]` on every fallible optic
   (miss type `Conditional[E, T]`) whose carrier can miss: `ConditionalOptional`,
   `ConditionalPrism`, their chains, and the single-focus eo-circe / eo-jsoniter / eo-avro optics.
@@ -42,22 +45,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`GenericData.setFastReaderEnabled(false)`) its own resolver too: there every reader of one schema
   pair on a thread shares avro's cached `ResolvingDecoder`. The outermost call keeps the cached
   plumbing, so the usual call allocates no more than before.
-- **core: a `null` success no longer throws `MatchError` in `Conditional`.** `fold`,
-  `Conditional.rebuildWith` and the `Applicative`'s `map2` told success apart with a type test on
-  the abstract value type, which erases to `isInstanceOf[Object]` and is false for `null`, even
-  where the value type is written `V | Null`. `Rejection` is now the only type test: a
-  `Conditional[E, T]` that is not a `Rejection` is a `T`, `null` included. Binary compatible with
-  2.0.0. `fold`, `getOrElse`, `rebuildWith` and `map2` are `inline`, so the old test is copied into
-  every jar compiled against 2.0.0 that calls them, eo's own modules included: the fix is complete
-  once every eo-* module is on the new version and code that calls those methods directly is
-  recompiled. `toEither`, `toOption` and `map` are fixed by the new eo core jar alone.
-- **avro: writing `None` no longer throws `MatchError(null)`.** apache-avro's runtime value for
-  Avro's null (an encoded `None`, a `null`-typed field) is JVM `null`, so a vulcan or kindlings
-  codec for an `Option` returned a `null` success, and every write of `None` failed: the byte face,
-  the `.record` and `.json` faces, `AvroCodec.encodeValue`, `render`, and the circe and jsoniter
-  `.avro` faces on a nullable focus (read and write). With the core fix these all work, and
-  `AvroCodec.encode` is now typed `Conditional[Throwable, Any | Null]` to say a success may be
-  `null`. Source compatible: a codec declaring `Conditional[Throwable, Any]` still overrides it.
+- **core: `Conditional` refuses `null` with a clear error.** A `null` success used to throw
+  `MatchError(null)` from `fold`, `toEither`, `toOption`, `getOrElse`, `map`, `rebuildWith` and
+  `map2`: the success branch is a type test on the value type, which erases to
+  `isInstanceOf[Object]` and is false for `null`. `null` is not a valid `T` (the type cannot tell a
+  `null` success from nothing without an unchecked cast), so every success branch now throws
+  `IllegalArgumentException("Conditional prohibits null as a valid T: …")` instead. A Java API whose
+  values may be `null` maps them to a value of its own at the boundary, as eo-avro now does. Binary
+  compatible with 2.0.0.
+- **avro: writing `None` works.** apache-avro's runtime value for Avro's null (an encoded `None`,
+  a `null`-typed field) is JVM `null`, so a vulcan or kindlings codec for an `Option` returned a
+  `null` success and every write of `None` threw: the byte face, the `.record` and `.json` faces,
+  `AvroCodec.encodeValue`, `render`, and the circe and jsoniter `.avro` faces on a nullable focus
+  (read and write). Avro's null is now the value `AvroCodec.AvroNull`: eo-avro's codecs return it,
+  eo-avro reads a `null` from any other codec or from apache-avro's reader as `AvroNull`, and turns
+  it back into `null` wherever the value leaves eo (the binary writer, the record it is spliced
+  into, the JSON renderers, `decodeEither`). '''Behaviour change:''' code that hands
+  `codec.encode(v)`'s value to apache-avro itself (`GenericRecordBuilder.set("n",
+  codec.encode(None))`, `GenericDatumWriter.write`) now gets `AvroNull` there and fails with
+  "Unknown datum type …AvroNull$"; convert it with `AvroCodec.AvroNull.toDatum`.
 - **generics, schemes, avro, spark: macros on a type alias read the aliased case class.** The
   macros read a type's case fields from its symbol, and an alias's own symbol has none (`type Click
   = Message[Data, Meta]`). `lens[Alias](_.field)` failed to compile ("'field' is not a field of …

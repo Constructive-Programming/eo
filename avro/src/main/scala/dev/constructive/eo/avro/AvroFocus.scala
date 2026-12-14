@@ -54,9 +54,9 @@ sealed abstract private[avro] class AvroFocus[A](
     * bounded below by `Any`) refuses by throwing; its throw is the same `EncodeRefused` a returned
     * rejection gives, never an exception out of a write.
     */
-  final private[avro] def encode(a: A): Written[Any | Null] =
+  final private[avro] def encode(a: A): Written[Any] =
     AvroFocus.refusedAt(terminalStep)(
-      try codec.encode(a)
+      try AvroCodec.nonNull(codec.encode(a))
       catch case NonFatal(t) => Conditional.reject(t)
     )
 
@@ -191,7 +191,13 @@ private[avro] object AvroFocus:
       */
     private def rebuild(walked: AvroWalk.WalkRes, encoded: Any): Written[IndexedRecord] =
       if path.length != 0 then
-        AvroWalk.rebuildRecordArr(walked.parents, walked.parentsLen, path, encoded)
+        // the value leaves eo here: into a record apache-avro will read
+        AvroWalk.rebuildRecordArr(
+          walked.parents,
+          walked.parentsLen,
+          path,
+          AvroCodec.AvroNull.toDatum(encoded),
+        )
       else
         encoded match
           case rec: IndexedRecord => rec

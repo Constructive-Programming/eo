@@ -49,10 +49,10 @@ object AvroVulcan:
     val s = schema
     new AvroCodec[A]:
       val schema: Schema = s
-      def encode(a: A): Conditional[Throwable, Any | Null] =
-        v.encode(a).fold(e => Conditional.reject(e.throwable), identity)
+      def encode(a: A): Conditional[Throwable, Any] =
+        v.encode(a).fold(e => Conditional.reject(e.throwable), AvroCodec.nonNull)
       def decodeEither(any: Any): Either[Throwable, A] =
-        v.decode(any, schema).left.map(_.throwable)
+        v.decode(AvroCodec.AvroNull.toDatum(any), schema).left.map(_.throwable)
 
   /** Bridge the in-scope `vulcan.Codec[A]`, resolving its schema — `Left` (vulcan's own error, as
     * an [[Exception]]) when the schema will not resolve. The schema-resolved codec is returned

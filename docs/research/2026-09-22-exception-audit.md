@@ -151,6 +151,7 @@ failure a caller could act on. Nothing in this class is open.
 
 | Site | Verdict |
 |------|---------|
+| `core/.../data/Conditional.scala` (`fold`, `rebuildWith`, `map2`: `IllegalArgumentException(NullRefused)`; added 2026-12-14) | **Keep.** `null` is not a valid `T` of `Conditional`: its success branch is a type test on `T`, erased to `isInstanceOf[Object]`, so a `null` success would otherwise be a `MatchError`, and accepting it would take an unchecked cast. The throw is a precondition guard with a message naming the rule; boundaries that meet `null` (apache-avro's runtime model) map it to a value of their own first (`AvroCodec.AvroNull`), so eo's own paths never reach it. Pinned by `ConditionalWriteSpec`. |
 | `core/.../MultiFocus.scala:289` (`pickSingletonOrThrow`) | **Keep.** Called only from `Composer` bridges whose source optic is single-focus by type; the 2026-04-23 code-quality review reached the same conclusion. Pinned by `InternalsCoverageSpec`. |
 | `core/.../MultiFocus.scala:94` (`MultiFocusFromList[Option]`) | **Keep.** `Option`'s carrier cardinality is 0/1 by construction; reachable only if a user hand-writes an optic that lies about its focus count. |
 | `core/.../PSVec.scala:191`, `:194`, `:204` | **Keep.** JDK collection contract (`apply` out of bounds, `head` on empty). Anything else makes `PSVec` the odd collection out. |
