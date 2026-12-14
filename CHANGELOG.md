@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-14
+
+Upgrade every eo-* module together: `Conditional`'s `fold`, `getOrElse`, `rebuildWith` and `map2`
+are `inline`, so a jar built against 2.0.0 keeps its own copy of the old success test. Binary
+compatible with 2.0.0 (MiMa-checked). One behaviour change: `AvroCodec.encode` of an Avro null
+(`None`) now returns `AvroCodec.AvroNull` instead of `null` (see Fixed).
+
 ### Added
 
 - **avro: `AvroCodec.AvroNull`.** Avro's null as an encoded value (see Fixed), and
@@ -1897,7 +1904,8 @@ JsonTraversal&times;Review corner). See:
   [`docs/research/2026-04-23-composition-gap-analysis.md`](docs/research/2026-04-23-composition-gap-analysis.md)
   &sect;7 (and the per-cell ledger in &sect;1.1 / &sect;3 / &sect;4).
 
-[Unreleased]: https://github.com/Constructive-Programming/eo/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/Constructive-Programming/eo/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/Constructive-Programming/eo/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/Constructive-Programming/eo/compare/v1.3.0...v2.0.0
 [1.3.0]: https://github.com/Constructive-Programming/eo/compare/v1.2.1...v1.3.0
 [1.2.0]: https://github.com/Constructive-Programming/eo/compare/v1.1.1...v1.2.0
