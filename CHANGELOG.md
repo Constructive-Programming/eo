@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **avro: `AvroCodec[A].asVulcan`, the eo → vulcan direction (#211).** An extension in
+  `dev.constructive.eo.avro.vulcan` that turns an `AvroCodec[A]` into a `vulcan.Codec[A]`, for
+  vulcan records, fs2-kafka serdes and state stores fed by eo codecs. Avro's null leaves as
+  `null` (`AvroNull.toDatum`), and a refused encode or failed decode becomes a `Left(AvroError)`
+  whose message joins every failure's message (vulcan's `AvroError` takes no cause). Explicit,
+  not a given: a reverse given beside `vulcanAvroCodec` would route every summon through both
+  bridges. The `AvroCodec.decodeEither` SPI now states that Avro's null may arrive as `null` or
+  `AvroNull`.
+
 ## [2.0.1] - 2026-12-14
 
 Upgrade every eo-* module together: `Conditional`'s `fold`, `getOrElse`, `rebuildWith` and `map2`

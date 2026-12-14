@@ -18,7 +18,7 @@ sub-package:
 |---|---|---|
 | `dev.constructive.eo.avro.circe` | Avro ↔ circe `Json` ([`AvroJson`](#circe-bridge-avrojson), cursor faces) | `"io.circe" %% "circe-core" % "0.14.17"`, plus `"dev.constructive" %% "eo-circe" % "@VERSION@"` for the cursor faces |
 | `dev.constructive.eo.avro.jsoniter` | Avro ↔ JSON bytes (`AvroJsoniter`, cursor faces) | `"com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % "2.43.0"`, plus `"dev.constructive" %% "eo-jsoniter" % "@VERSION@"` for the cursor faces |
-| `dev.constructive.eo.avro.vulcan` | `vulcan.Codec` → `AvroCodec` ([`AvroVulcan`](#vulcan-codecs-avrovulcan)) | `"com.github.fd4s" %% "vulcan" % "1.14.1"` |
+| `dev.constructive.eo.avro.vulcan` | `vulcan.Codec` ↔ `AvroCodec` ([`AvroVulcan`, `asVulcan`](#vulcan-codecs-avrovulcan)) | `"com.github.fd4s" %% "vulcan" % "1.14.1"` |
 
 The versions are the ones eo builds against.
 
@@ -1009,6 +1009,20 @@ Encode errors are rejections: the vulcan `AvroError` comes back as
 a `Rejection` carrying its `throwable`, and an optic writing through
 the codec refuses the write with `EncodeRefused`. Decode errors
 surface as `Left` like every other `AvroCodec`. Nothing throws.
+
+The other direction is explicit: `codec.asVulcan` turns an eo
+`AvroCodec[A]` into a `vulcan.Codec[A]`, for vulcan records,
+fs2-kafka serdes or state stores fed by eo codecs. Avro's null
+leaves as `null`, and a refused encode or failed decode becomes a
+`Left(AvroError)` carrying every failure's message (vulcan's
+`AvroError` takes no cause). It is not a given: next to the
+bridge given, a reverse given would turn every summon into a
+round trip through both bridges.
+
+```scala
+import dev.constructive.eo.avro.vulcan.asVulcan
+val vc: vulcan.Codec[Option[Int]] = AvroCodec.derived[Option[Int]].asVulcan
+```
 
 ### The whole-record builder — `AvroVulcan.recordBuilder`
 

@@ -57,6 +57,9 @@ trait AvroCodec[A]:
   /** Decode an Avro-shaped runtime value to an `A`, or surface the kindlings decoder's exception
     * via [[Left]]. The decoder itself throws on bad input; this method wraps the throw to match the
     * project's structured-failure conventions.
+    *
+    * '''SPI contract.''' Avro's null value may arrive as [[AvroCodec.AvroNull]] (from eo-avro) or
+    * as `null` (from apache-avro or vulcan, e.g. through `asVulcan`): accept both.
     */
   def decodeEither(any: Any): Either[Throwable, A]
 

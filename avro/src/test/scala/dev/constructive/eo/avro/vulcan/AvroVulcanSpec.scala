@@ -2,6 +2,7 @@ package dev.constructive.eo
 package avro
 package vulcan
 
+import cats.data.NonEmptyChain
 import cats.syntax.all.*
 
 import circe.{json, AvroJson}
@@ -130,5 +131,77 @@ class AvroVulcanSpec extends Specification:
         def decodeEither(any: Any) = kindlings.decodeEither(any)
       val written = codecPrism[Maybe].field(_.n)(using raw).replace(None)(bytes).accepted
       codecPrism[Maybe].getOption(written) must beSome(Maybe("ada", None))
+    }
+  }
+
+// A vulcan record over an eo codec's field: `default = Some(None)` makes vulcan encode the default
+// through that codec while it builds the schema.
+case class Opt(n: Option[Int])
+
+class AsVulcanSpec extends Specification with ScalaCheck:
+
+  // kindlings' codec, named: the package's vulcan bridge given would win a plain summon here
+  private val eoInt = AvroCodec.derived[Option[Int]]
+  private val none: Option[Int] = None
+
+  private val refusing: AvroCodec[Int] = new AvroCodec[Int]:
+    val schema = Schema.create(Schema.Type.INT)
+    def encode(a: Int): Conditional[Throwable, Any] =
+      Conditional.rejectAll(NonEmptyChain(RuntimeException(), RuntimeException("second")))
+    def decodeEither(any: Any) = Right(any.asInstanceOf[Int])
+
+  "asVulcan" should {
+
+    "encode Avro's null as null, writing the bytes eo writes" in {
+      (eoInt.asVulcan.encode(None) must beRight(beNull[Any]))
+        .and(
+          VCodec.toBinary(none)(using eoInt.asVulcan).map(_.toSeq) must
+            beRight(AvroCodec.encodeValue(none)(using eoInt).map(_.toSeq).toOption.get)
+        )
+    }
+
+    "serve a vulcan record field, defaulting to None" in {
+      val opt: VCodec[Opt] = VCodec.record("Opt", "dev.constructive.eo.avro.vulcan") { fb =>
+        fb("n", _.n, default = Some(None))(using eoInt.asVulcan).map(Opt(_))
+      }
+      def roundTrip(o: Opt) =
+        for
+          schema <- opt.schema
+          bytes <- VCodec.toBinary(o)(using opt)
+          back <- VCodec.fromBinary(bytes, schema)(using opt)
+        yield back
+      (opt.schema must beRight)
+        .and(roundTrip(Opt(None)) must beRight(Opt(None)))
+        .and(roundTrip(Opt(Some(3))) must beRight(Opt(Some(3))))
+    }
+
+    "refuse an encode with every failure's message, a null one included" in {
+      (refusing.asVulcan.encode(1).left.map(_.message) must
+        beLeft("java.lang.RuntimeException; second"))
+        .and(VCodec.toBinary(1)(using refusing.asVulcan) must beLeft)
+    }
+
+    "decode null and AvroNull to None" in {
+      (eoInt.asVulcan.decode(null, eoInt.schema) must beRight(none))
+        .and(eoInt.asVulcan.decode(AvroCodec.AvroNull, eoInt.schema) must beRight(none))
+    }
+
+    "round-trip a vulcan codec through both bridges" >> forAll { (o: Option[Int]) =>
+      val v = summon[VCodec[Option[Int]]]
+      val back = AvroVulcan.codec(v.schema.toOption.get)(using v).asVulcan
+      back.encode(o) == v.encode(o) && back.encode(o).flatMap(back.decode(_, eoInt.schema)) ==
+        Right(o)
+    }
+
+    "round-trip an eo codec through both bridges" >> forAll { (o: Option[Int]) =>
+      AvroVulcan.codec(using eoInt.asVulcan).exists { back =>
+        back.encode(o).toEither == eoInt.encode(o).toEither &&
+        back.encode(o).toEither.flatMap(back.decodeEither) == Right(o)
+      }
+    }
+
+    "fail through both bridges with the same messages" in {
+      AvroVulcan.codec(using refusing.asVulcan).map(_.encode(1).refusals.map(_.getMessage)) must
+        beRight(List("java.lang.RuntimeException; second"))
     }
   }
