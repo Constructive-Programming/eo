@@ -26,14 +26,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **generics, avro, spark: macros on a type alias read the aliased case class.** The macros read
-  a type's case fields from its symbol, and an alias's own symbol has none (`type Click =
-  Message[Data, Meta]`). `lens[Alias](_.field)` failed to compile ("'field' is not a field of …
+- **generics, schemes, avro, spark: macros on a type alias read the aliased case class.** The
+  macros read a type's case fields from its symbol, and an alias's own symbol has none (`type Click
+  = Message[Data, Meta]`). `lens[Alias](_.field)` failed to compile ("'field' is not a field of …
   Known fields: ."); `plate[Alias]` compiled but found no children, so `transform` / `universe` /
-  `rewrite` never descended; `SparkEncoders.derived[Alias]` built a struct with no columns; and the
-  format modules' `.field` / `.fields` / `selectDynamic` on an alias parent did not compile. Every
-  one of these now follows aliases first, and resolves schema fields by name as on the case class;
-  opaque types stay opaque. Binary compatible with 2.0.0.
+  `rewrite` never descended; `Basis.derived` on an alias failed to compile ("… has no case
+  AliasF"), and `Schemes.cata` / `ana` over an alias fell back to the unfused runtime scheme;
+  `SparkEncoders.derived[Alias]` built a struct with no columns; and `selectDynamic` on an alias
+  parent in the format modules did not compile. `.field` / `.fields` on an alias parent compiled,
+  but skipped the case-class resolution and used the literal Scala name, so a snake_case schema's
+  field was not found. Every one of these now follows aliases first: an alias parent resolves its
+  schema fields exactly as its case class does (probe, then all-or-nothing name match, then
+  position), including that rule's limit, a partly-named schema whose case class has no probe
+  falls back to position. Opaque types stay opaque. Binary compatible with 2.0.0.
 
 ## [2.0.0] - 2026-12-11
 
