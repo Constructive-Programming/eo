@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-14
+
+Adds the eo → vulcan codec direction. Binary compatible with 2.0.1 (MiMa-checked): the release only adds members.
+
 ### Added
 
 - **avro: `AvroCodec[A].asVulcan`, the eo → vulcan direction (#211).** An extension in
@@ -1915,7 +1919,8 @@ JsonTraversal&times;Review corner). See:
   [`docs/research/2026-04-23-composition-gap-analysis.md`](docs/research/2026-04-23-composition-gap-analysis.md)
   &sect;7 (and the per-cell ledger in &sect;1.1 / &sect;3 / &sect;4).
 
-[Unreleased]: https://github.com/Constructive-Programming/eo/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/Constructive-Programming/eo/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/Constructive-Programming/eo/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/Constructive-Programming/eo/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/Constructive-Programming/eo/compare/v1.3.0...v2.0.0
 [1.3.0]: https://github.com/Constructive-Programming/eo/compare/v1.2.1...v1.3.0
