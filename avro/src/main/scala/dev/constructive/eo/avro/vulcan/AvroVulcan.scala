@@ -49,7 +49,7 @@ object AvroVulcan:
     val s = schema
     new AvroCodec[A]:
       val schema: Schema = s
-      def encode(a: A): Conditional[Throwable, Any] =
+      def encode(a: A): Conditional[Throwable, Any | Null] =
         v.encode(a).fold(e => Conditional.reject(e.throwable), identity)
       def decodeEither(any: Any): Either[Throwable, A] =
         v.decode(any, schema).left.map(_.throwable)

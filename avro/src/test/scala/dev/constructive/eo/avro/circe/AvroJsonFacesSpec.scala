@@ -47,6 +47,15 @@ class AvroJsonFacesSpec extends Specification with BridgeFacesKit:
         comboJson,
       )
     }
+
+    "read and write Avro's null at a nullable focus" in {
+      readsAndWritesNull(
+        JsonPrism[Holder].field(_.n).avro,
+        Json.obj("n" -> Json.Null),
+        Json.obj("n" -> Json.fromInt(1)),
+        _.noSpaces,
+      )
+    }
   }
 
 object AvroJsonFacesSpec:
@@ -57,5 +66,8 @@ object AvroJsonFacesSpec:
     Encoder.forProduct3("name", "size", "active")(c => (c.name, c.size, c.active))
 
   given Decoder[Combo] = Decoder.forProduct3("name", "size", "active")(Combo.apply)
+
+  given Encoder[Holder] = Encoder.forProduct1("n")(_.n)
+  given Decoder[Holder] = Decoder.forProduct1("n")(Holder.apply)
 
 end AvroJsonFacesSpec

@@ -123,7 +123,22 @@ trait BridgeFacesKit:
       // a varint cut off after its continuation bit: no Avro value of any schema
       .and(face.replace(Array(0x80.toByte))(good).refusals.refusedAs[AvroFailure.BinaryParseFailed])
 
+  /** The `.avro` face on a nullable focus: Avro's null reads as its binary form (one zero byte, the
+    * null branch's index) and writes back as the document's null.
+    */
+  def readsAndWritesNull[J, E](face: AvroFace[J, E], absent: J, present: J, show: J => String) =
+    (face.getOption(absent).map(_.toSeq) === Some(Seq[Byte](0)))
+      .and(face.replace(Array[Byte](0))(present).toEither.map(show) === Right(show(absent)))
+
 end BridgeFacesKit
+
+/** A nullable-field fixture: `n` is the Avro union `["null", "int"]`. */
+case class Holder(n: Option[Int])
+
+object Holder:
+  given AvroEncoder[Holder] = AvroEncoder.derived
+  given AvroDecoder[Holder] = AvroDecoder.derived
+  given AvroSchemaFor[Holder] = AvroSchemaFor.derived
 
 /** The bridge specs' record fixture (top level, so kindlings derivation needs no outer accessor).
   */

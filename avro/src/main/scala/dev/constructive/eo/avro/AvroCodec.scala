@@ -48,9 +48,10 @@ trait AvroCodec[A]:
     *
     * '''SPI contract.''' Report a refusal as a rejection, never by throwing: the optics turn it
     * into [[AvroFailure.EncodeRefused]] and refuse the write. A `Rejection` is never a legitimate
-    * encoded value.
+    * encoded value. A success may be `null`: apache-avro's runtime value for Avro's null (an
+    * encoded `None`, a `null`-typed field).
     */
-  def encode(a: A): Conditional[Throwable, Any]
+  def encode(a: A): Conditional[Throwable, Any | Null]
 
   /** Decode an Avro-shaped runtime value to an `A`, or surface the kindlings decoder's exception
     * via [[Left]]. The decoder itself throws on bad input; this method wraps the throw to match the
@@ -81,7 +82,7 @@ object AvroCodec:
     new AvroCodec[A]:
       val schema: Schema = sf.schema
       // The boundary with kindlings' throwing encoder: its one catch.
-      def encode(a: A): Conditional[Throwable, Any] =
+      def encode(a: A): Conditional[Throwable, Any | Null] =
         try enc.encode(a)
         catch case NonFatal(t) => Conditional.reject(t)
       def decodeEither(any: Any): Either[Throwable, A] =
@@ -188,7 +189,7 @@ object AvroCodec:
   /** The codec's encode for a standalone value (no path to name): a refusal is
     * [[AvroFailure.EncodeFailed]], one per cause.
     */
-  private[avro] def encodeOrReject[A](value: A)(using codec: AvroCodec[A]): Written[Any] =
+  private[avro] def encodeOrReject[A](value: A)(using codec: AvroCodec[A]): Written[Any | Null] =
     codec
       .encode(value)
       .fold(es => Conditional.rejectAll(es.map(AvroFailure.EncodeFailed(_))), identity)

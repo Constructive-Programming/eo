@@ -98,7 +98,7 @@ private[avro] object JsonFaces:
         type X = (Conditional[E, J], W)
       },
       schema: Schema,
-      parse: R => Written[Any],
+      parse: R => Written[Any | Null],
       render: Any => R,
   ) extends Optic[
         J,

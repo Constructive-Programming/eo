@@ -330,6 +330,15 @@ class AvroJsoniterSpec extends Specification with BridgeFacesKit:
         comboJson,
       )
     }
+
+    "read and write Avro's null at a nullable focus" in {
+      readsAndWritesNull(
+        JsoniterPrism[Holder].field(_.n).avro,
+        """{"n":null}""".getBytes(UTF_8),
+        """{"n":1}""".getBytes(UTF_8),
+        str,
+      )
+    }
   }
 
 object AvroJsoniterSpec:
@@ -348,5 +357,7 @@ object AvroJsoniterSpec:
   given JsoniterCodec[Combo] = JsoniterCodec.derived
   given JsoniterCodec[String] = JsoniterCodec.derived
   given JsoniterCodec[Long] = JsoniterCodec.derived
+  given JsoniterCodec[Holder] = JsoniterCodec.derived
+  given JsoniterCodec[Option[Int]] = JsoniterCodec.derived
 
 end AvroJsoniterSpec
