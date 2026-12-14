@@ -1,4 +1,4 @@
-addSbtPlugin("org.scoverage" % "sbt-scoverage" % "2.4.4")
+addSbtPlugin("org.scoverage" % "sbt-scoverage" % "2.4.5")
 addSbtPlugin("pl.project13.scala" % "sbt-jmh" % "0.4.8")
 
 // `sbt-stryker4s` drives mutation testing. Mutation testing was
@@ -100,4 +100,4 @@ addSbtPlugin("org.portable-scala" % "sbt-scala-native-crossproject" % "1.4.0")
 // each generic signature admits (`sbt cardinalityReport`, `cardinalityReportOf <path>…`,
 // `cardinalityReportSelected <qualified.method>…`; report at `<module>/target/cardinality/
 // report.txt`). The reduction workflow that reads it is `.claude/skills/cardinality-reduction/`.
-addSbtPlugin("dev.constructive" % "sbt-cardinality" % "0.0.6")
+addSbtPlugin("dev.constructive" % "sbt-cardinality" % "0.1.0")

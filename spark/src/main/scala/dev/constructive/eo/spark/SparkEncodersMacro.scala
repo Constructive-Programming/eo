@@ -29,7 +29,7 @@ final private class HearthEncoderMacro(q: Quotes) extends HearthMacro(q):
     val cc = CaseClass.parse[T].toEither match
       case Right(cc)    => cc
       case Left(reason) => fail[T](s"$reason — expected a case class")
-    val tTpe = TypeRepr.of[T]
+    val tTpe = TypeRepr.of[T].dealiasKeepOpaques
     // One struct field per constructor parameter, named by the parameter.
     val fields: List[Expr[(String, AgnosticEncoder[?])]] = tTpe.typeSymbol.caseFields.map { f =>
       tTpe.memberType(f).asType match
