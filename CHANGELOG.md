@@ -26,6 +26,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **avro: a failed binary write no longer corrupts the next one on the same thread.** The
+  per-thread encoder that `AvroCodec.encodeRecord` / `encodeValue` and every eo-avro byte write
+  share (#119) kept the bytes of a write that threw partway (a `null` in a non-null field, a value
+  of the wrong runtime type) and emitted them in front of the next write's bytes: a valid record
+  came back as `<stale prefix> ++ <record>`. Each write now flushes what an aborted write left in
+  the encoder before resetting its output. Same allocation per write (568 B/op in
+  `AvroEncodeRouteBench.eo_encodeValue`); binary compatible with 2.0.0.
+- **avro: an encode or decode nested in another on the same thread no longer corrupts the outer
+  one.** The same per-thread plumbing (#119) was shared by a write or read started while another
+  was in progress on the thread — an `IndexedRecord.get` that encodes through eo-avro, or a
+  logical-type `Conversion` that decodes through it — so the nested call reset the encoder or
+  reconfigured the decoder under the outer one. A nested call now runs on its own encoder, or its
+  own decoder and reader, and with apache-avro's fast reader off
+  (`GenericData.setFastReaderEnabled(false)`) its own resolver too: there every reader of one schema
+  pair on a thread shares avro's cached `ResolvingDecoder`. The outermost call keeps the cached
+  plumbing, so the usual call allocates no more than before.
 - **generics, avro, spark: macros on a type alias read the aliased case class.** The macros read
   a type's case fields from its symbol, and an alias's own symbol has none (`type Click =
   Message[Data, Meta]`). `lens[Alias](_.field)` failed to compile ("'field' is not a field of …
