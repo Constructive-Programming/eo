@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **avro: `AvroFailureException` keeps the wrapped `Throwable` as its cause (#213).** It passed
+  only the failure's message to `RuntimeException`, so the apache-avro / codec exception behind
+  `DecodeFailed`, `ResolveFailed`, `EncodeFailed` and the other cause-carrying cases was lost to
+  whoever caught it in `F`. The new `AvroFailure.throwable` gives that cause, and the exception's
+  `getCause` returns it. A cause whose `getMessage` is null now shows its class name in
+  `AvroFailure.message` instead of `null`.
+
 ## [2.0.2] - 2026-12-14
 
 Adds the eo → vulcan codec direction. Binary compatible with 2.0.1 (MiMa-checked): the release only adds members.
