@@ -119,28 +119,43 @@ enum AvroFailure:
   /** Human-readable diagnostic. Kept separate from `toString` so the default enum representation
     * remains useful for structural inspection / pattern-matching-in-tests.
     */
-  def message: String = this match
+  def message: String = throwable.fold(context)(c => s"$context: ${AvroFailure.describe(c)}")
+
+  /** [[message]] without the cause, which [[message]] appends after a colon. */
+  private def context: String = this match
     case PathMissing(s)              => s"path missing at $s"
     case NotARecord(s)               => s"expected Avro record at $s"
     case NotAnArray(s)               => s"expected Avro array at $s"
+    case DecodeFailed(s, _)          => s"decode failed at $s"
     case IndexOutOfRange(s, n)       => s"index out of range at $s (size=$n)"
-    case DecodeFailed(s, c)          => s"decode failed at $s: ${c.getMessage}"
-    case BinaryParseFailed(c)        => s"input bytes didn't parse as Avro binary: ${c.getMessage}"
-    case JsonParseFailed(c)          => s"input string didn't parse as Avro JSON: ${c.getMessage}"
+    case BinaryParseFailed(_)        => "input bytes didn't parse as Avro binary"
+    case JsonParseFailed(_)          => "input string didn't parse as Avro JSON"
     case UnionResolutionFailed(b, s) =>
       s"union resolution failed at $s (branches: ${b.mkString(", ")})"
     case BadEnumSymbol(sym, valid, s) =>
       s"bad enum symbol '$sym' at $s (valid: ${valid.mkString(", ")})"
     case UnsupportedSpanStep(s)        => s"byte-span location unsupported at $s"
     case NotConfluentFramed(r)         => s"not a Confluent-framed payload: $r"
-    case SchemaResolutionFailed(id, c) =>
-      s"could not resolve writer schema for id $id: ${c.getMessage}"
-    case SchemaMismatch(id, w, r) =>
+    case SchemaResolutionFailed(id, _) => s"could not resolve writer schema for id $id"
+    case SchemaMismatch(id, w, r)      =>
       s"writer schema (id $id, fingerprint $w) differs from reader schema (fingerprint $r);"
         + " a resolving writer→reader decode is required"
-    case EncodeFailed(c)     => s"value didn't encode to Avro binary: ${c.getMessage}"
-    case EncodeRefused(s, c) => s"encode refused at $s: ${c.getMessage}"
-    case ResolveFailed(c)    => s"writer→reader schema resolution failed: ${c.getMessage}"
+    case EncodeFailed(_)     => "value didn't encode to Avro binary"
+    case EncodeRefused(s, _) => s"encode refused at $s"
+    case ResolveFailed(_)    => "writer→reader schema resolution failed"
+
+  /** The [[Throwable]] this failure wraps (its case's `cause` field), if it has one.
+    * [[AvroFailureException]] reports it as its `getCause`.
+    */
+  def throwable: Option[Throwable] = this match
+    case DecodeFailed(_, c)           => Some(c)
+    case BinaryParseFailed(c)         => Some(c)
+    case JsonParseFailed(c)           => Some(c)
+    case SchemaResolutionFailed(_, c) => Some(c)
+    case EncodeFailed(c)              => Some(c)
+    case EncodeRefused(_, c)          => Some(c)
+    case ResolveFailed(c)             => Some(c)
+    case _                            => None
 
   /** Structural equality: the same case with the same arguments. A [[Throwable]] cause compares by
     * class and message — a codec or apache-avro throws a fresh exception per call, so two writes
@@ -165,11 +180,16 @@ object AvroFailure:
     */
   given Eq[AvroFailure] = Eq.fromUniversalEquals
 
+  /** A cause's message, or its `toString` (its class name) when it has none. */
+  private def describe(c: Throwable): String = Option(c.getMessage).getOrElse(c.toString)
+
 end AvroFailure
 
 /** Carries an [[AvroFailure]] as a `Throwable`, so an effectful reader (e.g.
   * [[ConfluentWire.reader]] under a `MonadThrow[F]`) can `raiseError` the structured failure into
   * `F`'s error channel. The pure surface keeps returning `Either[AvroFailure, …]`; this is only the
-  * bridge to an `F` that fails.
+  * bridge to an `F` that fails. The failure's [[AvroFailure.throwable]], if any, is the exception's
+  * `getCause`.
   */
-final class AvroFailureException(val failure: AvroFailure) extends RuntimeException(failure.message)
+final class AvroFailureException(val failure: AvroFailure)
+    extends RuntimeException(failure.message, failure.throwable.orNull)
