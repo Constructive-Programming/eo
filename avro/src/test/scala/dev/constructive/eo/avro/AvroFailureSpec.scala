@@ -102,6 +102,18 @@ class AvroFailureSpec extends Specification:
       .and(cfOk)
   }
 
+  // covers: AvroFailureException keeps the wrapped Throwable as getCause (none for a cause-less
+  //   case), and a message-less cause still names its class in the message (#213)
+  "AvroFailureException keeps the failure's cause; a message-less cause names its class" >> {
+    val boom = new ClassCastException()
+    val raised = AvroFailureException(AvroFailure.EncodeFailed(boom))
+    val bare = AvroFailureException(AvroFailure.NotConfluentFramed("short"))
+    (raised.getCause must beTheSameAs(boom))
+      .and(raised.getMessage must contain("java.lang.ClassCastException"))
+      .and(raised.getMessage must not(contain("null")))
+      .and(bare.getCause must beNull)
+  }
+
   // ---- Eq instance --------------------------------------------------
 
   // covers: structural equality is total + agrees with ==

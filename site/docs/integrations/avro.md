@@ -913,7 +913,8 @@ they resolve into / are written under (apache-avro's *reader* schema).
   framed / unframed producers, catch that failure and decode directly
   (`AvroCodec.decodeValue[A]`) — the fallback is yours to opt into.
 - Failures are **raised in `F`**: `AvroFailureException(
-  NotConfluentFramed | ResolveFailed | DecodeFailed | …)`; a
+  NotConfluentFramed | ResolveFailed | DecodeFailed | …)`, whose
+  `getCause` is the apache-avro exception the failure wraps; a
   `schemaById` failure propagates as `F`'s own error. Dead-letter by
   catching in `F`.
 - **No case class?** `ConfluentWire.recordReader[F](schemaById,
