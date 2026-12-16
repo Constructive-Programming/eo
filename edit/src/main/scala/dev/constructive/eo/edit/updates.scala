@@ -1,0 +1,100 @@
+package dev.constructive.eo
+package edit
+
+import scala.annotation.{compileTimeOnly, unused}
+
+/** Opt-in copy-builder syntax: several path assignments in one block, rebuilt with ONE constructor
+  * call per product node.
+  *
+  * {{{
+  * import dev.constructive.eo.edit.updates.*
+  *
+  * alice.edit: root =>
+  *   root.name := "Alice2"
+  *   root.address.zip.code := "7890"
+  *   root.shape.pick[Circle].radius := 3.0
+  *   root.tags.each ~> (t => t.toUpperCase)
+  *   root.address.street ~> (s => s.toLowerCase)
+  * }}}
+  *
+  * The block is compile-time only: the macro reads each `path := value` / `path ~> f` statement,
+  * drops the assignment calls (and the path expressions), and emits a single nested construction.
+  * Values and functions are evaluated once each, in written order; untouched fields are read from
+  * the source.
+  *
+  * A block needs an anchor because Scala typechecks the argument BEFORE the macro runs: a bare
+  * `name := "Alice2"` has no `name` in scope. The anchor (`root`) is the source value itself, so
+  * `:=` only needs the field's type — `root.name := 42` is a type error, not a silent write.
+  *
+  * This is a copy builder, not an optic: it does not decouple the description of an update from the
+  * value being updated. For a reusable focus, derive a `Lens` / `Traversal` instead.
+  */
+object updates:
+
+  /** Replaces the value at a path inside [[edit]]: `root.name := "Alice2"`. The macro drops the
+    * call, so anything that survives to the back end is a misuse.
+    */
+  extension [A](value: A)
+
+    @compileTimeOnly(
+      "`:=` is only meaningful inside `edit { root => ... }`; use `root.field := value` there, "
+        + "or `replace` / `copy` elsewhere."
+    )
+    def :=(assigned: A): Unit = ()
+
+  /** Rewrites the value at a path with a function of the current value:
+    * `root.address.street ~> (s => s.toLowerCase)`.
+    *
+    * Scala has no definable infix `:` (it parses as a type ascription), and overloading `:=` with a
+    * function would give every right-hand side an `A | (A => A)` expected type — which breaks type
+    * inference inside ordinary expressions — so the modify form has its own operator.
+    */
+  extension [A](value: A)
+
+    @compileTimeOnly(
+      "`~>` is only meaningful inside `edit { root => ... }`; use `root.field ~> (x => ...)` there."
+    )
+    def ~>(f: A => A): Unit = ()
+
+  /** Descends into one case of a sum: `root.shape.pick[Circle].radius := 3.0` rewrites the radius
+    * when the shape is a `Circle` and leaves every other case untouched. `A` must be a direct case
+    * of the sum at that path (enum, sealed hierarchy, or union type).
+    */
+  extension [S](value: S)
+
+    @compileTimeOnly(
+      "`pick` is only meaningful inside `edit { root => ... }`, as "
+        + "`root.field.pick[Case].field := value`."
+    )
+    def pick[A <: S]: A = value.asInstanceOf[A]
+
+  /** Token for the element focus of a container: `root.items.each ~> (a => ...)` maps every element
+    * with `cats.Functor[F]`. Only valid as the last step of an `edit` path.
+    */
+  final class Each[F[_], A] private[updates] ()
+
+  extension [F[_], A](value: F[A])(using @unused functor: cats.Functor[F])
+
+    @compileTimeOnly(
+      "`each` is only meaningful inside `edit { root => ... }`, as "
+        + "`root.field.each ~> (a => ...)`."
+    )
+    def each: Each[F, A] = new Each[F, A]
+
+  extension [F[_], A](each: Each[F, A])
+
+    @compileTimeOnly("`~>` on `each` is only meaningful inside `edit { root => ... }`.")
+    def ~>(f: A => A): Unit = ()
+
+  /** Rewrite several paths of `source` in one pass: `source.edit: root => root.a := x; ...`
+    *
+    * Every assignment must be a standalone statement of the block and its left-hand side must be a
+    * path from the lambda parameter (`root.a.b`, `root.sum.pick[Case].field`, `root.list.each`).
+    * Intermediate fields must be case classes; a sum is entered with `pick`, a container is mapped
+    * with `each`. Duplicate paths and a field assigned both as a whole and field by field are
+    * compile errors.
+    */
+  extension [S](source: S)
+
+    inline def edit(inline body: S => Unit): S =
+      ${ EditMacro.editImpl[S]('source, 'body) }

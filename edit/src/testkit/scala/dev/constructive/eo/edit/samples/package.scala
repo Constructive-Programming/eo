@@ -1,0 +1,45 @@
+package dev.constructive.eo
+package edit
+
+/** Top-level fixtures for the `eo-edit` suites. Kept at package level because the macro emits
+  * `new T(...)` calls that carry no outer accessor.
+  */
+package object samples:
+
+  final case class ZipCode(code: String)
+
+  object Rebuilds:
+    var count: Int = 0
+    var addresses: Int = 0
+
+  final case class PostalAddress(street: String, zip: ZipCode):
+    Rebuilds.addresses += 1
+
+  final case class Customer(name: String, age: Int, address: PostalAddress)
+  final case class Boxed[A](value: A, tag: String)
+
+  final case class Counted(name: String, address: PostalAddress):
+    Rebuilds.count += 1
+
+  enum Shape:
+    case Circle(radius: Double)
+    case Square(side: Double)
+    case Triangle(base: Double, height: Double)
+
+  final case class Ping(seq: Int)
+  final case class Pong(label: String)
+  final case class Beacon(id: String, payload: Ping | Pong)
+
+  class NotACaseClass(val count: Int)
+  final case class NestedWrapper(inner: NotACaseClass)
+
+  final case class Canvas(shape: Shape, label: String)
+  final case class Tags(items: List[String], count: Int)
+  final case class Bag(items: Vector[String], note: Option[String])
+  final case class Inventory(items: List[Int], total: Int)
+  final case class Panel(canvas: Canvas, label: String)
+
+  sealed trait Vehicle
+  sealed trait Car extends Vehicle
+  final case class Sedan(doors: Int) extends Car
+  final case class Garage(vehicle: Vehicle)

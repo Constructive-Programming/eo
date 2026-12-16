@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`eo-edit`: `edit { root => … }`, a one-pass copy builder.** A new opt-in
+  module (no dependency on `eo-generics`; compile-time only): opt in through
+  `import dev.constructive.eo.edit.updates.*`, and rewrite several paths of one
+  value with a single construction:
+
+  ```scala
+  alice.edit: root =>
+    root.name := "Alice2"
+    root.address.zip.code := "7890"
+  ```
+
+  The anchor is the source value, so each `:=` is typed against the field
+  (`root.name := 42` is a compile error) and a bare `name := …` is not needed —
+  it could not work anyway, because a macro argument is typechecked before the
+  macro runs. Values are evaluated once each, in written order; untouched fields
+  are read from the source; and the block compiles away (no closure, no
+  intermediate copies — one `new` per rebuilt node). Paths go beyond product
+  fields: `root.shape.pick[Circle].radius := 3.0` rewrites one case of a sum
+  (every other case passes through, and picks chain through an intermediate
+  sealed trait); `root.name ~> (n => n.toLowerCase)` rewrites with a function
+  (`~>`, not `:`, because Scala has no definable infix `:` and an `:=` overload
+  would give every right-hand side a union expected type that breaks inference);
+  `root.items.each ~> (i => i + 1)` maps a container with its `cats.Functor`
+  (last step only). Foldable / Traverse reads are ordinary expressions on the
+  right-hand side — `root.items.fold(0)(_ + _)` natively, or
+  `cats.Foldable[List].foldMap(root.items)(f)` through the typeclass; there is
+  no fold write. Intermediate fields must be case classes; assigning a field
+  both as a whole and field by field, or the same path twice, is a compile
+  error. `:=` outside an `edit` block is a compile
+  error (`@compileTimeOnly`), not a silent no-op. The source's static type must
+  be a concrete case class (a type parameter, even with a case-class upper
+  bound, is a compile error — the macro needs the constructor); a generic class
+  such as `Boxed[A]` is fine, and so is an `inline def` expanded at a concrete
+  call site. `CanModify` cannot substitute for that: it is a runtime,
+  single-focus capability, while `edit` needs the constructor and every field
+  path at compile time. This is a copy builder, not an optic: use `lens` for a
+  reusable focus. It is named `edit`, not `modify`,
+  because `CanModify.modify` already exists on every source type and a lambda of
+  any result type adapts to `S => Unit`, so a second `modify` would capture the
+  capability form.
+
+### Changed
+
+- **Dependency bump: kindlings `0.4.0` → `0.4.1`, hearth `0.4.5` → `0.4.6`.**
+  kindlings 0.4.1 requires hearth 0.4.6 and is binary compatible with 0.4.0
+  (MiMa-checked upstream); recompile only. eo's own codecs are unaffected: the
+  avro behaviour changes in 0.4.1 (`@avroProp` values as plain `String`s,
+  `@avroNamespace` applying deeply, `Enumeration` symbols ordered by id, null
+  `Boolean` reading as `false`, decimals over precision rejected) touch
+  annotations eo does not use, and the whole eo-avro suite passes unchanged.
+  Generated decoders are flatter, which removes kindlings' "Method too large"
+  ceiling on wide records. The kindlings macro-expansion timeout keys and
+  namespaces are unchanged (`DerivationTimeout` re-checked against the 0.4.1
+  classfiles).
+
 ## [2.0.3] - 2026-12-15
 
 Fixes `AvroFailureException` dropping its cause. Binary compatible with 2.0.2 (MiMa-checked): the release only adds members.

@@ -132,3 +132,8 @@ final case class KyoCart(id: String, items: Vector[KyoItem]) derives Schema
 enum KyoShape derives Schema:
   case Circle(radius: Double)
   case Square(side: Double)
+
+// Copy-builder (`edit`) fixtures: a sum field and a foldable container.
+final case class Painting(shape: Shape, title: String)
+
+final case class Tally(items: List[Int], total: Int)
