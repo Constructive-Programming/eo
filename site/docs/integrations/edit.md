@@ -17,7 +17,28 @@ and it is opt-in through its own import:
 
 ```scala mdoc:silent
 import dev.constructive.eo.edit.*
-import dev.constructive.eo.docs.{Address, Owner, Painting, Person, Phone, Shape, Tally, Zip}
+import dev.constructive.eo.docs.{
+  Address,
+  Car,
+  Coords,
+  Crate,
+  CrateHolder,
+  Drawing,
+  Garage,
+  Light,
+  LightColor,
+  Owner,
+  Painting,
+  Person,
+  Phone,
+  Sedan,
+  Shape,
+  Shape2,
+  Tally,
+  Team,
+  Vehicle,
+  Zip,
+}
 ```
 
 ```scala mdoc
@@ -34,6 +55,19 @@ not mentioned are read from `dana`; and the block itself compiles away — no
 closure is allocated, so the whole update is the same single construction you
 would write by hand.
 
+## Quick reference
+
+| Form | Meaning | Argument |
+|---|---|---|
+| `root.a := v` | replace the focus | `v: A` |
+| `root.a ~> f` | modify with a function of the current value | `f: A => A` |
+| `root.sum.pick[C]` | descend into one direct case (partial) | enum, sealed trait, union |
+| `root.a.when(p)` | apply the rest of the path only when `p` holds | `p: A => Boolean` |
+| `root.items.each` | focus each element | `cats.Functor[F]` |
+| `src.edit: root => …` | rebuild once, one construction per node | inline macro |
+
+Values, functions and predicates are evaluated once each, in written order.
+
 ## Sums — `pick[Case]`
 
 ```scala mdoc
@@ -48,6 +82,34 @@ val framed = painting.edit: root =>
 rewritten, and every other case passes through unchanged. Several picks on one
 sum become one `match`; an intermediate sealed trait is entered by picking it,
 then picking again inside it.
+
+Nested structure under a case — a product payload, a container payload, an
+intermediate sealed trait, a parameterless case:
+
+```scala mdoc
+val drawing = Drawing(Shape2.Circle(Coords(1, 2), 3.0))
+
+val shifted = drawing.edit: root =>
+  root.shape.pick[Shape2.Circle].c.x := 5
+
+val crate = CrateHolder(Crate.Full(List(1, 2)))
+
+val restocked = crate.edit: root =>
+  root.crate.pick[Crate.Full].items.each ~> (_ + 1)
+
+val garage = Garage(Sedan(4))
+
+val compact = garage.edit: root =>
+  root.vehicle.pick[Car].pick[Sedan].doors := 2
+
+val blue = Light(LightColor.Blue)
+
+val stillBlue = blue.edit: root =>
+  root.color.pick[LightColor.Red.type] := LightColor.Red
+```
+
+A case object has no fields, so it is picked with `~>` or a whole-case assignment
+(`pick[LightColor.Red.type]`); it matches by equality, not by a type test.
 
 ## Functions — `~>`
 
@@ -79,6 +141,15 @@ path can continue into the element (`root.people.each.name := "Peter"`,
 `root.people.each.name ~> ("Hi " + _)`) and `root.phones.each ~> (p => …)` maps
 whole elements. It needs a `cats.Functor[F]` for the container (so every
 `Traverse` qualifies); `each` nests (`root.rows.each.each ~> (_ + 1)`).
+
+A path after `each` descends into the element, so `each.address.street` works:
+
+```scala mdoc
+val team = Team(List(Person("Ada", Address("Main", Zip(1, "x")))))
+
+val relocated = team.edit: root =>
+  root.members.each.address.street := "Broadway"
+```
 
 ## Conditional updates — `when`
 
@@ -143,6 +214,70 @@ val viaCats = tally.edit: root =>
 There is no fold *write*: a fold produces a value, it does not replace the
 container. Use it on the right-hand side of the field that should receive it.
 
+## What the macro emits
+
+Names below are illustrative (`__eo$source`, `__eo$value0`, …); the shapes are
+what the macro generates.
+
+```scala
+// dana.edit: root => root.name := "Dana2"; root.address.zip.code := 7890
+val __eo$source = dana
+val __eo$value0 = "Dana2"
+val __eo$value1 = 7890
+new Person(
+  name = __eo$value0,
+  address = new Address(
+    street = __eo$source.address.street,
+    zip = new Zip(code = __eo$value1, extension = __eo$source.address.zip.extension),
+  ),
+)
+```
+
+Values and functions are lifted to `val`s in written order. A container is
+rebuilt with its `Functor`:
+
+```scala
+// owner.edit: root => root.phones.each.number := "000"
+owner.phones.map(p => Phone(p.isMobile, "000"))
+```
+
+A guard becomes an `if` on the original value; a pick becomes a `match` (a type
+test, or equality for a case object):
+
+```scala
+// dana.edit: root => root.name.when(_.startsWith("A")) := "Zed"
+new Person(
+  name = if (dana.name.startsWith("A")) "Zed" else dana.name,
+  address = dana.address,
+)
+
+// painting.edit: root => root.shape.pick[Shape.Circle].r := 2.0
+painting.shape match
+  case c: Shape.Circle => Shape.Circle(2.0)
+  case other          => other
+```
+
+The constructor is used, never `copy`, so enum cases without `copy` work too.
+
+## Benchmarks
+
+`CopyBuilderBench` (in `benchmarks/`) compares each form with the hand-written
+equivalent, measured with JMH's `-prof gc` (allocation per call):
+
+| Row | `edit` (B/op) | Hand-written (B/op) |
+|---|---|---|
+| two-hop product path | 72 | 72 (`copy` chain) |
+| two flat fields | 32 | 32 |
+| three flat fields | 32 | 32 |
+| `pick` | 48 | 48 (`match` + `copy`) |
+| `each` | 168 | 168 (`map` + `copy`) |
+| `when` | 48 | 48 (`if` + `copy`) |
+
+The copy builder costs what the hand-written code costs: no closure, no focus /
+complement NamedTuple, one construction per rebuilt node. ns/op is within noise
+of the hand-written rows; the multi-field `lens[S](_.a, _.b)` alternative pays
+the same allocation at steady state but still builds its NamedTuple foci.
+
 ## Why the anchor is there
 
 A macro argument is typechecked **before** the macro runs, so a bare
@@ -155,24 +290,18 @@ dana.edit: root =>
   root.name := 42
 ```
 
-## What it accepts
+## Rules
 
-- Each assignment is a standalone statement whose left-hand side is a path from
-  the anchor: `root.a.b := value`, `root.a ~> f`, `root.a.when(p) := value`,
-  `root.sum.pick[Case].field`, `root.list.each.name`.
-- `:=` replaces a focus; `~>` rewrites it with a function of its current value.
-- Intermediate fields must be case classes — the builder descends through the
-  primary constructor. Assign a non-product field as a whole instead.
-- `pick[Case]` enters one direct case of a sum (enum, sealed hierarchy, or
-  union type); chain picks for an intermediate sealed trait.
-- `each` focuses a `cats.Functor` container element-wise; steps after it
-  (fields, `pick`, `when`, another `each`) apply per element, and `each ~> f` maps
-  whole elements.
-- `when(predicate)` applies the rest of its path only when the current value
-  matches; chained `when`s are ANDed, and a path cannot be assigned both with and
-  without `when`.
+- An assignment is a standalone statement whose left-hand side is a path from
+  the anchor (`root.a.b`, `root.sum.pick[Case].field`, `root.list.each.name`).
 - A field may be assigned as a whole (`root.address := …`) or field by field,
   never both; no path may be assigned twice.
+- Intermediate fields must be case classes (the builder descends through the
+  primary constructor). Assign a non-product field as a whole instead.
+- `pick[Case]` takes a direct case of the sum (enum, sealed hierarchy, union);
+  chain picks for an intermediate sealed trait.
+- `each` needs a `cats.Functor[F]` in scope at the call site.
+- Two separate assignments may not guard the same prefix (see `when`).
 
 ## Limits
 

@@ -137,3 +137,19 @@ enum KyoShape derives Schema:
 final case class Painting(shape: Shape, title: String)
 
 final case class Tally(items: List[Int], total: Int)
+
+// `eo-edit` nested-path fixtures: an element with a nested product, a case with a product payload,
+// an intermediate sealed trait, a parameterless case, and a container under a case.
+final case class Team(members: List[Person])
+final case class Drawing(shape: Shape2)
+sealed trait Vehicle
+sealed trait Car extends Vehicle
+final case class Sedan(doors: Int) extends Car
+final case class Garage(vehicle: Vehicle)
+enum LightColor:
+  case Red, Blue
+final case class Light(color: LightColor)
+enum Crate:
+  case Full(items: List[Int])
+  case Empty
+final case class CrateHolder(crate: Crate)
