@@ -68,12 +68,17 @@ inferring `sum` and `i`.
 val owner = Owner(List(Phone(true, "111"), Phone(false, "222")))
 
 val renumbered = owner.edit: root =>
-  root.phones.each ~> (p => p.copy(number = p.number + "!"))
+  root.phones.each.number ~> (n => n + "!")
+
+val local = owner.edit: root =>
+  root.phones.each.number := "000"
 ```
 
-`each` maps every element with the function. It needs a `cats.Functor[F]` for
-the container (so every `Traverse` qualifies) and must be the last step of a
-path — there is no element-wise `pick` yet.
+`each` focuses one element at a time: `root.phones.each` is a `Phone`, so the
+path can continue into the element (`root.people.each.name := "Peter"`,
+`root.people.each.name ~> ("Hi " + _)`) and `root.phones.each ~> (p => …)` maps
+whole elements. It needs a `cats.Functor[F]` for the container (so every
+`Traverse` qualifies); `each` nests (`root.rows.each.each ~> (_ + 1)`).
 
 ## Reads — folds and traversals
 
@@ -112,13 +117,15 @@ dana.edit: root =>
 
 - Each assignment is a standalone statement whose left-hand side is a path from
   the anchor: `root.a.b := value`, `root.a ~> f`, `root.sum.pick[Case].field`,
-  `root.list.each ~> f`.
+  `root.list.each.name`.
 - `:=` replaces a focus; `~>` rewrites it with a function of its current value.
 - Intermediate fields must be case classes — the builder descends through the
   primary constructor. Assign a non-product field as a whole instead.
 - `pick[Case]` enters one direct case of a sum (enum, sealed hierarchy, or
   union type); chain picks for an intermediate sealed trait.
-- `each` maps a `cats.Functor` container and must be the last step.
+- `each` focuses a `cats.Functor` container element-wise; steps after it
+  (fields, `pick`, another `each`) apply per element, and `each ~> f` maps whole
+  elements.
 - A field may be assigned as a whole (`root.address := …`) or field by field,
   never both; no path may be assigned twice.
 
@@ -138,7 +145,7 @@ dana.edit: root =>
 - The function of a `~>` is applied during the rebuild, so side effects inside
   it run after the block's other statements; the function value itself is
   evaluated in written order.
-- `each` maps only; a `pick` inside a traversed element is not supported yet.
+- `each` requires a `cats.Functor[F]` instance in scope at the call site.
 
 When every path is a direct field of `S`, a multi-field `lens[S](_.a, _.b)`
 updates them in one construction too — but it builds a focus / complement

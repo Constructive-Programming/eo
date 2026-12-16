@@ -35,6 +35,11 @@ package object samples:
 
   final case class Canvas(shape: Shape, label: String)
   final case class Tags(items: List[String], count: Int)
+
+  final case class Person2(name: String, age: Int)
+  final case class Roster(people: List[Person2], title: String)
+  final case class Shapes(shapes: List[Shape], label: String)
+  final case class Matrix(rows: List[List[Int]])
   final case class Bag(items: Vector[String], note: Option[String])
   final case class Inventory(items: List[Int], total: Int)
   final case class Panel(canvas: Canvas, label: String)

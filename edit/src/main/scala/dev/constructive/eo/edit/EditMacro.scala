@@ -31,7 +31,7 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
     case Modify(f: Term)
     case Branch(children: Map[String, Entry])
     case Pick(cases: List[(TypeRepr, Entry)])
-    case Each(f: Term, functor: TypeRepr, elem: TypeRepr)
+    case Each(inner: Entry, functor: TypeRepr, elem: TypeRepr)
 
   private lazy val updatesModule: Symbol =
     Symbol.requiredModule("dev.constructive.eo.edit.updates")
@@ -71,10 +71,7 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
             emitted += ValDef(sym, Some(value.changeOwner(sym)))
             tree = Some(insert(tree, steps, Entry.Leaf(Ref(sym)), Nil))
           case Some(Assignment.Modify(receiver, f)) =>
-            val steps = eachArgs(receiver.tpe) match
-              case Some((functor, elem)) =>
-                pathOf(eachContainer(receiver), param) :+ Step.Each(functor, elem)
-              case None => pathOf(receiver, param)
+            val steps = pathOf(receiver, param)
             val sym = freshVal(lambdaOwner, f.tpe.widen, "__eo$value")
             emitted += ValDef(sym, Some(f.changeOwner(sym)))
             tree = Some(insert(tree, steps, Entry.Modify(Ref(sym)), Nil))
@@ -166,24 +163,29 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
       case TypeApply(fn, _)     => callParts(fn, acc)
       case other                => (other.symbol, acc)
 
-  /** `Each[F, A]` → `(F, A)`. */
-  private def eachArgs(tpe: TypeRepr): Option[(TypeRepr, TypeRepr)] =
-    tpe.widen.dealias match
-      case AppliedType(tycon, List(functor, elem))
-          if tycon.typeSymbol.name == "Each" &&
-            tycon.typeSymbol.owner == updatesModule.moduleClass =>
-        Some((functor, elem))
-      case _ => None
-
-  /** The container a `each` token wraps: `each[F, A](value)` → `value`. */
-  private def eachContainer(receiver: Term): Term =
-    val (sym, argss) = callParts(receiver)
-    if sym == eachSym then
-      argss match
-        case List(List(container), _*) => container
-        case _                         =>
-          report.errorAndAbort("edit: internal error — unexpected `each` call shape.")
-    else report.errorAndAbort("edit: internal error — expected an `each` call.")
+  /** `each` call → `(container, F, A)`, taking `F` / `A` from the call's type arguments (so a
+    * type-lambda `F` such as `Map[String, *]` survives) and falling back to decomposing the
+    * container type.
+    */
+  @tailrec private def eachParts(
+      term: Term,
+      acc: List[List[Term]] = Nil,
+  ): Option[(Term, TypeRepr, TypeRepr)] =
+    term match
+      case Inlined(_, _, inner) => eachParts(inner, acc)
+      case Typed(inner, _)      => eachParts(inner, acc)
+      case Apply(fn, args)      => eachParts(fn, args :: acc)
+      case TypeApply(fn, targs) if fn.symbol == eachSym && targs.length == 2 =>
+        acc match
+          case List(List(container), _*) => Some((container, targs(0).tpe, targs(1).tpe))
+          case _                         => None
+      case _ =>
+        acc match
+          case List(List(container), _*) =>
+            container.tpe.widen.dealiasKeepOpaques match
+              case AppliedType(tycon, List(elem)) => Some((container, tycon, elem))
+              case _                              => None
+          case _ => None
 
   /** `root.a.b`, `root.sum.pick[Case].field` → steps; anything not rooted at the lambda parameter
     * is a compile error (a path through a local `val` cannot be read off the tree).
@@ -201,6 +203,12 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
                 loop(qual, Step.Pick(other.tpe.widen.dealiasKeepOpaques) :: acc)
               case _ =>
                 report.errorAndAbort("edit: internal error — unexpected `pick` call shape.")
+          else if sym == eachSym then
+            eachParts(other) match
+              case Some((container, functor, elem)) =>
+                loop(container, Step.Each(functor, elem) :: acc)
+              case None =>
+                report.errorAndAbort("edit: internal error — unexpected `each` call shape.")
           else
             report.errorAndAbort(
               "edit: an assignment's left-hand side must be a path from the lambda parameter,"
@@ -265,20 +273,20 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
         val merged = cases.filterNot { case (t, _) => t =:= caseTpe } :+
           (caseTpe -> insert(existing, rest, terminal, prefix :+ caseTpe.show))
         Entry.Pick(merged)
-      case Step.Each(functor, elem) :: Nil =>
-        val f = terminal match
-          case Entry.Modify(fn) => fn
-          case _                =>
-            report.errorAndAbort(
-              s"edit: '${pathText(prefix)}' is traversed with `each`, so it needs a function"
-                + " (`root.items.each := (a => ...)`)."
-            )
-        node match
-          case None    => Entry.Each(f, functor, elem)
+      case Step.Each(functor, elem) :: rest =>
+        val inner: Option[Entry] = node match
+          case None                               => None
+          case Some(Entry.Each(existing, f0, e0)) =>
+            if f0 =:= functor && e0 =:= elem then Some(existing)
+            else
+              report.errorAndAbort(
+                s"edit: '${pathText(prefix)}' is traversed with a different container type."
+              )
           case Some(_) =>
-            report.errorAndAbort(s"edit: '${pathText(prefix)}' is assigned more than once.")
-      case Step.Each(_, _) :: _ =>
-        report.errorAndAbort("edit: `each` must be the last step of a path.")
+            report.errorAndAbort(
+              s"edit: '${pathText(prefix)}' is assigned as a whole and also element-wise."
+            )
+        Entry.Each(insert(inner, rest, terminal, prefix :+ "each"), functor, elem)
 
   private def pathText(prefix: List[String]): String =
     if prefix.isEmpty then "root" else prefix.mkString(".")
@@ -293,10 +301,11 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
       prefix: List[String],
   ): Term =
     node match
-      case Entry.Leaf(value)            => value
-      case Entry.Modify(f)              => Apply(Select.unique(f, "apply"), List(source))
-      case Entry.Each(f, functor, elem) => eachTerm(functor, elem, source, f)
-      case Entry.Branch(children)       =>
+      case Entry.Leaf(value)                => value
+      case Entry.Modify(f)                  => Apply(Select.unique(f, "apply"), List(source))
+      case Entry.Each(inner, functor, elem) =>
+        eachTerm(owner, functor, elem, source, inner, out, prefix)
+      case Entry.Branch(children) =>
         rebuildProduct(owner, tpe.dealiasKeepOpaques, source, children, out, prefix)
       case Entry.Pick(cases) =>
         rebuildPick(owner, tpe.dealiasKeepOpaques, source, cases, out, prefix)
@@ -411,14 +420,32 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
               Symbol.newBind(owner, Symbol.freshName("__eo$other"), Flags.EmptyFlags, tpe)
             Match(source, caseDefs :+ CaseDef(Bind(other, Wildcard()), None, Ref(other)))
 
-  /** `Functor[F].map(source)(f)` — the container is rebuilt element-wise. */
-  private def eachTerm(functor: TypeRepr, elem: TypeRepr, source: Term, f: Term): Term =
+  /** `Functor[F].map(source)(e => rebuild(e))` — the container is rebuilt element-wise; `inner` is
+    * the entry for one element (a field branch, a pick, a focus, or a nested `each`).
+    */
+  private def eachTerm(
+      owner: Symbol,
+      functor: TypeRepr,
+      elem: TypeRepr,
+      source: Term,
+      inner: Entry,
+      out: ListBuffer[Tree],
+      prefix: List[String],
+  ): Term =
     val functorTpe = TypeRepr.of[cats.Functor].appliedTo(List(functor))
     Implicits.search(functorTpe) match
       case success: ImplicitSearchSuccess =>
         val mapFn =
           TypeApply(Select.unique(success.tree, "map"), List(Inferred(elem), Inferred(elem)))
-        Apply(Apply(mapFn, List(source)), List(f))
+        val fn = Lambda(
+          owner,
+          MethodType(List("__eo$element"))(
+            (_: MethodType) => List(elem),
+            (_: MethodType) => elem,
+          ),
+          (meth, params) => rebuild(meth, inner, elem, params.head.asInstanceOf[Term], out, prefix),
+        )
+        Apply(Apply(mapFn, List(source)), List(fn))
       case failure: ImplicitSearchFailure =>
         report.errorAndAbort(
           s"edit: no cats.Functor[${functor.show}] in scope for `each`."

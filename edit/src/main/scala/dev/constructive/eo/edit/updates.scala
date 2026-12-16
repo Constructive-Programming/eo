@@ -13,7 +13,9 @@ import scala.annotation.{compileTimeOnly, unused}
   *   root.name := "Alice2"
   *   root.address.zip.code := "7890"
   *   root.shape.pick[Circle].radius := 3.0
-  *   root.tags.each ~> (t => t.toUpperCase)
+  *   root.tags.each.name := "Peter"
+  *   root.tags.each.name ~> ("Hi " + _)
+  *   root.tags.each ~> (t => t.copy(name = t.name.toUpperCase))
   *   root.address.street ~> (s => s.toLowerCase)
   * }}}
   *
@@ -68,31 +70,27 @@ object updates:
     )
     def pick[A <: S]: A = value.asInstanceOf[A]
 
-  /** Token for the element focus of a container: `root.items.each ~> (a => ...)` maps every element
-    * with `cats.Functor[F]`. Only valid as the last step of an `edit` path.
+  /** Element focus of a container: `root.items.each` is the `A` of `F[A]`, so further path steps
+    * apply to every element (`root.items.each.name := "Peter"`,
+    * `root.items.each.name ~> ("Hi " + _)`) and `root.items.each ~> (a => ...)` maps whole
+    * elements. The container is rebuilt with `cats.Functor[F]` (required at the call site,
+    * re-summoned by the macro).
     */
-  final class Each[F[_], A] private[updates] ()
-
-  extension [F[_], A](value: F[A])(using @unused functor: cats.Functor[F])
+  extension [F[_], A](container: F[A])(using @unused functor: cats.Functor[F])
 
     @compileTimeOnly(
       "`each` is only meaningful inside `edit { root => ... }`, as "
-        + "`root.field.each ~> (a => ...)`."
+        + "`root.field.each.name := value` or `root.field.each ~> (a => ...)`."
     )
-    def each: Each[F, A] = new Each[F, A]
-
-  extension [F[_], A](each: Each[F, A])
-
-    @compileTimeOnly("`~>` on `each` is only meaningful inside `edit { root => ... }`.")
-    def ~>(f: A => A): Unit = ()
+    def each: A = null.asInstanceOf[A]
 
   /** Rewrite several paths of `source` in one pass: `source.edit: root => root.a := x; ...`
     *
     * Every assignment must be a standalone statement of the block and its left-hand side must be a
-    * path from the lambda parameter (`root.a.b`, `root.sum.pick[Case].field`, `root.list.each`).
-    * Intermediate fields must be case classes; a sum is entered with `pick`, a container is mapped
-    * with `each`. Duplicate paths and a field assigned both as a whole and field by field are
-    * compile errors.
+    * path from the lambda parameter (`root.a.b`, `root.sum.pick[Case].field`,
+    * `root.list.each.name`). Intermediate fields must be case classes; a sum is entered with
+    * `pick`, a container is mapped with `each` and any steps after it apply per element. Duplicate
+    * paths and a field assigned both as a whole and field by field are compile errors.
     */
   extension [S](source: S)
 

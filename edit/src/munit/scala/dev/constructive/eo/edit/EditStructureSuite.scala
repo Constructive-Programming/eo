@@ -120,6 +120,45 @@ class EditStructureSuite extends munit.FunSuite:
     assertEquals(out, Tags(List("A"), 2))
   }
 
+  // ---------- steps after `each` apply per element ----------
+
+  test("each then a field assigns every element's field") {
+    val roster = Roster(List(Person2("a", 1), Person2("b", 2)), "t")
+    assertEquals(
+      roster.edit(r => r.people.each.name := "Peter"),
+      Roster(List(Person2("Peter", 1), Person2("Peter", 2)), "t"),
+    )
+  }
+
+  test("each then a field modifies every element's field") {
+    val roster = Roster(List(Person2("a", 1)), "t")
+    assertEquals(
+      roster.edit(r => r.people.each.name ~> ("Hi " + _)),
+      Roster(List(Person2("Hi a", 1)), "t"),
+    )
+  }
+
+  test("two element paths merge into one map") {
+    val roster = Roster(List(Person2("a", 1), Person2("b", 2)), "t")
+    val out = roster.edit: r =>
+      r.people.each.name := "Z"
+      r.people.each.age ~> (_ + 10)
+    assertEquals(out, Roster(List(Person2("Z", 11), Person2("Z", 12)), "t"))
+  }
+
+  test("each then pick applies per element") {
+    val shapes = Shapes(List(Shape.Circle(1.0), Shape.Square(2.0)), "l")
+    assertEquals(
+      shapes.edit(r => r.shapes.each.pick[Shape.Circle].radius := 9.0),
+      Shapes(List(Shape.Circle(9.0), Shape.Square(2.0)), "l"),
+    )
+  }
+
+  test("nested each maps every level") {
+    val m = Matrix(List(List(1, 2), List(3)))
+    assertEquals(m.edit(r => r.rows.each.each ~> (_ + 1)), Matrix(List(List(2, 3), List(4))))
+  }
+
   // ---------- foldable reads are ordinary expressions ----------
 
   test("foldable reads see the source on the right-hand side") {

@@ -31,8 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sealed trait); `root.name ~> (n => n.toLowerCase)` rewrites with a function
   (`~>`, not `:`, because Scala has no definable infix `:` and an `:=` overload
   would give every right-hand side a union expected type that breaks inference);
-  `root.items.each ~> (i => i + 1)` maps a container with its `cats.Functor`
-  (last step only). Foldable / Traverse reads are ordinary expressions on the
+  `root.items.each ~> (i => i + 1)` maps a container with its `cats.Functor`,
+  and steps after `each` apply per element (`root.people.each.name := "Peter"`,
+  `root.people.each.name ~> ("Hi " + _)`; `each` nests). Foldable / Traverse reads are ordinary expressions on the
   right-hand side — `root.items.fold(0)(_ + _)` natively, or
   `cats.Foldable[List].foldMap(root.items)(f)` through the typeclass; there is
   no fold write. Intermediate fields must be case classes; assigning a field
