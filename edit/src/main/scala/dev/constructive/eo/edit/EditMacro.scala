@@ -6,7 +6,7 @@ import scala.collection.mutable.ListBuffer
 import scala.quoted.*
 
 /** Compile-time implementation of the `edit { root => … }` copy builder — see
-  * [[dev.constructive.eo.edit.updates]].
+  * [[dev.constructive.eo.edit]].
   */
 
 private[edit] object EditMacro:
@@ -33,15 +33,12 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
     case Pick(cases: List[(TypeRepr, Entry)])
     case Each(inner: Entry, functor: TypeRepr, elem: TypeRepr)
 
-  private lazy val updatesModule: Symbol =
-    Symbol.requiredModule("dev.constructive.eo.edit.updates")
-
-  private lazy val valueAssignSym: Symbol =
-    updatesModule.moduleClass.methodMember(":=").head
-
-  private lazy val modifySyms: List[Symbol] = updatesModule.moduleClass.methodMember("~>")
-  private lazy val pickSym: Symbol = updatesModule.moduleClass.methodMember("pick").head
-  private lazy val eachSym: Symbol = updatesModule.moduleClass.methodMember("each").head
+  /** A member of this module's syntax (the `package object edit`): matched by name and owner, so
+    * the DSL lives at the package import (`dev.constructive.eo.edit.*`) with no extra path.
+    */
+  private def isSyntax(sym: Symbol, name: String): Boolean =
+    sym.exists && sym.name.toString == name &&
+      sym.owner.fullName.startsWith("dev.constructive.eo.edit")
 
   def derive[S: Type](source: Expr[S], body: Expr[S => Unit]): Expr[S] =
     val sTpe = TypeRepr.of[S].dealiasKeepOpaques
@@ -138,8 +135,8 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
     case Value(receiver: Term, value: Term)
     case Modify(receiver: Term, f: Term)
 
-  /** Match an `updates.:=` / `updates.~>` call. Tolerant of where the typer puts the type
-    * application and of a one- or two-parameter-list spelling.
+  /** Match a syntax `:=` / `~>` call. Tolerant of where the typer puts the type application and of
+    * a one- or two-parameter-list spelling.
     */
   private def asAssignment(term: Term): Option[Assignment] =
     val (sym, argss) = callParts(term)
@@ -147,9 +144,8 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
       case List(List(receiver), List(argument)) => Some((receiver, argument))
       case List(List(receiver, argument))       => Some((receiver, argument))
       case _                                    => None
-    if sym == valueAssignSym then pair.map((receiver, value) => Assignment.Value(receiver, value))
-    else if modifySyms.exists(_ == sym) then
-      pair.map((receiver, f) => Assignment.Modify(receiver, f))
+    if isSyntax(sym, ":=") then pair.map((receiver, value) => Assignment.Value(receiver, value))
+    else if isSyntax(sym, "~>") then pair.map((receiver, f) => Assignment.Modify(receiver, f))
     else None
 
   @tailrec private def callParts(
@@ -175,7 +171,7 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
       case Inlined(_, _, inner) => eachParts(inner, acc)
       case Typed(inner, _)      => eachParts(inner, acc)
       case Apply(fn, args)      => eachParts(fn, args :: acc)
-      case TypeApply(fn, targs) if fn.symbol == eachSym && targs.length == 2 =>
+      case TypeApply(fn, targs) if isSyntax(fn.symbol, "each") && targs.length == 2 =>
         acc match
           case List(List(container), _*) => Some((container, targs(0).tpe, targs(1).tpe))
           case _                         => None
@@ -197,13 +193,13 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
         case id: Ident if id.symbol == root => acc
         case other                          =>
           val (sym, argss) = callParts(other)
-          if sym == pickSym then
+          if isSyntax(sym, "pick") then
             argss match
               case List(List(qual)) =>
                 loop(qual, Step.Pick(other.tpe.widen.dealiasKeepOpaques) :: acc)
               case _ =>
                 report.errorAndAbort("edit: internal error — unexpected `pick` call shape.")
-          else if sym == eachSym then
+          else if isSyntax(sym, "each") then
             eachParts(other) match
               case Some((container, functor, elem)) =>
                 loop(container, Step.Each(functor, elem) :: acc)

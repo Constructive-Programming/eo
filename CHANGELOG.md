@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`eo-edit`: `edit { root => … }`, a one-pass copy builder.** A new opt-in
   module (no dependency on `eo-generics`; compile-time only): opt in through
-  `import dev.constructive.eo.edit.updates.*`, and rewrite several paths of one
+  `import dev.constructive.eo.edit.*`, and rewrite several paths of one
   value with a single construction:
 
   ```scala

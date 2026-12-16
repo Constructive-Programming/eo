@@ -1,5 +1,4 @@
 package dev.constructive.eo
-package edit
 
 import scala.annotation.{compileTimeOnly, unused}
 
@@ -7,7 +6,7 @@ import scala.annotation.{compileTimeOnly, unused}
   * call per product node.
   *
   * {{{
-  * import dev.constructive.eo.edit.updates.*
+  * import dev.constructive.eo.edit.*
   *
   * alice.edit: root =>
   *   root.name := "Alice2"
@@ -31,7 +30,7 @@ import scala.annotation.{compileTimeOnly, unused}
   * This is a copy builder, not an optic: it does not decouple the description of an update from the
   * value being updated. For a reusable focus, derive a `Lens` / `Traversal` instead.
   */
-object updates:
+package object edit:
 
   /** Replaces the value at a path inside [[edit]]: `root.name := "Alice2"`. The macro drops the
     * call, so anything that survives to the back end is a misuse.

@@ -16,7 +16,7 @@ intermediate copies. It is not an optic — nothing is decoupled or reusable —
 and it is opt-in through its own import:
 
 ```scala mdoc:silent
-import dev.constructive.eo.edit.updates.*
+import dev.constructive.eo.edit.*
 import dev.constructive.eo.docs.{Address, Owner, Painting, Person, Phone, Shape, Tally, Zip}
 ```
 

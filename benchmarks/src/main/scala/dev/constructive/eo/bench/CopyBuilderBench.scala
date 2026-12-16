@@ -3,7 +3,7 @@ package bench
 
 import fixture.*
 import generics.lens
-import edit.updates.*
+import edit.*
 
 /** Prices the `edit` copy builder against hand-written `copy` and the derived optics that do the
   * same work: multi-field `lens[S](_.a, _.b, …)` for same-level fields, composed lenses for nested

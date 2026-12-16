@@ -2,7 +2,6 @@ package dev.constructive.eo
 package edit
 
 import dev.constructive.eo.edit.samples.*
-import dev.constructive.eo.edit.updates.*
 
 /** Behavioural specs for `edit`'s structure paths: `pick` (sums), the modify form, `each`
   * (containers), and foldable reads.

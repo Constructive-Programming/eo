@@ -2,7 +2,6 @@ package dev.constructive.eo
 package edit
 
 import dev.constructive.eo.edit.samples.*
-import dev.constructive.eo.edit.updates.*
 import dev.constructive.eo.generics.lens
 import dev.constructive.eo.optics.Optic
 
