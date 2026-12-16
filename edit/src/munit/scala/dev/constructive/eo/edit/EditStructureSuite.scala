@@ -158,6 +158,74 @@ class EditStructureSuite extends munit.FunSuite:
     assertEquals(m.edit(r => r.rows.each.each ~> (_ + 1)), Matrix(List(List(2, 3), List(4))))
   }
 
+  // ---------- when: conditional updates ----------
+
+  test("when guards a value assignment") {
+    assertEquals(
+      alice.edit(r => r.name.when(_.startsWith("A")) := "Zed").name,
+      "Zed",
+    )
+    assertEquals(
+      alice.copy(name = "Bob").edit(r => r.name.when(_.startsWith("A")) := "Zed").name,
+      "Bob",
+    )
+  }
+
+  test("when guards a modify") {
+    assertEquals(alice.edit(r => r.age.when(_ >= 18) ~> (_ + 1)).age, 31)
+    assertEquals(alice.copy(age = 10).edit(r => r.age.when(_ >= 18) ~> (_ + 1)).age, 10)
+  }
+
+  test("chained when requires every predicate") {
+    assertEquals(
+      alice.edit(r => r.name.when(_.nonEmpty).when(_.startsWith("A")) := "Zed").name,
+      "Zed",
+    )
+    assertEquals(
+      alice
+        .copy(name = "Bob")
+        .edit(r => r.name.when(_.nonEmpty).when(_.startsWith("A")) := "Zed")
+        .name,
+      "Bob",
+    )
+  }
+
+  test("when on a container guards the whole traversal") {
+    assertEquals(
+      Tags(List("a"), 1).edit(r => r.items.when(_.nonEmpty).each ~> (_.toUpperCase)),
+      Tags(List("A"), 1),
+    )
+    assertEquals(
+      Tags(Nil, 1).edit(r => r.items.when(_.nonEmpty).each ~> (_.toUpperCase)),
+      Tags(Nil, 1),
+    )
+  }
+
+  test("each.when is the filtering traversal") {
+    val out = Tags(List("apple", "banana", "avocado"), 0).edit: r =>
+      r.items.each.when(_.startsWith("a")) := "fruit"
+    assertEquals(out.items, List("fruit", "banana", "fruit"))
+  }
+
+  test("when guards one path without touching the others") {
+    val out = alice.edit: r =>
+      r.name.when(_.startsWith("A")) := "Zed"
+      r.age := 40
+    assertEquals(out, Customer("Zed", 40, alice.address))
+  }
+
+  test("when on an intermediate product guards its fields") {
+    assertEquals(
+      alice.edit(r => r.address.when(_.street.nonEmpty).street := "Main"),
+      Customer("Alice", 30, PostalAddress("Main", alice.address.zip)),
+    )
+    val empty = alice.copy(address = PostalAddress("", alice.address.zip))
+    assertEquals(
+      empty.edit(r => r.address.when(_.street.nonEmpty).street := "Main").address.street,
+      "",
+    )
+  }
+
   // ---------- foldable reads are ordinary expressions ----------
 
   test("foldable reads see the source on the right-hand side") {
@@ -173,6 +241,13 @@ class EditStructureSuite extends munit.FunSuite:
   }
 
   // ---------- compile-time diagnostics ----------
+
+  test("an assignment both with and without when is a compile error") {
+    val errors = compileErrors(
+      """alice.edit(r => { r.name := "x"; r.name.when(_.nonEmpty) := "y" })"""
+    )
+    assert(errors.contains("both with and without"), errors)
+  }
 
   test("pick on a non-sum is a compile error") {
     val errors = compileErrors("""alice.edit(r => r.address.pick[PostalAddress].street := "x")""")

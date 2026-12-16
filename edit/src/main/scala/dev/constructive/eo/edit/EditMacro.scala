@@ -23,6 +23,7 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
   private enum Step:
     case Field(name: String)
     case Pick(caseTpe: TypeRepr)
+    case When(pred: Term)
     case Each(functor: TypeRepr, elem: TypeRepr)
 
   /** One node of the update tree. `Branch` is a product, `Pick` a sum, the rest a focus. */
@@ -31,6 +32,7 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
     case Modify(f: Term)
     case Branch(children: Map[String, Entry])
     case Pick(cases: List[(TypeRepr, Entry)])
+    case Guard(preds: List[Term], inner: Entry)
     case Each(inner: Entry, functor: TypeRepr, elem: TypeRepr)
 
   /** A member of this module's syntax (the `package object edit`): matched by name and owner, so
@@ -57,18 +59,29 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
     // (so it is evaluated exactly once, where it was written); everything else is kept verbatim.
     val emitted = ListBuffer.empty[Tree]
     var tree: Option[Entry] = None
+
+    /** Lift each `when` predicate to a `val`, so it is evaluated once, where written. */
+    def lifted(steps: List[Step]): List[Step] =
+      steps.map {
+        case Step.When(pred) =>
+          val sym = freshVal(lambdaOwner, pred.tpe.widen, "__eo$when")
+          emitted += ValDef(sym, Some(pred.changeOwner(sym)))
+          Step.When(Ref(sym))
+        case other => other
+      }
+
     statements.foreach {
       case t: Term =>
         asAssignment(t) match
           case Some(Assignment.Value(receiver, value)) =>
-            val steps = pathOf(receiver, param)
+            val steps = lifted(pathOf(receiver, param))
             val sym = freshVal(lambdaOwner, value.tpe.widen, "__eo$value")
             // A function literal's `$anonfun` must be owned by the `val` holding it
             // (`ValDef.apply` checks that under `-Xcheck-macros`).
             emitted += ValDef(sym, Some(value.changeOwner(sym)))
             tree = Some(insert(tree, steps, Entry.Leaf(Ref(sym)), Nil))
           case Some(Assignment.Modify(receiver, f)) =>
-            val steps = pathOf(receiver, param)
+            val steps = lifted(pathOf(receiver, param))
             val sym = freshVal(lambdaOwner, f.tpe.widen, "__eo$value")
             emitted += ValDef(sym, Some(f.changeOwner(sym)))
             tree = Some(insert(tree, steps, Entry.Modify(Ref(sym)), Nil))
@@ -199,6 +212,12 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
                 loop(qual, Step.Pick(other.tpe.widen.dealiasKeepOpaques) :: acc)
               case _ =>
                 report.errorAndAbort("edit: internal error — unexpected `pick` call shape.")
+          else if isSyntax(sym, "when") then
+            argss match
+              case List(List(qual), List(pred)) => loop(qual, Step.When(pred) :: acc)
+              case List(List(qual, pred))       => loop(qual, Step.When(pred) :: acc)
+              case _                            =>
+                report.errorAndAbort("edit: internal error — unexpected `when` call shape.")
           else if isSyntax(sym, "each") then
             eachParts(other) match
               case Some((container, functor, elem)) =>
@@ -269,6 +288,15 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
         val merged = cases.filterNot { case (t, _) => t =:= caseTpe } :+
           (caseTpe -> insert(existing, rest, terminal, prefix :+ caseTpe.show))
         Entry.Pick(merged)
+      case Step.When(pred) :: rest =>
+        val (preds, existing) = node match
+          case None                         => (List.empty[Term], Option.empty[Entry])
+          case Some(Entry.Guard(ps, inner)) => (ps, Some(inner))
+          case Some(_)                      =>
+            report.errorAndAbort(
+              s"edit: '${pathText(prefix)}' is assigned both with and without `when`."
+            )
+        Entry.Guard(preds :+ pred, insert(existing, rest, terminal, prefix :+ "when"))
       case Step.Each(functor, elem) :: rest =>
         val inner: Option[Entry] = node match
           case None                               => None
@@ -305,6 +333,11 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
         rebuildProduct(owner, tpe.dealiasKeepOpaques, source, children, out, prefix)
       case Entry.Pick(cases) =>
         rebuildPick(owner, tpe.dealiasKeepOpaques, source, cases, out, prefix)
+      case Entry.Guard(preds, inner) =>
+        val body = rebuild(owner, inner, tpe, source, out, prefix)
+        preds.foldRight(body) { (pred, acc) =>
+          If(Apply(Select.unique(pred, "apply"), List(source)), acc, source)
+        }
 
   private def rebuildProduct(
       owner: Symbol,

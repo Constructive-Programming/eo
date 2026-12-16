@@ -15,6 +15,7 @@ import scala.annotation.{compileTimeOnly, unused}
   *   root.tags.each.name := "Peter"
   *   root.tags.each.name ~> ("Hi " + _)
   *   root.tags.each ~> (t => t.copy(name = t.name.toUpperCase))
+  *   root.name.when(_.isEmpty) := "anonymous"
   *   root.address.street ~> (s => s.toLowerCase)
   * }}}
   *
@@ -56,6 +57,19 @@ package object edit:
       "`~>` is only meaningful inside `edit { root => ... }`; use `root.field ~> (x => ...)` there."
     )
     def ~>(f: A => A): Unit = ()
+
+  /** Applies the rest of the path only when the current value satisfies `predicate`:
+    * `root.name.when(_.startsWith("A")) := "Bob"` leaves the name untouched otherwise.
+    * `root.items.each.when(_.nonEmpty) := …` updates only matching elements (the others pass
+    * through) — the filtering traversal. Chained `when`s require every predicate.
+    */
+  extension [S](value: S)
+
+    @compileTimeOnly(
+      "`when` is only meaningful inside `edit { root => ... }`, as "
+        + "`root.field.when(predicate) := value`."
+    )
+    def when(@unused predicate: S => Boolean): S = value
 
   /** Descends into one case of a sum: `root.shape.pick[Circle].radius := 3.0` rewrites the radius
     * when the shape is a `Circle` and leaves every other case untouched. `A` must be a direct case

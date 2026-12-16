@@ -33,7 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   would give every right-hand side a union expected type that breaks inference);
   `root.items.each ~> (i => i + 1)` maps a container with its `cats.Functor`,
   and steps after `each` apply per element (`root.people.each.name := "Peter"`,
-  `root.people.each.name ~> ("Hi " + _)`; `each` nests). Foldable / Traverse reads are ordinary expressions on the
+  `root.people.each.name ~> ("Hi " + _)`; `each` nests);
+  `root.name.when(_.startsWith("A")) := "Bob"` guards the rest of a path (chained
+  `when`s AND, a false predicate leaves the path untouched), and `each.when(p)` is
+  the filtering traversal — matching elements are rewritten, the rest pass
+  through (there is no `filter` step: the collection's own `filter` drops elements
+  and is not a path). Foldable / Traverse reads are ordinary expressions on the
   right-hand side — `root.items.fold(0)(_ + _)` natively, or
   `cats.Foldable[List].foldMap(root.items)(f)` through the typeclass; there is
   no fold write. Intermediate fields must be case classes; assigning a field

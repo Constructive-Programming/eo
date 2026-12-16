@@ -80,6 +80,36 @@ path can continue into the element (`root.people.each.name := "Peter"`,
 whole elements. It needs a `cats.Functor[F]` for the container (so every
 `Traverse` qualifies); `each` nests (`root.rows.each.each ~> (_ + 1)`).
 
+## Conditional updates — `when`
+
+`when(predicate)` guards the rest of the path: the assignment applies only when the
+value at that point satisfies the predicate.
+
+```scala mdoc
+val guarded = dana.edit: root =>
+  root.name.when(_.startsWith("D")) := "Zed"
+
+val unguarded = dana.edit: root =>
+  root.name.when(_.startsWith("A")) := "Zed"
+```
+
+The predicate sees the **original** value (the name before the assignment), and a
+false predicate leaves that path exactly as it was. Chained `when`s require every
+predicate, and `when` guards only its own path — other assignments in the block
+still apply.
+
+There is no `filter` step. `root.items.filter(…)` is the container's own `filter`:
+it builds a new collection (dropping elements) and is not a path step, so `edit`
+rejects it. The filtering traversal is `each.when`:
+
+```scala mdoc
+val mobiles = owner.edit: root =>
+  root.phones.each.when(_.isMobile).number := "000"
+```
+
+Every element goes through the map; matching ones are rewritten and the rest pass
+through unchanged.
+
 ## Reads — folds and traversals
 
 The right-hand side is an ordinary expression evaluated against the anchored
@@ -116,16 +146,19 @@ dana.edit: root =>
 ## What it accepts
 
 - Each assignment is a standalone statement whose left-hand side is a path from
-  the anchor: `root.a.b := value`, `root.a ~> f`, `root.sum.pick[Case].field`,
-  `root.list.each.name`.
+  the anchor: `root.a.b := value`, `root.a ~> f`, `root.a.when(p) := value`,
+  `root.sum.pick[Case].field`, `root.list.each.name`.
 - `:=` replaces a focus; `~>` rewrites it with a function of its current value.
 - Intermediate fields must be case classes — the builder descends through the
   primary constructor. Assign a non-product field as a whole instead.
 - `pick[Case]` enters one direct case of a sum (enum, sealed hierarchy, or
   union type); chain picks for an intermediate sealed trait.
 - `each` focuses a `cats.Functor` container element-wise; steps after it
-  (fields, `pick`, another `each`) apply per element, and `each ~> f` maps whole
-  elements.
+  (fields, `pick`, `when`, another `each`) apply per element, and `each ~> f` maps
+  whole elements.
+- `when(predicate)` applies the rest of its path only when the current value
+  matches; chained `when`s are ANDed, and a path cannot be assigned both with and
+  without `when`.
 - A field may be assigned as a whole (`root.address := …`) or field by field,
   never both; no path may be assigned twice.
 
