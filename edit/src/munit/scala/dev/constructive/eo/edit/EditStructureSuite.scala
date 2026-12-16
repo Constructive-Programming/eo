@@ -216,14 +216,99 @@ class EditStructureSuite extends munit.FunSuite:
 
   test("when on an intermediate product guards its fields") {
     assertEquals(
-      alice.edit(r => r.address.when(_.street.nonEmpty).street := "Main"),
-      Customer("Alice", 30, PostalAddress("Main", alice.address.zip)),
+      alice.edit(r => r.address.when(_.street.nonEmpty).street := "Broadway"),
+      Customer("Alice", 30, PostalAddress("Broadway", alice.address.zip)),
     )
     val empty = alice.copy(address = PostalAddress("", alice.address.zip))
     assertEquals(
       empty.edit(r => r.address.when(_.street.nonEmpty).street := "Main").address.street,
       "",
     )
+  }
+
+  // ---------- binders: nested products and containers under pick / each ----------
+
+  test("a nested product under each stays in the map scope") {
+    val out = Directory(List(alice)).edit(r => r.people.each.address.street := "Broadway")
+    assertEquals(out.people.head.address.street, "Broadway")
+    assertEquals(out.people.head.address.zip, alice.address.zip)
+  }
+
+  test("a nested product under a picked case stays in the match scope") {
+    val at = Spot(Located.At(Coords(1, 2)))
+    assertEquals(
+      at.edit(r => r.where.pick[Located.At].coords.x := 5),
+      Spot(Located.At(Coords(5, 2))),
+    )
+    val nowhere = Spot(Located.Nowhere)
+    assertEquals(nowhere.edit(r => r.where.pick[Located.At].coords.x := 5), nowhere)
+  }
+
+  test("a container under a picked case maps in the match scope") {
+    assertEquals(
+      Cart(Basket.Full(List(1, 2))).edit(r => r.basket.pick[Basket.Full].items.each ~> (_ + 1)),
+      Cart(Basket.Full(List(2, 3))),
+    )
+    assertEquals(
+      Cart(Basket.Empty).edit(r => r.basket.pick[Basket.Full].items.each ~> (_ + 1)),
+      Cart(Basket.Empty),
+    )
+  }
+
+  test("pick a parameterless enum case") {
+    assertEquals(
+      Light(Color.Red).edit(r => r.color.pick[Color.Red.type] := Color.Red),
+      Light(Color.Red),
+    )
+    assertEquals(
+      Light(Color.Blue).edit(r => r.color.pick[Color.Red.type] := Color.Red),
+      Light(Color.Blue),
+    )
+  }
+
+  // ---------- when: evaluation and rebuild behaviour ----------
+
+  test("a false guard on a product returns it untouched") {
+    Rebuilds.addresses = 0
+    val out = alice.edit(r => r.address.when(_ => false).street := "X")
+    assertEquals(Rebuilds.addresses, 0)
+    assert(out.address eq alice.address)
+  }
+
+  test("a guarded value is evaluated once even when the guard misses") {
+    var evals = 0
+    val out = alice.edit: r =>
+      r.name.when(_.startsWith("Z")) := { evals += 1; "Zed" }
+    assertEquals(evals, 1)
+    assertEquals(out.name, "Alice")
+  }
+
+  test("a guarded modify function is not applied on a miss") {
+    var calls = 0
+    val out = alice
+      .copy(age = 10)
+      .edit: r =>
+        r.age.when(_ >= 18) ~> (a => { calls += 1; a + 1 })
+    assertEquals(calls, 0)
+    assertEquals(out.age, 10)
+  }
+
+  test("values and functions are evaluated once, in written order") {
+    val log = scala.collection.mutable.ArrayBuffer.empty[String]
+    def note(s: String): String = { log += s; s }
+    val out = alice.edit: r =>
+      r.name := note("name")
+      r.address.street ~> (s => note("street-fn") + s)
+    assertEquals(log.toList, List("name", "street-fn"))
+    assertEquals(out.name, "name")
+    assertEquals(out.address.street, "street-fnMain")
+  }
+
+  test("guards on sibling fields are independent") {
+    val out = alice.edit: r =>
+      r.address.street.when(_.isEmpty) := "Main"
+      r.address.zip.when(_.code.nonEmpty) := ZipCode("000")
+    assertEquals(out.address, PostalAddress("Main", ZipCode("000")))
   }
 
   // ---------- foldable reads are ordinary expressions ----------
@@ -247,6 +332,34 @@ class EditStructureSuite extends munit.FunSuite:
       """alice.edit(r => { r.name := "x"; r.name.when(_.nonEmpty) := "y" })"""
     )
     assert(errors.contains("both with and without"), errors)
+  }
+
+  test("two assignments cannot guard the same prefix") {
+    val errors = compileErrors(
+      """alice.edit(r => { r.address.when(_.street.isEmpty).street := "Main"; r.address.when(_.street.nonEmpty).zip := ZipCode("1") })"""
+    )
+    assert(errors.contains("guarded by a `when` in one assignment"), errors)
+  }
+
+  test("a guarded and an unguarded assignment under one prefix is a compile error") {
+    val errors = compileErrors(
+      """alice.edit(r => { r.address.when(_.street.isEmpty).street := "Main"; r.address.zip := ZipCode("1") })"""
+    )
+    assert(errors.contains("guarded by a `when` in one assignment"), errors)
+  }
+
+  test("assigning a sum as a whole and by case is a compile error") {
+    val errors = compileErrors(
+      """Canvas(Shape.Circle(1.0), "c").edit(r => { r.shape := Shape.Square(2.0); r.shape.pick[Shape.Circle].radius := 3.0 })"""
+    )
+    assert(errors.nonEmpty, errors)
+  }
+
+  test("assigning a container as a whole and element-wise is a compile error") {
+    val errors = compileErrors(
+      """Tags(List("a"), 1).edit(r => { r.items := List("b"); r.items.each ~> (s => s) })"""
+    )
+    assert(errors.nonEmpty, errors)
   }
 
   test("pick on a non-sum is a compile error") {

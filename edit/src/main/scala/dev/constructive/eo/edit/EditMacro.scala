@@ -24,7 +24,7 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
     case Field(name: String)
     case Pick(caseTpe: TypeRepr)
     case When(pred: Term)
-    case Each(functor: TypeRepr, elem: TypeRepr)
+    case Each(functor: TypeRepr, elem: TypeRepr, instance: Term)
 
   /** One node of the update tree. `Branch` is a product, `Pick` a sum, the rest a focus. */
   private enum Entry:
@@ -32,8 +32,8 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
     case Modify(f: Term)
     case Branch(children: Map[String, Entry])
     case Pick(cases: List[(TypeRepr, Entry)])
-    case Guard(preds: List[Term], inner: Entry)
-    case Each(inner: Entry, functor: TypeRepr, elem: TypeRepr)
+    case Guard(pred: Term, inner: Entry)
+    case Each(inner: Entry, functor: TypeRepr, elem: TypeRepr, instance: Term)
 
   /** A member of this module's syntax (the `package object edit`): matched by name and owner, so
     * the DSL lives at the package import (`dev.constructive.eo.edit.*`) with no extra path.
@@ -103,12 +103,13 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
     }
 
     val sourceSym = freshVal(Symbol.spliceOwner, sTpe, "__eo$source")
-    val rootSym = freshVal(Symbol.spliceOwner, sTpe, "__eo$root")
-    // Reads of untouched fields and of the nested sources the rebuild still needs.
-    val rebuilt = rebuild(lambdaOwner, rootEntry, sTpe, Ref(sourceSym), emitted, Nil)
+    // `Enum.matchOn` builds its case bodies with its own owner; re-own the whole rebuilt tree to
+    // the lambda before `Block.apply` checks that every definition in it shares one owner.
+    val rebuilt =
+      rebuild(lambdaOwner, rootEntry, sTpe, Ref(sourceSym), Nil).changeOwner(lambdaOwner)
 
     val rewritten = emitted.toList.map { t =>
-      new RootReplacer(param, rootSym)
+      new RootReplacer(param, sourceSym)
         .transformTree(t)(Symbol.spliceOwner)
         .asInstanceOf[Statement]
     }
@@ -119,10 +120,7 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
     val owned = Block(rewritten, rebuilt).changeOwner(Symbol.spliceOwner)
     val ownedSource = source.asTerm.changeOwner(Symbol.spliceOwner)
     val Block(ownedStats, ownedExpr) = owned: @unchecked
-    Block(
-      ValDef(sourceSym, Some(ownedSource)) :: ValDef(rootSym, Some(Ref(sourceSym))) :: ownedStats,
-      ownedExpr,
-    ).asExprOf[S]
+    Block(ValDef(sourceSym, Some(ownedSource)) :: ownedStats, ownedExpr).asExprOf[S]
 
   /** `root => body` → `(rootSymbol, body)`. */
   private def lambdaOf(term: Term): (Symbol, Term) =
@@ -172,29 +170,24 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
       case TypeApply(fn, _)     => callParts(fn, acc)
       case other                => (other.symbol, acc)
 
-  /** `each` call → `(container, F, A)`, taking `F` / `A` from the call's type arguments (so a
-    * type-lambda `F` such as `Map[String, *]` survives) and falling back to decomposing the
-    * container type.
+  /** `each` call → `(container, F, A, functorInstance)`. `F` / `A` come from the call's type
+    * arguments (so a type-lambda `F` survives), and the instance is the `using` argument the call
+    * already supplied — the rebuild does not summon `Functor[F]` a second time.
     */
   @tailrec private def eachParts(
       term: Term,
       acc: List[List[Term]] = Nil,
-  ): Option[(Term, TypeRepr, TypeRepr)] =
+  ): Option[(Term, TypeRepr, TypeRepr, Term)] =
     term match
       case Inlined(_, _, inner) => eachParts(inner, acc)
       case Typed(inner, _)      => eachParts(inner, acc)
       case Apply(fn, args)      => eachParts(fn, args :: acc)
       case TypeApply(fn, targs) if isSyntax(fn.symbol, "each") && targs.length == 2 =>
-        acc match
-          case List(List(container), _*) => Some((container, targs(0).tpe, targs(1).tpe))
-          case _                         => None
-      case _ =>
-        acc match
-          case List(List(container), _*) =>
-            container.tpe.widen.dealiasKeepOpaques match
-              case AppliedType(tycon, List(elem)) => Some((container, tycon, elem))
-              case _                              => None
+        acc.flatten match
+          case List(container, instance) =>
+            Some((container, targs(0).tpe, targs(1).tpe, instance))
           case _ => None
+      case _ => None
 
   /** `root.a.b`, `root.sum.pick[Case].field` → steps; anything not rooted at the lambda parameter
     * is a compile error (a path through a local `val` cannot be read off the tree).
@@ -209,7 +202,7 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
           if isSyntax(sym, "pick") then
             argss match
               case List(List(qual)) =>
-                loop(qual, Step.Pick(other.tpe.widen.dealiasKeepOpaques) :: acc)
+                loop(qual, Step.Pick(other.tpe.dealiasKeepOpaques) :: acc)
               case _ =>
                 report.errorAndAbort("edit: internal error — unexpected `pick` call shape.")
           else if isSyntax(sym, "when") then
@@ -220,8 +213,8 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
                 report.errorAndAbort("edit: internal error — unexpected `when` call shape.")
           else if isSyntax(sym, "each") then
             eachParts(other) match
-              case Some((container, functor, elem)) =>
-                loop(container, Step.Each(functor, elem) :: acc)
+              case Some((container, functor, elem, instance)) =>
+                loop(container, Step.Each(functor, elem, instance) :: acc)
               case None =>
                 report.errorAndAbort("edit: internal error — unexpected `each` call shape.")
           else
@@ -248,6 +241,10 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
       terminal: Entry,
       prefix: List[String],
   ): Entry =
+    // Two assignments may not guard the same prefix: their predicates would be conjoined.
+    node match
+      case Some(Entry.Guard(_, _)) if steps.nonEmpty => guardedConflict(prefix)
+      case _                                         => ()
     steps match
       case Nil =>
         node match
@@ -262,13 +259,8 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
           case None                   => Map.empty[String, Entry]
           case Some(Entry.Branch(cs)) => cs
           case Some(Entry.Pick(_))    =>
-            report.errorAndAbort(
-              s"edit: '${pathText(prefix)}' is a sum; use `.pick[Case]` before a field."
-            )
-          case Some(_) =>
-            report.errorAndAbort(
-              s"edit: '${pathText(prefix)}' is assigned as a whole and also field by field."
-            )
+            kindConflict(prefix, "is a sum; use `.pick[Case]` before a field")
+          case Some(_) => overlap(prefix, "field by field")
         Entry.Branch(
           children.updated(name, insert(children.get(name), rest, terminal, prefix :+ name))
         )
@@ -277,74 +269,84 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
           case None                  => Nil
           case Some(Entry.Pick(cs))  => cs
           case Some(Entry.Branch(_)) =>
-            report.errorAndAbort(
-              s"edit: '${pathText(prefix)}' is a product; only a sum can be `.pick`ed."
-            )
-          case Some(_) =>
-            report.errorAndAbort(
-              s"edit: '${pathText(prefix)}' is assigned as a whole and also by case."
-            )
+            kindConflict(prefix, "is a product; only a sum can be `.pick`ed")
+          case Some(_) => overlap(prefix, "by case")
         val existing = cases.find { case (t, _) => t =:= caseTpe }.map(_._2)
         val merged = cases.filterNot { case (t, _) => t =:= caseTpe } :+
           (caseTpe -> insert(existing, rest, terminal, prefix :+ caseTpe.show))
         Entry.Pick(merged)
       case Step.When(pred) :: rest =>
-        val (preds, existing) = node match
-          case None                         => (List.empty[Term], Option.empty[Entry])
-          case Some(Entry.Guard(ps, inner)) => (ps, Some(inner))
-          case Some(_)                      =>
+        node match
+          case None    => ()
+          case Some(_) =>
             report.errorAndAbort(
               s"edit: '${pathText(prefix)}' is assigned both with and without `when`."
             )
-        Entry.Guard(preds :+ pred, insert(existing, rest, terminal, prefix :+ "when"))
-      case Step.Each(functor, elem) :: rest =>
+        Entry.Guard(pred, insert(None, rest, terminal, prefix :+ "when"))
+      case Step.Each(functor, elem, instance) :: rest =>
         val inner: Option[Entry] = node match
-          case None                               => None
-          case Some(Entry.Each(existing, f0, e0)) =>
+          case None                                  => None
+          case Some(Entry.Each(existing, f0, e0, _)) =>
             if f0 =:= functor && e0 =:= elem then Some(existing)
             else
               report.errorAndAbort(
                 s"edit: '${pathText(prefix)}' is traversed with a different container type."
               )
-          case Some(_) =>
-            report.errorAndAbort(
-              s"edit: '${pathText(prefix)}' is assigned as a whole and also element-wise."
-            )
-        Entry.Each(insert(inner, rest, terminal, prefix :+ "each"), functor, elem)
+          case Some(_) => overlap(prefix, "element-wise")
+        Entry.Each(insert(inner, rest, terminal, prefix :+ "each"), functor, elem, instance)
+
+  /** Two assignments may not guard the same prefix with different `when`s (or one guard it and the
+    * other edit it unconditionally): the guards would have to be conjoined, silently changing both.
+    */
+  /** The same path (or a whole value and a path into it) assigned more than once. */
+  private def overlap(prefix: List[String], how: String): Nothing =
+    report.errorAndAbort(s"edit: '${pathText(prefix)}' is assigned as a whole and also $how.")
+
+  /** A path step that does not fit the node's kind (field on a sum, pick on a product, …). */
+  private def kindConflict(prefix: List[String], message: String): Nothing =
+    report.errorAndAbort(s"edit: '${pathText(prefix)}' $message.")
+
+  private def guardedConflict(prefix: List[String]): Nothing =
+    report.errorAndAbort(
+      s"edit: '${pathText(prefix)}' is guarded by a `when` in one assignment and edited in"
+        + " another. Put the `when` after the differing field, or chain the predicates on one path."
+    )
 
   private def pathText(prefix: List[String]): String =
     if prefix.isEmpty then "root" else prefix.mkString(".")
 
-  /** Emit the constructor / match / map for one node, appending nested-source bindings to `out`. */
+  /** Emit the constructor / match / map for one node. A nested rebuild that needs a value more than
+    * once reads it directly from `source` — no binding is hoisted into the outer block, so a
+    * rebuild inside a `pick` case or an `each` lambda stays inside its binder's scope.
+    */
   private def rebuild(
       owner: Symbol,
       node: Entry,
       tpe: TypeRepr,
       source: Term,
-      out: ListBuffer[Tree],
       prefix: List[String],
   ): Term =
     node match
-      case Entry.Leaf(value)                => value
-      case Entry.Modify(f)                  => Apply(Select.unique(f, "apply"), List(source))
-      case Entry.Each(inner, functor, elem) =>
-        eachTerm(owner, functor, elem, source, inner, out, prefix)
+      case Entry.Leaf(value) => value
+      case Entry.Modify(f)   => Apply(Select.unique(f, "apply"), List(source))
+      case Entry.Each(inner, functor, elem, instance) =>
+        eachTerm(owner, elem, source, inner, instance, prefix)
       case Entry.Branch(children) =>
-        rebuildProduct(owner, tpe.dealiasKeepOpaques, source, children, out, prefix)
+        rebuildProduct(owner, tpe.dealiasKeepOpaques, source, children, prefix)
       case Entry.Pick(cases) =>
-        rebuildPick(owner, tpe.dealiasKeepOpaques, source, cases, out, prefix)
-      case Entry.Guard(preds, inner) =>
-        val body = rebuild(owner, inner, tpe, source, out, prefix)
-        preds.foldRight(body) { (pred, acc) =>
-          If(Apply(Select.unique(pred, "apply"), List(source)), acc, source)
-        }
+        rebuildPick(owner, tpe.dealiasKeepOpaques, source, cases, prefix)
+      case Entry.Guard(pred, inner) =>
+        If(
+          Apply(Select.unique(pred, "apply"), List(source)),
+          rebuild(owner, inner, tpe, source, prefix),
+          source,
+        )
 
   private def rebuildProduct(
       owner: Symbol,
       tpe: TypeRepr,
       source: Term,
       children: Map[String, Entry],
-      out: ListBuffer[Tree],
       prefix: List[String],
   ): Term =
     tpe.asType match
@@ -362,6 +364,8 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
             val fieldSyms = tpe.typeSymbol.caseFields
             val fieldTypes: Map[String, TypeRepr] =
               fieldSyms.map(sym => sym.name -> tpe.memberType(sym)).toMap
+            // A selected member need not be a constructor field (`root.toString`); without this
+            // check the update would be silently dropped by `construct`'s parameter walk.
             children.keys.foreach { name =>
               if !fieldTypes.contains(name) then
                 report.errorAndAbort(
@@ -377,28 +381,14 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
                     + s" ${tpe.show}."
                 ),
               )
+              val current = Select.unique(source, param.name)
               children.get(param.name) match
-                case Some(child @ (Entry.Branch(_) | Entry.Pick(_))) =>
-                  val childSym = freshVal(owner, fieldTpe, "__eo$field")
-                  out += ValDef(childSym, Some(Select.unique(source, param.name)))
-                  fieldExpr(
-                    fieldTpe,
-                    rebuild(owner, child, fieldTpe, Ref(childSym), out, prefix :+ param.name),
-                  )
                 case Some(child) =>
                   fieldExpr(
                     fieldTpe,
-                    rebuild(
-                      owner,
-                      child,
-                      fieldTpe,
-                      Select.unique(source, param.name),
-                      out,
-                      prefix :+ param.name,
-                    ),
+                    rebuild(owner, child, fieldTpe, current, prefix :+ param.name),
                   )
-                case None =>
-                  fieldExpr(fieldTpe, Select.unique(source, param.name))
+                case None => fieldExpr(fieldTpe, current)
             }
             constructed match
               case Some(expr) => expr.asTerm
@@ -412,7 +402,6 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
       tpe: TypeRepr,
       source: Term,
       cases: List[(TypeRepr, Entry)],
-      emitted: ListBuffer[Tree],
       prefix: List[String],
   ): Term =
     tpe.asType match
@@ -430,56 +419,56 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
             }
             cases.foreach {
               case (caseTpe, _) =>
-                if !known.exists(_ =:= caseTpe) then
+                // A parameterless case is picked as its singleton type; compare its widened form.
+                if !known.exists(k => k =:= caseTpe || k =:= caseTpe.widen) then
                   report.errorAndAbort(
                     s"edit: ${caseTpe.show} is not a direct case of ${tpe.show}. Known cases:"
                       + s" ${known.map(_.show).mkString(", ")}."
                   )
             }
-            val caseDefs = cases.map {
-              case (caseTpe, entry) =>
-                val sym =
-                  Symbol.newBind(owner, Symbol.freshName("__eo$case"), Flags.EmptyFlags, caseTpe)
-                val pattern = Bind(sym, Typed(Wildcard(), Inferred(caseTpe)))
-                val rhs =
-                  rebuild(owner, entry, caseTpe, Ref(sym), emitted, prefix :+ caseTpe.show)
-                CaseDef(pattern, None, rhs)
-            }
-            val other =
-              Symbol.newBind(owner, Symbol.freshName("__eo$other"), Flags.EmptyFlags, tpe)
-            Match(source, caseDefs :+ CaseDef(Bind(other, Wildcard()), None, Ref(other)))
+            // `matchOn` picks the right pattern per variant (type test, or equality for a
+            // parameterless enum case), which a hand-built `Typed` match cannot do for singletons.
+            val matched: Option[Expr[s]] =
+              enumView.matchOn[Id, s](source.asExprOf[s]) { m =>
+                import m.{Underlying, value}
+                val variant = TypeRepr.of[Underlying]
+                cases.find((ct, _) => ct =:= variant || ct.widen =:= variant) match
+                  case Some((_, entry)) =>
+                    rebuild(owner, entry, variant, value.asTerm, prefix :+ variant.show)
+                      .asExprOf[s]
+                  case None => source.asExprOf[s]
+              }
+            matched match
+              case Some(expr) => expr.asTerm
+              case None       =>
+                report.errorAndAbort(s"edit: cannot rebuild '${pathText(prefix)}': no cases.")
 
   /** `Functor[F].map(source)(e => rebuild(e))` — the container is rebuilt element-wise; `inner` is
-    * the entry for one element (a field branch, a pick, a focus, or a nested `each`).
+    * the entry for one element (a field branch, a pick, a focus, or a nested `each`). `instance` is
+    * the `Functor[F]` the `each` call already resolved.
     */
   private def eachTerm(
       owner: Symbol,
-      functor: TypeRepr,
       elem: TypeRepr,
       source: Term,
       inner: Entry,
-      out: ListBuffer[Tree],
+      instance: Term,
       prefix: List[String],
   ): Term =
-    val functorTpe = TypeRepr.of[cats.Functor].appliedTo(List(functor))
-    Implicits.search(functorTpe) match
-      case success: ImplicitSearchSuccess =>
-        val mapFn =
-          TypeApply(Select.unique(success.tree, "map"), List(Inferred(elem), Inferred(elem)))
-        val fn = Lambda(
-          owner,
-          MethodType(List("__eo$element"))(
-            (_: MethodType) => List(elem),
-            (_: MethodType) => elem,
-          ),
-          (meth, params) => rebuild(meth, inner, elem, params.head.asInstanceOf[Term], out, prefix),
-        )
-        Apply(Apply(mapFn, List(source)), List(fn))
-      case failure: ImplicitSearchFailure =>
-        report.errorAndAbort(
-          s"edit: no cats.Functor[${functor.show}] in scope for `each`."
-            + s" (${failure.explanation})"
-        )
+    val mapFn =
+      TypeApply(Select.unique(instance, "map"), List(Inferred(elem), Inferred(elem)))
+    val fn = Lambda(
+      owner,
+      MethodType(List("__eo$element"))(
+        (_: MethodType) => List(elem),
+        (_: MethodType) => elem,
+      ),
+      // `Enum.matchOn` inside the element rebuild creates bindings with its own owner; re-own the
+      // body to the lambda method before `Lambda.apply` checks it.
+      (meth, params) =>
+        rebuild(meth, inner, elem, params.head.asInstanceOf[Term], prefix).changeOwner(meth),
+    )
+    Apply(Apply(mapFn, List(source)), List(fn))
 
   private def fieldExpr(tpe: TypeRepr, term: Term): Expr_?? =
     tpe.asType match

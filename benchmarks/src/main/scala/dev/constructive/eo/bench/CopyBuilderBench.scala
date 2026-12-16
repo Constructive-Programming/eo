@@ -13,8 +13,9 @@ import edit.*
   *   - `editNested` — one `edit` block: one `new GCustomer`, one `new GName`, one `new GAddress`.
   *   - `copyNested` — the hand-written `copy` chain, the same three constructions (the floor).
   *   - `twoLenses` — two sequential composed-lens `replace`s: two `GCustomer` constructions.
-  *   - `outerMultiLens` — the closest optic: a full-cover two-selector `lens[GCustomer]`, whose
-  *     `modify` reads the two subtrees into a NamedTuple, rebuilds them, and calls `reverseGet`.
+  *   - `outerMultiLens` — the closest optic: a partial-cover two-selector `lens[GCustomer]` (`age`
+  *     stays in the complement), whose `modify` reads the two subtrees into a NamedTuple, rebuilds
+  *     them, and calls `reverseGet`.
   *
   * Flat group on `GItem(sku, quantity, price)` — same-level fields, so the multi-field lens is the
   * direct alternative:
@@ -86,6 +87,19 @@ class CopyBuilderBench extends JmhDefaults:
 
   @Benchmark def copyThreeFields: GItem =
     item.copy(sku = "sku-2", quantity = item.quantity + 1, price = item.price * 2)
+
+  // ---- Guards: `when` vs a hand-written if --------------------------------
+
+  private val guarded: GCustomer = customer.copy(name = customer.name.copy(first = "Ada"))
+
+  @Benchmark def editWhen: GCustomer =
+    guarded.edit: r =>
+      r.name.first.when(_.startsWith("A")) := "Grace"
+
+  @Benchmark def handWhen: GCustomer =
+    if guarded.name.first.startsWith("A") then
+      guarded.copy(name = guarded.name.copy(first = "Grace"))
+    else guarded
 
   // ---- Sum descent: `pick` vs a hand-written match ------------------------
 

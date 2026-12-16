@@ -36,6 +36,27 @@ package object samples:
   final case class Canvas(shape: Shape, label: String)
   final case class Tags(items: List[String], count: Int)
 
+  final case class Directory(people: List[Customer])
+
+  final case class Coords(x: Int, y: Int)
+
+  enum Located:
+    case At(coords: Coords)
+    case Nowhere
+
+  final case class Spot(where: Located)
+
+  enum Basket:
+    case Full(items: List[Int])
+    case Empty
+
+  final case class Cart(basket: Basket)
+
+  enum Color:
+    case Red, Blue
+
+  final case class Light(color: Color)
+
   final case class Person2(name: String, age: Int)
   final case class Roster(people: List[Person2], title: String)
   final case class Shapes(shapes: List[Shape], label: String)

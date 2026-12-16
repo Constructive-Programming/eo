@@ -98,6 +98,18 @@ false predicate leaves that path exactly as it was. Chained `when`s require ever
 predicate, and `when` guards only its own path — other assignments in the block
 still apply.
 
+Two separate assignments may not guard the same prefix with different `when`s (or
+guard it in one and edit it unconditionally in another): the guards would have to
+be conjoined, silently changing both. Put the `when` after the differing field —
+`root.address.street.when(p) := x` — so each guard covers only its own path; the
+compiler rejects the ambiguous form. A guard on a field still rebuilds the
+enclosing product (the field keeps its value when the predicate misses); put the
+`when` on the product itself (`root.address.when(p).street := x`) to skip that
+rebuild entirely on a miss.
+
+The value or function of a guarded assignment is still evaluated once, in written
+order; only its application is guarded.
+
 There is no `filter` step. `root.items.filter(…)` is the container's own `filter`:
 it builds a new collection (dropping elements) and is not a path step, so `edit`
 rejects it. The filtering traversal is `each.when`:
@@ -179,6 +191,10 @@ dana.edit: root =>
   it run after the block's other statements; the function value itself is
   evaluated in written order.
 - `each` requires a `cats.Functor[F]` instance in scope at the call site.
+- The ADT must be **top-level** (or in a package object): the generated
+  `new T(...)` has no outer accessor, so an instance-nested case class or enum
+  fails to compile ("missing outer accessor"). Move it out of the enclosing
+  class/object.
 
 When every path is a direct field of `S`, a multi-field `lens[S](_.a, _.b)`
 updates them in one construction too — but it builds a focus / complement

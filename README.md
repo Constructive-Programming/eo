@@ -29,7 +29,7 @@ libraryDependencies += "dev.constructive" %%% "eo" % "2.0.2"
 // Optional submodules:
 libraryDependencies += "dev.constructive" %%% "eo-laws"         % "2.0.2" % Test
 libraryDependencies += "dev.constructive" %%% "eo-generics"     % "2.0.2"
-libraryDependencies += "dev.constructive" %%% "eo-edit"         % "2.0.2"
+libraryDependencies += "dev.constructive" %%% "eo-edit"         % "2.1.0"
 libraryDependencies += "dev.constructive" %%% "eo-schemes"      % "2.0.2"
 libraryDependencies += "dev.constructive" %%% "eo-schemes-laws" % "2.0.2" % Test
 libraryDependencies += "dev.constructive" %%% "eo-circe"        % "2.0.2"
