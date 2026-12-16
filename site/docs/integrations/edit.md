@@ -8,6 +8,14 @@ nothing is decoupled or reusable — so it ships as its own opt-in module.
 libraryDependencies += "dev.constructive" %%% "eo-edit" % "@VERSION@"
 ```
 
+> **Trade-off — ergonomics vs. generality.** `edit` buys its syntax by giving up what an
+> optic is for. The source must be a concrete case class and every focus a named
+> field path, so **both are pinned at the call site**: there is no reusable value
+> describing the update, nothing to compose or pass around, and no way to use it
+> where only the focus is known (`CanModify`). It is a convenience for "several
+> fields of this record, now", not a generalisation of the optic abstraction. Reach
+> for a derived [`lens`](generics.md) when you need that generality.
+
 ## The basics
 
 A `lens` describes a focus; `eo-edit` instead rewrites *several paths* of one
