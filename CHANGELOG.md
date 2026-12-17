@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-17
+
+Adds the `Trampolined[M]` evidence and makes the `…M` schemes stack-safe under monads that defer
+`flatMap` (`StateT` / `Kleisli` over a strict `F`). Binary-incompatible with 2.0.3 (MiMa-checked
+exclusions): the effectful schemes' descriptors gained the evidence parameter.
+
 ### Fixed
 
 - **eo-schemes: the `…M` schemes no longer overflow the stack under a monad that defers `flatMap`
@@ -1960,7 +1966,8 @@ JsonTraversal&times;Review corner). See:
   [`docs/research/2026-04-23-composition-gap-analysis.md`](docs/research/2026-04-23-composition-gap-analysis.md)
   &sect;7 (and the per-cell ledger in &sect;1.1 / &sect;3 / &sect;4).
 
-[Unreleased]: https://github.com/Constructive-Programming/eo/compare/v2.0.3...HEAD
+[Unreleased]: https://github.com/Constructive-Programming/eo/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/Constructive-Programming/eo/compare/v2.0.3...v2.1.0
 [2.0.3]: https://github.com/Constructive-Programming/eo/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/Constructive-Programming/eo/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/Constructive-Programming/eo/compare/v2.0.0...v2.0.1
