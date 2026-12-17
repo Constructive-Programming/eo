@@ -428,15 +428,16 @@ lazy val monocle = Optics %% "monocle-core" % "3.3.0"
 // functor + Fix encoding). Benchmark-only; never a published dependency.
 lazy val drosteCore = "io.higherkindness" %% "droste-core" % "0.10.0"
 // kindlings 0.4.x (all three) ship a configurable macro-expansion timeout
-// (`DerivationTimeout`, default 5s) and pull hearth 0.4.5 + kindlings-derivation-commons.
+// (`DerivationTimeout`, default 5s) and pull hearth + kindlings-derivation-commons
+// (0.4.1 → hearth 0.4.6).
 // We raise it to 30s via `-Xmacro-settings:{circe,cats,avro}Derivation.timeout=30s`
 // (see the `ThisBuild / scalacOptions` above) so a loaded CI runner stops tripping the
 // default budget (the recurring `deriveAsObject timed out` flake). The `s` is not
 // decoration: until this bump the build spelled the value `=30`, which kindlings'
 // DurationPattern rejects, so the budget silently stayed at the 5s default — the flake was
 // never actually mitigated. See the scalacOptions comment for the regex and the canary.
-// The setting keys and namespaces are unchanged at 0.4.0 (`DerivationTimeout`'s duration
-// regex and the `circeDerivation` namespace were re-checked against the 0.4.0 classfiles);
+// The setting keys and namespaces are unchanged at 0.4.1 (`DerivationTimeout`'s duration
+// regex and the `circeDerivation` namespace were re-checked against the 0.4.1 classfiles);
 // 0.3.1 added an OPT-IN `<ns>.policy.enabled` key under the same
 // namespace whose default (`always-allowed`) is exactly the 0.3.0 behaviour, so we set none.
 // NB kindlings fully-qualifies derived Avro record names (namespace = enclosing path) —
@@ -451,10 +452,10 @@ lazy val drosteCore = "io.higherkindness" %% "droste-core" % "0.10.0"
 // NamedTuple must be spelled as takes ZERO value params ("expected: 0, found: 23").
 // The `n < 23` boundary is why `MacroSelectors.tupleTypeOf` must KEEP spelling TupleN at
 // arity <= 22 and a cons chain only above it: a cons chain still fails below 23 on 0.4.x.
-lazy val hearth = Def.setting(Kubuszok %%% "hearth" % "0.4.5")
-lazy val kindlingsCats = Def.setting(Kubuszok %%% "kindlings-cats-derivation" % "0.4.0")
-lazy val kindlingsCirce = Def.setting(Kubuszok %%% "kindlings-circe-derivation" % "0.4.0")
-lazy val kindlingsAvro = Kubuszok %% "kindlings-avro-derivation" % "0.4.0"
+lazy val hearth = Def.setting(Kubuszok %%% "hearth" % "0.4.6")
+lazy val kindlingsCats = Def.setting(Kubuszok %%% "kindlings-cats-derivation" % "0.4.1")
+lazy val kindlingsCirce = Def.setting(Kubuszok %%% "kindlings-circe-derivation" % "0.4.1")
+lazy val kindlingsAvro = Kubuszok %% "kindlings-avro-derivation" % "0.4.1"
 lazy val circe = Def.setting(Circe %%% "circe-core" % "0.14.17")
 // vulcan pins apache-avro 1.11.x transitively; our explicit avro 1.12.2 pin
 // below wins on the compile classpath, and as an Optional dep vulcan forces
@@ -755,6 +756,7 @@ lazy val root = tlCrossRootProject
       sampleKit,
       specKit,
       generics,
+      edit,
       circeIntegration,
       avroIntegration,
       jsoniterIntegration,
@@ -924,6 +926,25 @@ lazy val generics = eoCrossMacro(
     // on the enclosing def dislodges it). Silence the false positive
     // for this one file only.
     Compile / scalacOptions += "-Wconf:src=.*/LensMacro\\.scala:silent",
+  )
+
+// One-pass copy builder: several paths of one value rewritten with a single construction
+// (`root.a := x`, `root.sum.pick[Case].field := y`, `root.list.each ~> f`). Not an optic — it
+// decouples nothing and is reused nowhere — so it is its own opt-in module rather than part of
+// `eo-generics`; the DSL import is the opt-in. Hearth-backed, so it shares the macro flags.
+lazy val edit = eoCrossMacro(
+  crossProject(JVMPlatform, JSPlatform, NativePlatform)
+    .crossType(CrossType.Pure)
+    .in(file("edit"))
+    // Test-only: the coexistence spec compares against eo's `CanModify.modify` and a derived lens.
+    .dependsOn(core % Test, generics % Test)
+)
+  .settings(
+    name := "eo-edit",
+    // 2.1.0 shipped without this module; it first ships in the next 2.1.x release.
+    tlVersionIntroduced := Map("3" -> "2.1.1"),
+    libraryDependencies += cats.value,
+    libraryDependencies += hearth.value,
   )
 
 // Cross-representation optics that bridge a native Scala source type
@@ -1289,6 +1310,7 @@ lazy val docs: Project = project
     sampleKit.jvm,
     core.jvm,
     generics.jvm,
+    edit.jvm,
     circeIntegration.jvm,
     LocalProject("avroIntegration"),
     jsoniterIntegration.jvm,
@@ -1502,6 +1524,7 @@ lazy val unidocs: Project = project
         core.jvm,
         laws.jvm,
         generics.jvm,
+        edit.jvm,
         schemes.jvm,
         schemesLaws.jvm,
         circeIntegration.jvm,
@@ -1539,6 +1562,7 @@ lazy val benchmarks: Project = project
     sampleKit.jvm,
     core.jvm,
     generics.jvm,
+    edit.jvm,
     schemes.jvm,
     circeIntegration.jvm,
     LocalProject("avroIntegration"),

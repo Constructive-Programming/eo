@@ -15,3 +15,14 @@ enum GShape:
   case Square(s: Double)
 
 final case class GItem(sku: String, quantity: Int, price: Double)
+
+/** Nested products for the copy-builder bench: a two-hop path (`name.first`, `address.city`) and an
+  * untouched `age`.
+  */
+final case class GName(first: String, last: String)
+final case class GAddress(street: String, city: String)
+final case class GCustomer(name: GName, age: Int, address: GAddress)
+
+/** Sum-field and container fixtures for the copy builder's `pick` / `each` rows. */
+final case class GCanvas(shape: GShape, label: String)
+final case class GTags(items: List[String], count: Int)

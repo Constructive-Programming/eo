@@ -186,7 +186,7 @@ already in scope from the first fence) does the job, given the
 dependency:
 
 ```scala
-libraryDependencies += "com.kubuszok" %%% "kindlings-circe-derivation" % "0.4.0"
+libraryDependencies += "com.kubuszok" %%% "kindlings-circe-derivation" % "0.4.1"
 ```
 
 A hand-written codec works just as well. Miss it and the `.fields`

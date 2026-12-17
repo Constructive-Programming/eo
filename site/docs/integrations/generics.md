@@ -2,7 +2,7 @@
 
 Writing a `Lens` or `Prism` by hand is mechanical, repetitive work — a getter, a
 setter that rebuilds the whole case class around one changed field, a pattern
-match per sum-type branch. `eo-generics` writes all of it for you. Three
+match per sum-type branch. `eo-generics` writes all of it for you. Three derivation
 macros — `lens`, `prism`, and `plate` — inspect your case classes and enums at
 **compile time** and emit the optic directly: no runtime reflection, no derivation
 typeclass to summon, no per-field wiring to keep in sync as the type evolves.
@@ -203,6 +203,11 @@ canonical shape — decode a PUT body into a domain object, store it effectfully
 stamp the database-assigned id back on with a derived id-lens, and re-encode the
 result: the whole handler reads as `decode → store → stamp → encode`.
 
+## One-pass copy builder
+
+The `edit { root => … }` copy builder lives in its own module now:
+[One-pass edits (`eo-edit`)](edit.md).
+
 ## What `generics` deliberately does not derive
 
 Knowing the module's edges saves a search through the API for things that
@@ -211,7 +216,9 @@ aren't there:
 - **No Focus-style path DSL.** A nested selector path like
   `lens[Person](_.address.street)` is a compile error, not a deep lens. Chain
   two derivations with `.andThen` instead — composition is the module's whole
-  design, and the composed optic fuses just as well.
+  design, and the composed optic fuses just as well. The `eo-edit` copy builder
+  is not an exception: it walks a field path, but produces one rebuilt value,
+  not a reusable optic.
 - **No Traversal derivation.** There is no `each`-style macro; collection
   traversal lives in core (`Traversal.each` and friends) and composes with
   derived lenses and prisms through the same `.andThen`.

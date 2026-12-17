@@ -29,6 +29,7 @@ libraryDependencies += "dev.constructive" %%% "eo" % "2.1.0"
 // Optional submodules:
 libraryDependencies += "dev.constructive" %%% "eo-laws"         % "2.1.0" % Test
 libraryDependencies += "dev.constructive" %%% "eo-generics"     % "2.1.0"
+libraryDependencies += "dev.constructive" %%% "eo-edit"         % "2.1.1"
 libraryDependencies += "dev.constructive" %%% "eo-schemes"      % "2.1.0"
 libraryDependencies += "dev.constructive" %%% "eo-schemes-laws" % "2.1.0" % Test
 libraryDependencies += "dev.constructive" %%% "eo-circe"        % "2.1.0"
@@ -46,7 +47,7 @@ which requires JDK 25 (kyo 1.0.0-RC5+ ships Java-25-only bytecode).
 
 ### Scala.js and Scala Native
 
-`eo`, `-laws`, `-generics`, `-schemes`, `-schemes-laws`, `-circe`, `-jsoniter`, `-iron`,
+`eo`, `-laws`, `-generics`, `-edit`, `-schemes`, `-schemes-laws`, `-circe`, `-jsoniter`, `-iron`,
 `-zio`, `-chimney` and `-kyo` are also published for Scala.js 1.x and Scala Native 0.5 — use `%%%` (as above) and sbt picks
 the artifact for your platform. `%%%` on a JVM project resolves exactly like `%%`. The other
 modules (`-avro`, `-spark`) are JVM-only because their dependencies (Apache Avro, Spark) have no
@@ -180,6 +181,7 @@ for cats typeclasses.
 
 - Getting started: <https://eo.constructive.dev/getting-started.html>
 - Macro-derived optics (`generics`): <https://eo.constructive.dev/integrations/generics.html>
+- One-pass copy builder (`eo-edit`): <https://eo.constructive.dev/integrations/edit.html>
 - Recursion schemes (`schemes`): <https://eo.constructive.dev/optics/schemes.html>
 - circe integration: <https://eo.constructive.dev/integrations/circe.html>
 - Avro integration: <https://eo.constructive.dev/integrations/avro.html>
