@@ -8,6 +8,11 @@ nothing is decoupled or reusable — so it ships as its own opt-in module.
 libraryDependencies += "dev.constructive" %%% "eo-edit" % "@VERSION@"
 ```
 
+`eo-edit` depends only on `cats-core` and Hearth at compile/runtime — **not on
+`eo` (the optics core)**. `eo` and `eo-generics` appear only in its test scope, so
+you can use the copy builder next to a project that already uses optics, or on its
+own.
+
 > **Trade-off — ergonomics vs. generality.** `edit` buys its syntax by giving up what an
 > optic is for. The source must be a concrete case class and every focus a named
 > field path, so **both are pinned at the call site**: there is no reusable value
