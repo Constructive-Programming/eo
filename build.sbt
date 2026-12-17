@@ -11,7 +11,7 @@ val scala3Version = "3.9.0"
 
 // 1.x is binary-compatible (MiMa-checked from 1.0.0; see mima.sbt, which
 // also keeps the 0.x breaking-change history).
-ThisBuild / tlBaseVersion := "2.0"
+ThisBuild / tlBaseVersion := "2.1"
 ThisBuild / organization := "dev.constructive"
 ThisBuild / organizationName := "Constructive"
 ThisBuild / startYear := Some(2025)
@@ -941,8 +941,8 @@ lazy val edit = eoCrossMacro(
 )
   .settings(
     name := "eo-edit",
-    // First published in 2.1.0: nothing earlier for MiMa to compare against.
-    tlVersionIntroduced := Map("3" -> "2.1.0"),
+    // 2.1.0 shipped without this module; it first ships in the next 2.1.x release.
+    tlVersionIntroduced := Map("3" -> "2.1.1"),
     libraryDependencies += cats.value,
     libraryDependencies += hearth.value,
   )

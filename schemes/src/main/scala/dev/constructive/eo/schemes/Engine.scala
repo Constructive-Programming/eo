@@ -128,17 +128,19 @@ private[schemes] object Engine:
         r
 
   /** The effectful engine, `Plated.transformM`'s hybrid: recurses on the stack while shallow,
-    * sequencing each node's children left to right through `M.flatMap`, and hands a subtree that
-    * would nest past [[OnStackMLimit]] — too deep or too wide — to the heap engine ([[Run]]). Each
+    * sequencing each node's children left to right through `M.flatMap`, and hands the rest of the
+    * walk to the heap engine ([[Run]]) when it would nest too deep or too wide — past
+    * [[OnStackMLimit]] levels, or after [[OnStackDeferLimit]] continuations that `M` deferred. Each
     * effectful step and fold is sequenced before the next one starts, so a short-circuiting `M`
     * (`Option`, `Either`) stops at the first failure. The walk's state is made when the returned
     * `M` runs, not when it is made, so running that `M` again (an `Eval` forced twice, a `State`
     * run twice, an `IO` retried) walks again from a fresh state. Within one run it is single-shot,
     * like [[Run]].
     */
-  def refold[M[_], N, R](walk: Walk[M, ?, N, R]): N => M[R] =
+  def refold[M[_], N, R](walk: Walk[M, ?, N, R])(using t: Trampolined[M]): N => M[R] =
     import walk.M
-    n => M.flatMap(M.unit)(_ => new OnStack(walk).run(n))
+    val trampolined = t.trampolined
+    n => M.flatMap(M.unit)(_ => new OnStack(walk, trampolined).run(n))
 
   /** Nesting budget for [[refold]]'s on-stack path: one per level plus one per earlier sibling,
     * since under a strict `M` that wraps each result (`Writer`) each sibling runs inside the
@@ -146,6 +148,17 @@ private[schemes] object Engine:
     * over-estimates there. `Plated.transformM`'s limit.
     */
   final private val OnStackMLimit = 256
+
+  /** How many deferred continuations [[refold]]'s on-stack path may chain before handing the rest
+    * of the walk to [[Run]]. A monad that defers `flatMap` without trampolining it — `StateT` /
+    * `Kleisli` / `ReaderT` over a strict `F`, whose `run` calls the continuation inside `F`'s
+    * `flatMap` — runs each continuation inside the previous one's frames, so every deferred step
+    * nests the JVM stack by a fixed block (about 14 frames). Measured against a 1 MB thread, about
+    * 230 such steps fit; this leaves room for the open nodes' own recursion (bounded by
+    * [[OnStackMLimit]]). Trampolined monads (`Eval`, `StateT[Eval]`) nest nothing and pay only the
+    * hand-off once a walk has deferred this many times.
+    */
+  final private val OnStackDeferLimit = 64
 
   /** One run of [[refold]]'s on-stack path. No heap frame per node: an [[Open]] per nesting level,
     * reused, holds the open node there and its layer; the open nodes' children wait on `waiting`,
@@ -157,10 +170,18 @@ private[schemes] object Engine:
     * (`M.unit`), and goes straight on to the parent otherwise. Each continuation is *armed* before
     * `M.flatMap` calls it ([[seq]]): one that `M` runs at once (`Option`, `Either`) only records
     * its value, and the walk goes on in the caller's frame — no `M.pure` per node, and no `flatMap`
-    * frame left under the subtree. One that `M` defers runs the walk itself: the open nodes' frames
-    * are gone by then (`live`), so a node it closes hands its result on to its parent directly.
+    * frame left under the subtree. One that `M` defers cannot go on that way: its caller's frames
+    * are gone (`live`), and continuing the walk inside it would nest every later step inside this
+    * one's `flatMap` frames (unbounded for a monad that defers without trampolining), so the rest
+    * of the walk — the open nodes included — moves to [[Run]] ([[transferLayer]] /
+    * [[transferResult]]) once [[OnStackDeferLimit]] such continuations have run.
     */
-  final private class OnStack[M[_], F[_], N, R](walk: Walk[M, F, N, R]) extends Stacks[N, R]:
+  final private class OnStack[M[_], F[_], N, R](walk: Walk[M, F, N, R], trampolined: Boolean)
+      extends Stacks[N, R]:
+
+    /** The 2.0 constructor, kept for binaries compiled against it: not trampolined (safe). */
+    // Kept for the 2.0 internal descriptor (MiMa). TODO(3.0): drop with the 2.x window.
+    def this(walk: Walk[M, F, N, R]) = this(walk, false)
     import walk.{alg, step, F, M}
 
     /** An open node: its layer, where its children sit on `waiting` and its children's results on
@@ -180,6 +201,9 @@ private[schemes] object Engine:
 
     /** Open nodes below `live` were left by a pending `M`: nothing waits for their result. */
     private var live = 0
+
+    /** How many continuations `M` has deferred in this run: each one nests its caller's frames. */
+    private var deferred = 0
 
     /** What a walk that did not hand back `done` handed back: an `M` still to run (`true`), or one
       * that already ran but wraps the result in `value` in effects (`false`, `Writer`).
@@ -201,7 +225,7 @@ private[schemes] object Engine:
         layerNow = l
         done
       else
-        live = fp
+        defer()
         expand(l)
 
     private val onEarly: Either[R, F[N]] => M[Unit] = e =>
@@ -209,7 +233,7 @@ private[schemes] object Engine:
         earlyNow = e
         done
       else
-        live = fp
+        defer()
         early(e)
 
     private val onResult: R => M[Unit] = r =>
@@ -217,8 +241,13 @@ private[schemes] object Engine:
         value = r
         done
       else
-        live = fp
+        defer()
         handOn(r)
+
+    /** `M` deferred a continuation: the walk continues inside its frames from now on. */
+    private def defer(): Unit =
+      deferred += 1
+      live = fp
 
     def run(n: N): M[R] =
       val m = rec(n, 0)
@@ -247,7 +276,7 @@ private[schemes] object Engine:
     private def under(m: M[Unit], body: => M[Unit]): M[Unit] =
       armed = true
       val u = M.flatMap(m) { _ =>
-        if !disarm() then live = fp // `M` deferred this: the open nodes' frames are gone
+        if !disarm() then defer() // `M` deferred this: the open nodes' frames are gone
         val x = body
         if isDone(x) then pending = false
         x
@@ -299,23 +328,27 @@ private[schemes] object Engine:
       left
 
     private def early(e: Either[R, F[N]]): M[Unit] =
-      e match
-        case Left(r)  => finish(r, pop())
-        case Right(l) => expand(l)
+      if !trampolined && deferred >= OnStackDeferLimit then transferEarly(e)
+      else
+        e match
+          case Left(r)  => finish(r, pop())
+          case Right(l) => expand(l)
 
     /** The innermost open node's layer is `l`: list its children and start on the first. */
     private def expand(l: F[N]): M[Unit] =
-      val o = frames(fp - 1)
-      o.layer = l
-      F.foldLeft(l, ())(push)
-      if waitingTop == o.first then fold(o, noChildren(l))
-      else if o.budget + waitingTop - o.first >= OnStackMLimit then
-        val n = o.node
-        val left = pop()
-        settle(new Run(walk).resume(n, l), left)
+      if !trampolined && deferred >= OnStackDeferLimit then transferLayer(l)
       else
-        o.end = waitingTop
-        children(o, o.first)
+        val o = frames(fp - 1)
+        o.layer = l
+        F.foldLeft(l, ())(push)
+        if waitingTop == o.first then fold(o, noChildren(l))
+        else if o.budget + waitingTop - o.first >= OnStackMLimit then
+          val n = o.node
+          val left = pop()
+          settle(new Run(walk).resume(n, l), left)
+        else
+          o.end = waitingTop
+          children(o, o.first)
 
     /** Run the children of `o` from `i` on, each result onto `results`, then fold. */
     @tailrec private def children(o: Open, i: Int): M[Unit] =
@@ -369,7 +402,49 @@ private[schemes] object Engine:
       if fp == 0 then
         value = r
         done
+      else if !trampolined && deferred >= OnStackDeferLimit then transferResult(r)
       else next(r)
+
+    /** The innermost open node's layer `l` is known: the rest of the walk, its open nodes included,
+      * runs on the heap engine.
+      */
+    private def transferLayer(l: F[N]): M[Unit] =
+      val o = frames(fp - 1)
+      handOff(new Run(walk).adoptLayer(this, framesOf(fp - 1), o.node, l))
+
+    /** The innermost open node's result `r` is known (its frame already popped): the rest of the
+      * walk, the open nodes included, runs on the heap engine.
+      */
+    private def transferResult(r: R): M[Unit] =
+      handOff(new Run(walk).adoptResult(this, framesOf(fp), r))
+
+    private def transferEarly(e: Either[R, F[N]]): M[Unit] =
+      e match
+        case Left(r) =>
+          val _ = pop()
+          transferResult(r)
+        case Right(l) => transferLayer(l)
+
+    /** `m` finishes the walk: keep its result for `run`, and tell the walk to wait for it. */
+    private def handOff(m: M[R]): M[Unit] =
+      pending = true
+      M.map(m) { r =>
+        value = r
+        ()
+      }
+
+    /** The open nodes `0` until `top`, as the heap engine's frames. */
+    private def framesOf(top: Int): ArrayBuffer[Frame[F, N]] =
+      val open = new ArrayBuffer[Frame[F, N]](top)
+      @tailrec def copy(i: Int): Unit =
+        if i < top then
+          val o = frames(i)
+          val fr = new Frame[F, N](o.node, o.layer, o.first, o.end, o.resultsFrom)
+          fr.next = o.current
+          open += fr
+          copy(i + 1)
+      copy(0)
+      open
 
   /** What both engines keep beside their open nodes: the children waiting to run (`waiting`, up to
     * `waitingTop`) and the results of the finished ones (`results`, up to `resultsTop`).
@@ -401,6 +476,25 @@ private[schemes] object Engine:
       cursor = from
       F.map(layer)(refill)
 
+    /** Take on `from`'s waiting children and results, and the positions they end at: a walk that
+      * hands its state to another engine keeps every index.
+      */
+    protected def adoptStacks(from: Stacks[N, R]): Unit =
+      copyPrefix(waiting, from.waiting, 0, from.waitingTop)
+      copyPrefix(results, from.results, 0, from.resultsTop)
+      waitingTop = from.waitingTop
+      resultsTop = from.resultsTop
+
+    @tailrec private def copyPrefix[A](
+        to: ArrayBuffer[A],
+        from: ArrayBuffer[A],
+        i: Int,
+        n: Int,
+    ): Unit =
+      if i < n then
+        if i < to.length then to(i) = from(i) else to += from(i)
+        copyPrefix(to, from, i + 1, n)
+
   /** A layer with no child already is a layer of results — the one cast in the engines: every other
     * route to an `F[R]` maps the layer, allocating a copy of every leaf.
     */
@@ -414,12 +508,19 @@ private[schemes] object Engine:
   final private val Fold = 2
   final private val Done = 3
 
+  /** Effectful steps one [[Run]] `M.tailRecM` iteration runs: large enough to amortise the
+    * trampoline, small enough that a monad deferring `flatMap` into a strict `F`'s frames nests
+    * only a bounded block of them.
+    */
+  final private val Chunk = 32
+
   /** The effectful heap engine, under [[refold]]: one run of a post-order walk on an `ArrayBuffer`
     * stack, driven by `M.tailRecM`, so it is stack-safe at any depth when `M.tailRecM` is (every
     * cats instance). Plain steps and folds run in place; each effectful one is sequenced before the
     * walk moves on, so a short-circuiting `M` (`Option`, `Either`) stops it at the first failure.
-    * Single-shot: the run's state is mutable, so a monad that re-runs a continuation (`List`) is
-    * unsupported.
+    * `M.tailRecM` is entered once per [[Chunk]] effectful steps, and the stack's frames are reused
+    * per depth, so the run costs about what the on-stack walk does. Single-shot: the run's state is
+    * mutable, so a monad that re-runs a continuation (`List`) is unsupported.
     *
     * `phase` says which of `seed` (the node to visit), `layer` (its layer to expand), `folded` (a
     * layer of results to fold) and `result` (a finished result) is current; `node` is the node a
@@ -427,6 +528,7 @@ private[schemes] object Engine:
     */
   final private class Run[M[_], F[_], N, R](walk: Walk[M, F, N, R]) extends Stacks[N, R]:
     private val stack = new ArrayBuffer[Frame[F, N]]()
+    private var top = 0
     import walk.{F, M}
     private var phase = Visit
     private var node: N = uninitialized
@@ -438,7 +540,41 @@ private[schemes] object Engine:
     // the continuations of the effectful steps and folds: record, then go round again
     private val onLayer: F[N] => Either[Unit, R] = l => expandNext(l)
     private val onEarly: Either[R, F[N]] => Either[Unit, R] = e => early(e)
-    private val onResult: R => Either[Unit, R] = r => doneWith(r)
+
+    /** Effectful steps one `M.tailRecM` iteration runs before yielding. Each one is an `M.flatMap`
+      * whose continuation is the next step, so a monad that defers `flatMap` into a strict `F`'s
+      * frames (`StateT[Either, S, *]`) nests one block per step: this stays small. A trampolined
+      * `M` (`Eval`) nests nothing and pays one `tailRecM` per chunk.
+      */
+    private var remaining = 0
+
+    /** An effectful step is done: run the next one, or end this chunk for `M.tailRecM` to resume.
+      */
+    private def after(e: Either[Unit, R]): M[Either[Unit, R]] =
+      if e.isRight then M.pure(e)
+      else if remaining <= 0 then M.pure(Continue)
+      else
+        remaining -= 1
+        drive()
+
+    private val afterLayer: F[N] => M[Either[Unit, R]] = l => after(onLayer(l))
+    private val afterEarly: Either[R, F[N]] => M[Either[Unit, R]] = e => after(onEarly(e))
+    private val afterResult: R => M[Either[Unit, R]] = r => after(doneWith(r))
+
+    /** One `M.tailRecM` iteration: [[Chunk]] effectful steps (or fewer, if the walk finishes). */
+    private def chunk(): M[Either[Unit, R]] =
+      remaining = Chunk - 1
+      drive()
+
+    private def pushFrame(n: N, l: F[N], first: Int, end: Int, from: Int, running: Int): Unit =
+      if top < stack.length then stack(top).set(n, l, first, end, from, running)
+      else
+        val fr = new Frame[F, N](n, l, first, end, from)
+        fr.next = running
+        stack += fr
+      top += 1
+
+    private def topFrame: Frame[F, N] = stack(top - 1)
 
     private def visit(n: N): Either[Unit, R] =
       phase = Visit
@@ -462,13 +598,41 @@ private[schemes] object Engine:
 
     def from(root: N): M[R] =
       val _ = visit(root)
-      M.tailRecM(())(_ => drive())
+      M.tailRecM(())(_ => chunk())
 
     /** Continue from `n`, whose step already gave the layer `l`. */
     def resume(n: N, l: F[N]): M[R] =
       node = n
       val _ = expandNext(l)
-      M.tailRecM(())(_ => drive())
+      M.tailRecM(())(_ => chunk())
+
+    /** Take over [[OnStack]]'s walk: `open` are the nodes that stay open (innermost last), `from`
+      * their waiting children and results; `n`'s layer `l` is next to expand.
+      */
+    def adoptLayer(from: Stacks[N, R], open: ArrayBuffer[Frame[F, N]], n: N, l: F[N]): M[R] =
+      adopt(from, open)
+      node = n
+      layer = l
+      phase = Expand
+      M.tailRecM(())(_ => chunk())
+
+    /** Take over [[OnStack]]'s walk: `open` are the nodes that stay open (innermost last), `from`
+      * their waiting children and results; `r` is the innermost closed node's result.
+      */
+    def adoptResult(from: Stacks[N, R], open: ArrayBuffer[Frame[F, N]], r: R): M[R] =
+      adopt(from, open)
+      result = r
+      phase = Done
+      M.tailRecM(())(_ => chunk())
+
+    private def adopt(from: Stacks[N, R], open: ArrayBuffer[Frame[F, N]]): Unit =
+      adoptStacks(from)
+      @tailrec def copy(i: Int): Unit =
+        if i < open.length then
+          val fr = open(i)
+          pushFrame(fr.node, fr.layer, fr.first, fr.end, fr.resultsFrom, fr.next)
+          copy(i + 1)
+      copy(0)
 
     @tailrec private def drive(): M[Either[Unit, R]] =
       phase match
@@ -485,8 +649,8 @@ private[schemes] object Engine:
             case Step.Stopping(f) =>
               val _ = early(unstopped(f(n)))
               drive()
-            case Step.LayerM(f) => M.map(f(n))(onLayer)
-            case Step.EarlyM(f) => M.map(f(n))(onEarly)
+            case Step.LayerM(f) => M.flatMap(f(n))(afterLayer)
+            case Step.EarlyM(f) => M.flatMap(f(n))(afterEarly)
         case Expand =>
           val l = layer
           val first = waitingTop
@@ -495,7 +659,7 @@ private[schemes] object Engine:
             folded = noChildren(l)
             phase = Fold
           else
-            stack.append(new Frame(node, l, first, waitingTop, resultsTop))
+            pushFrame(node, l, first, waitingTop, resultsTop, first)
             val _ = visit(waitingAt(first))
           drive()
         case Fold =>
@@ -503,17 +667,17 @@ private[schemes] object Engine:
             case Alg.Pure(f) =>
               val _ = doneWith(f(node, folded))
               drive()
-            case Alg.InM(f) => M.map(f(node, folded))(onResult)
+            case Alg.InM(f) => M.flatMap(f(node, folded))(afterResult)
         case _ =>
-          if stack.isEmpty then M.pure(Right(result))
+          if top == 0 then M.pure(Right(result))
           else
-            val fr = stack.last
+            val fr = topFrame
             putResult(result)
             fr.next += 1
             if fr.next < fr.end then
               val _ = visit(waitingAt(fr.next))
             else
-              val _ = stack.dropRightInPlace(1)
+              top -= 1
               waitingTop = fr.first
               node = fr.node
               folded = refilled(fr.layer, fr.resultsFrom)(using F)
@@ -525,13 +689,21 @@ private[schemes] object Engine:
     * until `end`, `next` the one running) and where their results start on its `results`.
     */
   final private class Frame[F[_], N](
-      val node: N,
-      val layer: F[N],
-      val first: Int,
-      val end: Int,
-      val resultsFrom: Int,
+      var node: N,
+      var layer: F[N],
+      var first: Int,
+      var end: Int,
+      var resultsFrom: Int,
   ):
     var next: Int = first
+
+    def set(n: N, l: F[N], f: Int, e: Int, from: Int, running: Int): Unit =
+      node = n
+      layer = l
+      first = f
+      end = e
+      resultsFrom = from
+      next = running
 
 /** The state of one run of the pure heap engine ([[HeapStack.run]]): a post-order walk on arrays. A
   * node's children wait in `slots`; each child's result is written over its slot, so the node is

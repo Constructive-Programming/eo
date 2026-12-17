@@ -8,7 +8,7 @@ import higherkindness.droste.{Algebra, Coalgebra}
 
 import data.PSVec
 import optics.{Fold, ForgetFold, Getter, Review, Unfold}
-import schemes.{Attr, Basis, Coattr, Schemes}
+import schemes.{Attr, Basis, Coattr, Schemes, Trampolined}
 
 /** Pattern functor for the native [[Bin]] tree (`Leaf(Int)` / `Node(Bin, Bin)`).
   *
@@ -172,7 +172,7 @@ object SchemesFixtures:
     if d <= 0 then Left(1) else Right(BinF.NodeF(d - 1, d - 1))
 
   /** Every effectful scheme on the cata / hylo / ana workloads, in `M`. */
-  final class SchemesM[M[_]](using M: Monad[M]):
+  final class SchemesM[M[_]](using M: Monad[M], T: Trampolined[M]):
 
     private def sumM[X](f: X => Int) =
       val sum = sumOf(f)

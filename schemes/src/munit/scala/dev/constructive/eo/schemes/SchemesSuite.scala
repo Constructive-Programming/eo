@@ -1,7 +1,7 @@
 package dev.constructive.eo
 package schemes
 
-import cats.data.{State, Writer}
+import cats.data.{Kleisli, State, StateT, Writer}
 import cats.{Eval, Id, Monad, Traverse}
 
 import optics.{Fold, Plated, Unfold}
@@ -11,7 +11,8 @@ import samples.TypedFixtures.{*, given}
 import Schemes.*
 
 /** Each scheme on small trees against the answer worked by hand, then every scheme at depth 10^5
-  * (stack safety, the `…M` ones in `Id`, `Option`, `Either`, `Eval` and `Writer`), `apo`'s graft by
+  * (stack safety, the `…M` ones in `Id`, `Option`, `Either`, `Eval`, `Writer`, and `StateT` /
+  * `Kleisli` over `Either` — monads that defer `flatMap` without trampolining it), `apo`'s graft by
   * reference, and the `…M` schemes' early exit. munit, so it runs on every platform.
   */
 class SchemesSuite extends munit.ScalaCheckSuite:
@@ -22,6 +23,22 @@ class SchemesSuite extends munit.ScalaCheckSuite:
   private val BinT = Traverse[BinF]
 
   private type Or[A] = Either[String, A]
+
+  /** Monads whose `flatMap` defers its continuation into `Either`'s frames instead of running it at
+    * once: the on-stack path must hand them to the heap engine before those frames nest.
+    */
+  private type StOr[A] = StateT[Or, Unit, A]
+  private type KlOr[A] = Kleisli[Or, Unit, A]
+
+  test("Trampolined: Eval and the cats transformers over it are, a strict monad is not") {
+    assert(summon[Trampolined[Eval]].trampolined)
+    assert(summon[Trampolined[State[Int, *]]].trampolined)
+    assert(summon[Trampolined[Kleisli[Eval, Unit, *]]].trampolined)
+    assert(!summon[Trampolined[StOr]].trampolined)
+    assert(!summon[Trampolined[KlOr]].trampolined)
+    assert(!summon[Trampolined[Option]].trampolined)
+    assert(!summon[Trampolined[Id]].trampolined)
+  }
 
   /** A strict `M` whose `flatMap` wraps each result in a new value. */
   private type Logged[A] = Writer[Int, A]
@@ -203,7 +220,10 @@ class SchemesSuite extends munit.ScalaCheckSuite:
   /** Every `…M` scheme in `M`, each made and run by its own thunk: three folds of `deep`, then five
     * builds of a `seed`-deep spine.
     */
-  private def everyM[M[_]](deep: Bin, seed: Int)(using M: Monad[M]): List[() => M[Int]] =
+  private def everyM[M[_]](deep: Bin, seed: Int)(using
+      M: Monad[M],
+      T: Trampolined[M],
+  ): List[() => M[Int]] =
     val step = (n: Int) => M.pure(spineDepth.read(n))
     val depthM = Unfold.algebra[M[Int], Int, BinF](l => M.pure(depth.embed(l)))
     def built(b: M[Bin]) = M.map(b)(cata(depth).get)
@@ -231,13 +251,18 @@ class SchemesSuite extends munit.ScalaCheckSuite:
         ),
     )
 
-  test(s"stack safety at depth $Deep: every …M scheme in Id, Option, Either, Eval and Writer") {
+  test(
+    s"stack safety at depth $Deep: every …M scheme in Id, Option, Either, Eval, Writer, " +
+      "StateT[Either] and Kleisli[Either]"
+  ) {
     val expected = List.fill(3)(deepSum) ++ List.fill(5)(Deep)
     assertEquals(everyM[Id](spine(Deep), Deep).map(_()), expected)
     assertEquals(everyM[Option](spine(Deep), Deep).map(_()), expected.map(Some(_)))
     assertEquals(everyM[Or](spine(Deep), Deep).map(_()), expected.map(Right(_)))
     assertEquals(everyM[Eval](spine(Deep), Deep).map(_()).map(_.value), expected)
     assertEquals(everyM[Logged](spine(Deep), Deep).map(_()).map(_.value), expected)
+    assertEquals(everyM[StOr](spine(Deep), Deep).map(_().runA(())), expected.map(Right(_)))
+    assertEquals(everyM[KlOr](spine(Deep), Deep).map(_().run(())), expected.map(Right(_)))
   }
 
   property(
