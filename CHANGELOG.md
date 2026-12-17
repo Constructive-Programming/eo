@@ -72,6 +72,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   namespaces are unchanged (`DerivationTimeout` re-checked against the 0.4.1
   classfiles).
 
+### Fixed
+
+- **`eo-schemes`: the pure heap engine no longer regrows all its arrays on every
+  deep run, and no longer retains reference arrays in old generation.** A run
+  past 16,384 nodes used to drop its arrays back to 16
+  and regrow them on every call, leaving about 32 bytes of garbage per node; it
+  now keeps its primitive frame/result arrays across runs (up to 262,144
+  entries, about 3 MiB per thread, dropped past that or after 8 runs using
+  under a quarter), while `slots`/`held` are fresh young arrays each run; this
+  removes the per-run growth garbage without paying G1's post-write barrier on
+  old reference arrays. On a linear hylo at 100,000 events: 8.98 MB → 5.83 MB
+  allocated and 778 µs → 685 µs, against 4.78 MB and 1,783 µs when reference
+  arrays were retained.
+
 ## [2.1.0] - 2026-12-17
 
 Adds the `Trampolined[M]` evidence and makes the `…M` schemes stack-safe under monads that defer

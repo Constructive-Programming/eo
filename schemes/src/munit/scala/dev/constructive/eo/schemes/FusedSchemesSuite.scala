@@ -275,6 +275,19 @@ class FusedSchemesSuite extends munit.ScalaCheckSuite:
     assertEquals(outer.get(input), plain + deepSum) // the one 0 leaf replaced
   }
 
+  test("a thread keeps a deep run's primitive arrays until 8 runs in a row use under a quarter") {
+    val sum = cata[BinF, Bin, Int](binSum)
+    val st = HeapStack.raw.get()
+    val _ = sum.get(spine(40000))
+    assert(st.marks.length > (1 << 14))
+    // each spine also hands a leaf to the heap engine at depth 512: a run that does not count
+    (1 to 7).foreach(_ => sum.get(spine(1000)))
+    assert(st.marks.length > (1 << 14))
+    val _ = sum.get(spine(1000))
+    assertEquals(st.marks.length, 32)
+    assertEquals(st.held.length, 16)
+  }
+
   private def generic[F[_]: Traverse, S](alg: Unfold[Int, Int, F])(using
       Basis[F, S]
   ): Getter[S, Int] =

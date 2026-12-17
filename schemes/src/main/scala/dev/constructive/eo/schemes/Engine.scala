@@ -713,12 +713,15 @@ private[schemes] object Engine:
   * child count is known: a counted run): no object per node. The node itself is still in its
   * parent's child slot (the root in slot 0) until its own result replaces it, and the innermost
   * node's children end at `top`, since each child's own children are popped before the next one
-  * runs. Each thread keeps one stack per kind and reuses it from run to run, so a run allocates
-  * nothing once the arrays have grown. Public only for the code a derived basis and a fused scheme
-  * generate.
+  * runs. Each thread keeps one stack per kind and reuses it from run to run: `marks` (and
+  * [[HeapStack.Bits]]'s `bits`) are primitive arrays and stay up to `Keep`, while `slots` and
+  * `held` are fresh young arrays each run, because writing young references into old arrays pays
+  * G1's post-write barrier. Past `Keep`, or after `Idle` runs in a row using under a quarter of the
+  * primitive arrays, they are replaced with new `Initial` ones. Public only for the code a derived
+  * basis and a fused scheme generate.
   */
 sealed class HeapStack @publicInBinary private[schemes] ():
-  import HeapStack.{Initial, Keep}
+  import HeapStack.{Idle, Initial, Keep}
   // read and written by the inline `HeapStack.run` / `put` / `window`, so by the caller's code
   @publicInBinary private[schemes] var slots = new Array[Any](Initial)
   @publicInBinary private[schemes] var top = 0
@@ -729,6 +732,8 @@ sealed class HeapStack @publicInBinary private[schemes] ():
   // how far `slots` / `held` were written in this run: what `release` clears
   private var used = 0
   private var usedFrames = 0
+  // how many runs in a row used under a quarter of the arrays
+  private var idle = 0
   // taken from the thread's cache by a run that has not finished
   private[schemes] var busy = false
 
@@ -770,34 +775,58 @@ sealed class HeapStack @publicInBinary private[schemes] ():
     if fp >= usedFrames then
       if fp == held.length then
         held = Array.copyOf(held, fp * 2)
-        marks = Array.copyOf(marks, fp * 4)
+        if marks.length < fp * 4 then marks = Array.copyOf(marks, fp * 4)
       usedFrames = fp + 1
     held(fp) = h
 
-  /** Ready for the next run: what this one wrote dropped, so no value outlives its run. Arrays that
-    * grew past `Keep` are let go rather than kept for the thread.
+  /** Ready for the next run: `slots` and `held` are reference arrays, so they are replaced with
+    * fresh young ones rather than reused after they have been promoted; writing young references
+    * into old arrays pays G1's post-write barrier. `marks` and `bits` hold primitives only, so they
+    * stay until they pass `Keep` or `Idle` runs in a row use under a quarter of them.
     */
   private[schemes] def release(): Unit =
-    if slots.length > Keep || held.length > Keep then
+    // a run that fits `Initial` (a leaf at the hand-off depth) says nothing about the next one
+    if usedRetained then idle = if underRetained then idle + 1 else 0
+    if overKeep || idle >= Idle then
+      resetPrimitives()
+      idle = 0
       slots = new Array[Any](Initial)
       held = new Array[Any](Initial)
-      marks = new Array[Int](Initial * 2)
     else
-      java.util.Arrays.fill(slots.asInstanceOf[Array[AnyRef]], 0, used, null)
-      java.util.Arrays.fill(held.asInstanceOf[Array[AnyRef]], 0, usedFrames, null)
+      slots = new Array[Any](HeapStack.capacity(used))
+      held = new Array[Any](math.min(HeapStack.capacity(usedFrames), marks.length / 2))
     top = 0
     cursor = 0
     fp = 0
     used = 0
     usedFrames = 0
 
+  protected def usedRetained: Boolean = usedFrames > Initial
+
+  protected def framesUnder: Boolean = usedFrames <= Initial || usedFrames < marks.length / 8
+
+  protected def underRetained: Boolean = framesUnder
+
+  protected def overKeep: Boolean = marks.length > Keep
+
+  protected def resetPrimitives(): Unit =
+    marks = new Array[Int](Initial * 2)
+
 object HeapStack:
 
   private inline val Initial = 16
 
-  // ponytail: each thread keeps up to Keep slots (~200 KB with the frames); many threads each
+  private def capacity(n: Int): Int =
+    if n <= Initial then Initial else Integer.highestOneBit(n - 1) << 1
+
+  // ponytail: each thread keeps up to Keep marks ints (~1 MiB) and, in Bits, Keep bits longs (~2
+  // MiB more), dropped when those arrays pass Keep or after 8 runs in a row using under a quarter
+  // of them; slots/held are fresh young arrays per run (~8 bytes per slot). Many threads each
   // running a deep scheme once (virtual threads) keep that much each. Lower it, or pool, if so.
-  private inline val Keep = 1 << 14
+  private inline val Keep = 1 << 18
+
+  // runs in a row using under a quarter of the retained primitive arrays before `release` drops them
+  private inline val Idle = 8
 
   /** Push a child onto the stack: `F.foldLeft(layer, st)(pushTo)` pushes a layer's children. */
   private[schemes] val pushTo: (HeapStack, Any) => HeapStack = (st, c) =>
@@ -813,11 +842,13 @@ object HeapStack:
     private var bits = new Array[Long](Initial)
     private var btop = 0
     private var bcursor = 0
+    private var bitsUsed = 0
 
     @publicInBinary private[schemes] def putBits(b: Long): Unit =
       if btop == bits.length then bits = Array.copyOf(bits, btop * 2)
       bits(btop) = b
       btop += 1
+      if btop > bitsUsed then bitsUsed = btop
 
     @publicInBinary private[schemes] def closing(k: Int): Unit =
       btop -= k
@@ -827,11 +858,24 @@ object HeapStack:
       bcursor += 1
       bits(bcursor - 1)
 
+    override protected def usedRetained: Boolean =
+      super.usedRetained || bitsUsed > Initial
+
+    override protected def underRetained: Boolean =
+      framesUnder && (bitsUsed <= Initial || bitsUsed < bits.length / 4)
+
+    override protected def overKeep: Boolean =
+      super.overKeep || bits.length > Keep
+
     override private[schemes] def release(): Unit =
       super.release()
-      if bits.length > Keep then bits = new Array[Long](Initial)
       btop = 0
       bcursor = 0
+      bitsUsed = 0
+
+    override protected def resetPrimitives(): Unit =
+      super.resetPrimitives()
+      bits = new Array[Long](Initial)
 
   /** One stack of a kind per thread, handed to one run at a time: a run started while it is busy (a
     * scheme inside another's algebra) gets a fresh one.
