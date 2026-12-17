@@ -14,7 +14,8 @@ libraryDependencies += "dev.constructive" %%% "eo-edit" % "@VERSION@"
 > describing the update, nothing to compose or pass around, and no way to use it
 > where only the focus is known (`CanModify`). It is a convenience for "several
 > fields of this record, now", not a generalisation of the optic abstraction. Reach
-> for a derived [`lens`](generics.md) when you need that generality.
+> Choose [multi-field lenses](generics.md#multi-field-lens-lens-s-_-a-_-b) when looking for that
+> extra freedom.
 
 ## The basics
 
