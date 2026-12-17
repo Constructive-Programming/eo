@@ -1,6 +1,8 @@
 package dev.constructive.eo
 package schemes
 
+import scala.concurrent.duration.{Duration, DurationInt}
+
 import cats.data.{Kleisli, State, StateT, Writer}
 import cats.{Eval, Id, Monad, Traverse}
 
@@ -16,6 +18,10 @@ import Schemes.*
   * reference, and the `…M` schemes' early exit. munit, so it runs on every platform.
   */
 class SchemesSuite extends munit.ScalaCheckSuite:
+
+  // The depth-10^5 stack-safety case runs seven monads; scoverage instrumentation pushes it past
+  // munit's 30-second default.
+  override def munitTimeout: Duration = 3.minutes
 
   private val tree = Bin.Node(Bin.Node(Bin.Leaf(1), Bin.Leaf(2)), Bin.Leaf(3))
   private val Deep = 100000
