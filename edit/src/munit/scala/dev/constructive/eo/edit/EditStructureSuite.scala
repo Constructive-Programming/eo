@@ -311,6 +311,20 @@ class EditStructureSuite extends munit.FunSuite:
     assertEquals(out.address, PostalAddress("Main", ZipCode("000")))
   }
 
+  test("multiple whens in one invocation are independent") {
+    val hit = alice.edit: r =>
+      r.name.when(_.startsWith("A")) := "Zed"
+      r.address.street.when(_.nonEmpty) := "Broadway"
+    assertEquals(hit, Customer("Zed", 30, PostalAddress("Broadway", ZipCode("12345"))))
+
+    val miss = alice
+      .copy(name = "Bob")
+      .edit: r =>
+        r.name.when(_.startsWith("A")) := "Zed"
+        r.address.street.when(_.nonEmpty) := "Broadway"
+    assertEquals(miss, Customer("Bob", 30, PostalAddress("Broadway", ZipCode("12345"))))
+  }
+
   // ---------- foldable reads are ordinary expressions ----------
 
   test("foldable reads see the source on the right-hand side") {
