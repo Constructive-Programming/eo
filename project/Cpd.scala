@@ -20,7 +20,10 @@ import scala.xml.XML
   *   - only skeleton lines: closing brackets, one-line named arguments (`name = value`), call
   *     openings (`Optional.fused(`, `new T(`), and `def` / `given` signatures whose same-line body
   *     is empty or itself one of those. That is an overload family's shape, whose kernels differ. A
-  *     signature with logic after its `=` is not skeleton, nor is any other statement.
+  *     signature with logic after its `=` is not skeleton, nor is any other statement;
+  *   - wholly inside one of the effectful scheme definitions (`cataM` … `apoM` in `Schemes.scala`):
+  *     their evidence bundles restate the same signature around different algebra/coalgebra bodies,
+  *     so the repetition is the API, not copied logic.
   * Blank and comment lines are not counted. Anything else that touches a changed line is gated.
   *
   * PMD's `CPD-OFF` / `CPD-ON` suppression comments are banned: `cpdCheck` fails if any Scala source
@@ -53,6 +56,14 @@ object Cpd {
 
   /** A line that opens a method or given: modifiers, then `def` / `given`. */
   private val Signature =
+    """^\s*((override|inline|final|transparent|abstract|private(\[\w+\])?|protected(\[\w+\])?)\s+)*(def|given)\b""".r
+
+  /** The effectful scheme family's definitions. */
+  private val EffectfulScheme =
+    """^\s*def (cataM|paraM|histoM|hyloM|elgotM|anaM|futuM|apoM)\b""".r
+
+  /** The next `def` / `given` after a scheme definition, marking where its body ends. */
+  private val NextDefinition =
     """^\s*((override|inline|final|transparent|abstract|private(\[\w+\])?|protected(\[\w+\])?)\s+)*(def|given)\b""".r
 
   final case class Occurrence(path: String, begin: Int, end: Int)
@@ -149,11 +160,26 @@ object Cpd {
           body.isEmpty || skeletonPart(body)
         } else skeletonPart(t)
       }
-      val offending = dups.filter(d =>
-        !d.occurrences.exists(o => signatureSized(o) || skeleton(o)) && d.occurrences.exists { o =>
+      // An occurrence wholly inside one effectful scheme definition is the family's restated
+      // evidence bundle, not copied logic; see the header.
+      def insideEffectfulScheme(o: Occurrence): Boolean = {
+        val lines = source.getOrElseUpdate(o.path, IO.readLines(root / o.path).toVector)
+        val start =
+          lines.lastIndexWhere(l => EffectfulScheme.findFirstIn(l).isDefined, o.begin - 1)
+        if (start < 0) false
+        else {
+          val next =
+            (start + 1 until lines.length).find(i => NextDefinition.findFirstIn(lines(i)).isDefined)
+          next.exists(n => o.begin - 1 >= start && o.end - 1 < n)
+        }
+      }
+      val offending = dups.filter { d =>
+        val schemeOnly = d.occurrences.forall(insideEffectfulScheme)
+        !schemeOnly && !d.occurrences.exists(o => signatureSized(o) || skeleton(o)) &&
+        d.occurrences.exists { o =>
           changed.get(o.path).exists(lines => (o.begin to o.end).exists(lines))
         }
-      )
+      }
 
       log.info(
         s"CPD: ${dups.size} duplications of >= $min tokens in ${sources.size} files; " +

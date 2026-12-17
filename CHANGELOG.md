@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **eo-schemes: the `…M` schemes no longer overflow the stack under a monad that defers `flatMap`
+  without trampolining it (#216).** `StateT` / `Kleisli` / `ReaderT` over a strict `F` run each
+  `flatMap` continuation inside `F`'s frames, so the on-stack walk nested a block of frames per
+  step; its budget counted tree depth and width, not those deferred steps. A two-level 16×16 tree
+  overflowed a 1 MB thread, and a 255-deep chain failed on a cold JVM. The walk now counts deferred
+  continuations and hands the rest of the walk — the open nodes included — to the `M.tailRecM` heap
+  engine once it would nest them, so the `…M` schemes are stack-safe whenever `M.tailRecM` is.
+  The heap engine reuses its frames per depth and enters `M.tailRecM` once per 32 effectful steps,
+  so the hand-off costs about 1.1–1.2× the on-stack path's time and allocation. `SchemesStackSpec`
+  runs `StateT[Either]` and `Kleisli[Either]` on a 1 MB thread over a 100×100 tree and a 255-deep
+  chain; `SchemesSuite` runs every `…M` scheme at depth 10^5 under both.
+
+### Changed
+
+- **eo-schemes: the `…M` schemes take a `Trampolined[M]` evidence parameter (2.1.0).**
+  Source-compatible — the low-priority default instance says "not known to be trampolined", so
+  every existing call site compiles unchanged — but **binary-incompatible**: the old
+  `(alg, Monad, Traverse, Basis)` descriptors are gone, so a client compiled against 2.0.x must
+  recompile; `mima.sbt` lists the eight deliberate exclusions. `Eval`, `State`, and the cats
+  transformers over a trampolined `F` (`StateT`, `Kleisli`, `EitherT`, `OptionT`, `WriterT`, `IorT`,
+  `IdT`) have instances and keep the original on-stack fast path: on `SchemesBench`'s 8,191-node
+  tree the `Eval` rows stay at their pre-fix 625,121 / 1,083,642 / 820,513 B/op. A custom
+  trampolined monad declares its own instance; the default ("not known to be trampolined") keeps
+  every existing call site compiling and hands long walks to the heap engine (still correct, and
+  now cheap).
+
 ## [2.0.3] - 2026-12-15
 
 Fixes `AvroFailureException` dropping its cause. Binary compatible with 2.0.2 (MiMa-checked): the release only adds members.

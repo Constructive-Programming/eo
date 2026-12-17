@@ -25,8 +25,9 @@ and so in which types they serve:
   `Plated`, not for speed. See [Untyped schemes](#untyped-schemes) below. (Before 2.0 these were `Schemes.cata` /
   `ana` / `hylo` / `Coalg`; 2.0 gives those names to the typed schemes.)
 
-The API is stable from 2.0: the 2.x binary-compatibility check covers it. Every scheme, in both
-layers, is stack-safe.
+The API is stable from 2.0: the 2.x binary-compatibility check covers it, except the `…M` schemes,
+which took the `Trampolined[M]` evidence in 2.1 (source-compatible, binary-incompatible). Every
+scheme, in both layers, is stack-safe.
 
 `eo-schemes` expresses the recursion schemes **as optics**, so they compose with the rest
 of the optic algebra rather than living in a separate world:
@@ -58,10 +59,16 @@ Every scheme is stack-safe, so do **not** wrap your algebras in a trampoline or 
 layer of your own — that only adds allocation on top of an engine that is already safe. The pure
 schemes recurse directly on the JVM stack while shallower than 512 frames (balanced trees never
 leave the fast path), then hand each deeper subtree to a heap machine; the effectful `…M` ones do
-the same through `M.flatMap`, handing a subtree too deep or too wide for the stack to a heap machine
-driven by `M.tailRecM`. Depths a hand-written recursion would overflow are fine,
-and a *non-terminating* coalgebra fails by exhausting the heap (`OutOfMemoryError`), not by
-`StackOverflowError`.
+the same through `M.flatMap`, handing the rest of the walk to a heap machine driven by
+`M.tailRecM` once it would nest too deep, too wide, or too many deferred `flatMap` continuations.
+That last case is what keeps `StateT` / `Kleisli` / `ReaderT` over a strict `F` safe: their
+`flatMap` defers the continuation into `F`'s frames, so eo hands the walk over instead of nesting
+one block of frames per step. The `…M` schemes take a `Trampolined[M]` evidence: `Eval`, `State`,
+and the cats transformers over a trampolined `F` satisfy it and keep the original on-stack fast
+path; a custom trampolined monad declares an instance. Without it the hand-off above applies. The
+guarantee is exactly `M.tailRecM`'s (every cats instance has a stack-safe one). Depths a
+hand-written recursion would overflow are fine, and a *non-terminating* coalgebra fails by
+exhausting the heap (`OutOfMemoryError`), not by `StackOverflowError`.
 
 ## Pattern functors and `Basis`
 
@@ -230,12 +237,15 @@ Schemes.hylo(perfect, leafSum).get(20) // fused: no tree is built
 | `hylo(coalg, alg)` | `ForgetFold[A, F, A]`, `Unfold[B, B, F]` — no `S` built | `Getter[A, B]` |
 | `elgot(coalg, alg)` | `A => Either[B, F[A]]` — `Left` ends that branch early | `Getter[A, B]` |
 
-All are stack-safe at any depth. The `…M` schemes recurse on the stack through `M.flatMap` while
-shallow and hand deeper or wider subtrees to a heap walk driven by `M.tailRecM` (so they are
-stack-safe whenever that is — every cats instance, `Eval` included); in `Id` they give the pure
-schemes' results, slower, so call the pure scheme there. They sequence every step and every
-algebra call before visiting the next node, so a short-circuiting `M` (`None`, `Left`) stops the
-walk at the first failure: no further node is projected, no further seed unfolded. The `M` they
+All are stack-safe at any depth. The `…M` schemes take a `Trampolined[M]` evidence (a low-priority
+default keeps every call site compiling), recurse on the stack through `M.flatMap` while shallow,
+and hand the rest of the walk to a heap walk driven by `M.tailRecM` once it would nest too deep,
+too wide, or too many deferred `flatMap` continuations — so they are stack-safe whenever
+`M.tailRecM` is (every cats instance, `Eval` included), including the `StateT` / `Kleisli` /
+`ReaderT` monads whose `flatMap` defers its continuation into a strict `F`'s frames; in `Id` they
+give the pure schemes' results, slower, so call the pure scheme there. They sequence every step and
+every algebra call before visiting the next node, so a short-circuiting `M` (`None`, `Left`) stops
+the walk at the first failure: no further node is projected, no further seed unfolded. The `M` they
 return can be run again (an `Eval` forced twice, a `State` run twice, an `IO` retried): each run
 walks from a fresh state. Within one run they are single-shot — a monad that re-runs a
 continuation (`List`) is not supported. `Basis.plated` turns a `Basis` into a `Plated[S]`, so the

@@ -130,3 +130,26 @@ ThisBuild / mimaBinaryIssueFilters ++= Seq(
     "dev.constructive.eo.avro.jsoniter.AvroJsoniter#SchemaCodec.this"
   ),
 )
+
+// Deliberate exception, 2.1.0 (#216): the `…M` schemes gained a `Trampolined[M]` evidence
+// parameter. Source-compatible (the low-priority default instance), binary-incompatible: a client
+// compiled against 2.0.x must recompile. Both the object and its static-forwarder class lose the
+// eight old descriptors.
+ThisBuild / mimaBinaryIssueFilters ++= Seq(
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes.cataM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes.paraM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes.histoM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes.hyloM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes.elgotM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes.anaM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes.futuM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes.apoM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.cataM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.paraM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.histoM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.hyloM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.elgotM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.anaM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.futuM"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.apoM"),
+)
