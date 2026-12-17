@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-17
+
+Adds the opt-in `eo-edit` module and fixes the pure heap engine's deep-run allocation/retention
+behaviour. Binary compatible with 2.1.0 (MiMa-checked): the release only adds members and a new
+module.
+
 ### Added
 
 - **`eo-edit`: `edit { root => … }`, a one-pass copy builder.** A new opt-in
