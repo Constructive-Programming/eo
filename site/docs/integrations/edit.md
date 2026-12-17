@@ -89,13 +89,20 @@ val painting = Painting(Shape.Circle(1.0), "study")
 
 val framed = painting.edit: root =>
   root.shape.pick[Shape.Circle].r := 2.0
+  root.shape.pick[Shape.Square].s := 3.0
   root.title ~> (t => t.toUpperCase)
+
+val tiled = Painting(Shape.Square(2.0), "floor").edit: root =>
+  root.shape.pick[Shape.Circle].r := 2.0
+  root.shape.pick[Shape.Square].s := 3.0
 ```
 
 `pick` is a *partial* step: when the value is a `Circle` the radius is
-rewritten, and every other case passes through unchanged. Several picks on one
-sum become one `match`; an intermediate sealed trait is entered by picking it,
-then picking again inside it.
+rewritten, and every other case passes through unchanged. Both picks can sit in
+one block: `framed` is still a `Circle` (radius 2.0) because the `Square` pick
+passes over it, and `tiled` is a `Square` (side 3.0) for the symmetric reason.
+Several picks on one sum become one `match`; an intermediate sealed trait is
+entered by picking it, then picking again inside it.
 
 Nested structure under a case — a product payload, a container payload, an
 intermediate sealed trait, a parameterless case:
@@ -181,7 +188,13 @@ val unguarded = dana.edit: root =>
 The predicate sees the **original** value (the name before the assignment), and a
 false predicate leaves that path exactly as it was. Chained `when`s require every
 predicate, and `when` guards only its own path — other assignments in the block
-still apply.
+still apply. Several `when`s in one invocation are independent:
+
+```scala mdoc
+val polished = dana.edit: root =>
+  root.name.when(_.startsWith("D")) := "Zed"
+  root.address.street.when(_.nonEmpty) ~> (s => s.toLowerCase)
+```
 
 Two separate assignments may not guard the same prefix with different `when`s (or
 guard it in one and edit it unconditionally in another): the guards would have to
