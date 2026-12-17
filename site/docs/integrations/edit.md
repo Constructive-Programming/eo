@@ -18,9 +18,9 @@ own.
 > field path, so **both are pinned at the call site**: there is no reusable value
 > describing the update, nothing to compose or pass around, and no way to use it
 > where only the focus is known (`CanModify`). It is a convenience for "several
-> fields of this record, now", not a generalisation of the optic abstraction. Reach
-> Choose [multi-field lenses](generics.md#multi-field-lens-lens-s-_-a-_-b) when looking for that
-> extra freedom.
+> fields of this record, now", not a generalisation of the optic abstraction. Choose
+> [multi-field lenses](generics.md#multi-field-lens-lens-s-_-a-_-b) when looking for that extra
+> freedom.
 
 ## The basics
 
@@ -140,10 +140,7 @@ val lowered = dana.edit: root =>
 ```
 
 Scala has no definable infix `:` (it parses as a type ascription), so the modify
-form is `~>`. Overloading `:=` with a function was rejected: it would give every
-right-hand side an `A | (A => A)` expected type, which breaks type inference
-inside ordinary expressions — a `fold(0)((sum, i) => …)` on the right stops
-inferring `sum` and `i`.
+form is `~>`.
 
 ## Containers — `each`
 
@@ -197,13 +194,11 @@ val polished = dana.edit: root =>
 ```
 
 Two separate assignments may not guard the same prefix with different `when`s (or
-guard it in one and edit it unconditionally in another): the guards would have to
-be conjoined, silently changing both. Put the `when` after the differing field —
-`root.address.street.when(p) := x` — so each guard covers only its own path; the
-compiler rejects the ambiguous form. A guard on a field still rebuilds the
-enclosing product (the field keeps its value when the predicate misses); put the
-`when` on the product itself (`root.address.when(p).street := x`) to skip that
-rebuild entirely on a miss.
+guard it in one and edit it unconditionally in another). Put the `when` after the
+differing field — `root.address.street.when(p) := x` — so each guard covers only
+its own path. A guard on a field still rebuilds the enclosing product (the field
+keeps its value when the predicate misses); put the `when` on the product itself
+(`root.address.when(p).street := x`) to skip that rebuild entirely on a miss.
 
 The value or function of a guarded assignment is still evaluated once, in written
 order; only its application is guarded.
@@ -358,7 +353,5 @@ NamedTuple, and it cannot reach nested paths. `edit` has no focus value to build
 at all: `CopyBuilderBench` measures the same B/op at steady state (the
 NamedTuples are scalar-replaced) and parity-or-better ns/op.
 
-`edit` is deliberately not named `modify`: `CanModify.modify` already exists on
-every source type, and a lambda of any result type adapts to `S => Unit`, so a
-second `modify` overload would capture the capability form.
+
 
