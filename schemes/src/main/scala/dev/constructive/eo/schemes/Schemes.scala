@@ -143,7 +143,7 @@ object Schemes:
     */
   inline def hylo[F[_], A, B](inline coalg: ForgetFold[A, F, A], inline alg: Unfold[B, B, F])(using
       T: Traverse[F]
-  ): Getter[A, B] = ${ FuseMacro.hylo[F, A, B]('coalg, 'coalg, 'alg, 'alg, 'alg, 'T) }
+  ): Getter[A, B] = ${ FuseMacro.hylo[F, A, B]('coalg, 'coalg, 'coalg, 'alg, 'alg, 'alg, 'T) }
 
   /** [[hylo]] where it is not fused. */
   @publicInBinary private[schemes] def hyloRun[F[_]: Traverse, A, B](
@@ -164,7 +164,7 @@ object Schemes:
   inline def ana[F[_], A, S](inline coalg: ForgetFold[A, F, A])(using
       T: Traverse[F],
       B: Basis[F, S],
-  ): Review[S, A] = ${ FuseMacro.ana[F, A, S]('coalg, 'coalg, 'T, 'B) }
+  ): Review[S, A] = ${ FuseMacro.ana[F, A, S]('coalg, 'coalg, 'coalg, 'T, 'B) }
 
   /** [[ana]] where it is not fused. */
   @publicInBinary private[schemes] def anaRun[F[_]: Traverse, A, S](coalg: ForgetFold[A, F, A])(

@@ -59,6 +59,23 @@ class LinearSchemesSuite extends munit.FunSuite:
       assertEquals(cata(weighLong).get(line), hyloRun(grow, weighLong).get(n))
   }
 
+  private def stepOf(n: Int): LineF[Int] = if n % 3 == 0 then StepF(n - 1, -n) else StepF(n - 1, n)
+
+  test("a coalgebra in place with local definitions, a match and a helper call: as the runtime") {
+    inline def grown = Fold.coalgebra[Int, LineF, Int] { n =>
+      val half = n / 2
+      n % 4 match
+        case _ if n <= 0 => if n == 0 then EndF(half) else StopF
+        case 1           => StepF(n - 1, half)
+        case _           => stepOf(n)
+    }
+    for n <- List(-1, 0, 7, 1500, 100000) do
+      assertEquals(hylo(grown, weigh).get(n), hyloRun(grown, weigh).get(n))
+      assertEquals(hylo(grown, weighLong).get(n), hyloRun(grown, weighLong).get(n))
+      val line = ana[LineF, Int, Line](grown).reverseGet(n)
+      assertEquals(cata(weighLong).get(line), hyloRun(grown, weighLong).get(n))
+  }
+
   test("the coalgebra and algebra are called in the runtime's order: every seed, then every fold") {
     def logged(fused: Boolean): List[String] =
       val log = ArrayBuffer.empty[String]
