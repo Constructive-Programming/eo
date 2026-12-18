@@ -995,3 +995,31 @@ object HeapStack:
               go(self, result, false)
       go(0, null.asInstanceOf[R], true)
     finally give(st)
+
+  /** [[run]] for a fused scheme whose pattern functor is linear: no case has a container field, and
+    * none more than one child. The walk reads the nodes down the chain (`open`, to what `close`
+    * needs, kept on an array; `child(held, none)`, its one child, or `none` for a node with no
+    * child), then closes them innermost first (`close(held, r)`, `r` the child's result; a leaf's
+    * `close` reads none). The order of calls is [[run]]'s on a chain, without the child slots,
+    * frames and thread cache that siblings need: one young array per run, nothing to hand back, and
+    * the result in a local, so an `Int`, `Long` or `Double` one stays unboxed. `none` is made here,
+    * so a call site refers to nothing but this inline body.
+    */
+  @publicInBinary private[schemes] inline def linear[R](root: Any)(
+      inline open: Any => Any,
+      inline child: (Any, AnyRef) => Any,
+      inline close: (Any, R) => R,
+  ): R =
+    val none = new AnyRef
+    // one loop both ways, as in `run`: a separate loop up, entered once per run, is cold where it
+    // is called, so C2 inlined no algebra into it and kept each rebuilt layer (+62 B per node)
+    @tailrec def go(n: Any, held: Array[Any], k: Int, r: R, down: Boolean): R =
+      if down then
+        val h = open(n)
+        val hs = if k == held.length then Array.copyOf(held, k * 2) else held
+        hs(k) = h
+        val c = child(h, none)
+        go(c, hs, k + 1, r, c.asInstanceOf[AnyRef] ne none)
+      else if k == 0 then r
+      else go(n, held, k - 1, close(held(k - 1), r), false)
+    go(root, new Array[Any](64), 0, null.asInstanceOf[R], true)

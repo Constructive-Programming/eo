@@ -88,6 +88,24 @@ object TmF:
   given Traverse[TmF] = Basis.traverse
   given basis: Basis[TmF, Tm] = Basis.derived
 
+/** A chain, like an event stream: every case has at most one child, so a fused scheme over it hands
+  * its input past the on-stack limit to the linear heap walk. The child comes first in `Step`,
+  * before a constant.
+  */
+enum Line:
+  case End(n: Int)
+  case Step(next: Line, tag: Int)
+  case Stop
+
+enum LineF[+A]:
+  case EndF(n: Int) extends LineF[Nothing]
+  case StepF(next: A, tag: Int)
+  case StopF
+
+object LineF:
+  given Traverse[LineF] = Basis.traverse
+  given basis: Basis[LineF, Line] = Basis.derived
+
 /** A tree generic in its leaves, so its pattern functor has a type parameter of its own beside the
   * children's: `Basis.derived[[x] =>> PolyF[N, x], Poly[N]]`. `LitF` takes only `N`, so the
   * derivation has to carry the parent's arguments over to each case.
