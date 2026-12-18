@@ -57,7 +57,7 @@ MODULE_BENCHES = {
         "OrderAvroBench",
         "OrderJsoniterBench",
     ],
-    "schemes/": ["SchemesBench", "SchemesTiersBench"],
+    "schemes/": ["SchemesBench", "SchemesTiersBench", "SchemesChainBench"],
     "generics/": ["GenericsBench", "CopyBuilderBench", "ChimneyBench"],
     "edit/": ["CopyBuilderBench"],
     "zio/": ["ZioDiBench"],
