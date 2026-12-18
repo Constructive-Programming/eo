@@ -25,21 +25,21 @@ that does extra work is treated as a bug to fix.
 ## Install
 
 ```scala
-libraryDependencies += "dev.constructive" %%% "eo" % "2.1.0"
+libraryDependencies += "dev.constructive" %%% "eo" % "2.1.1"
 // Optional submodules:
-libraryDependencies += "dev.constructive" %%% "eo-laws"         % "2.1.0" % Test
-libraryDependencies += "dev.constructive" %%% "eo-generics"     % "2.1.0"
+libraryDependencies += "dev.constructive" %%% "eo-laws"         % "2.1.1" % Test
+libraryDependencies += "dev.constructive" %%% "eo-generics"     % "2.1.1"
 libraryDependencies += "dev.constructive" %%% "eo-edit"         % "2.1.1"
-libraryDependencies += "dev.constructive" %%% "eo-schemes"      % "2.1.0"
-libraryDependencies += "dev.constructive" %%% "eo-schemes-laws" % "2.1.0" % Test
-libraryDependencies += "dev.constructive" %%% "eo-circe"        % "2.1.0"
-libraryDependencies += "dev.constructive" %% "eo-avro"         % "2.1.0"
-libraryDependencies += "dev.constructive" %%% "eo-jsoniter"     % "2.1.0"
-libraryDependencies += "dev.constructive" %%% "eo-iron"         % "2.1.0"
-libraryDependencies += "dev.constructive" %%% "eo-zio"          % "2.1.0"
-libraryDependencies += "dev.constructive" %%% "eo-kyo"          % "2.1.0" // JDK 25; experimental
-libraryDependencies += "dev.constructive" %%% "eo-chimney"      % "2.1.0"
-libraryDependencies += "dev.constructive" %% "eo-spark"        % "2.1.0" // plus a Spark Connect client
+libraryDependencies += "dev.constructive" %%% "eo-schemes"      % "2.1.1"
+libraryDependencies += "dev.constructive" %%% "eo-schemes-laws" % "2.1.1" % Test
+libraryDependencies += "dev.constructive" %%% "eo-circe"        % "2.1.1"
+libraryDependencies += "dev.constructive" %% "eo-avro"         % "2.1.1"
+libraryDependencies += "dev.constructive" %%% "eo-jsoniter"     % "2.1.1"
+libraryDependencies += "dev.constructive" %%% "eo-iron"         % "2.1.1"
+libraryDependencies += "dev.constructive" %%% "eo-zio"          % "2.1.1"
+libraryDependencies += "dev.constructive" %%% "eo-kyo"          % "2.1.1" // JDK 25; experimental
+libraryDependencies += "dev.constructive" %%% "eo-chimney"      % "2.1.1"
+libraryDependencies += "dev.constructive" %% "eo-spark"        % "2.1.1" // plus a Spark Connect client
 ```
 
 Requires Scala 3.9.x on JDK 17, 21, or 25 — except `eo-kyo`,
