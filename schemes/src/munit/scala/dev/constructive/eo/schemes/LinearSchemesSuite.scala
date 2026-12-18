@@ -6,14 +6,18 @@ import scala.collection.mutable.ArrayBuffer
 import cats.Traverse
 
 import optics.{Fold, Unfold}
-import samples.{Line, LineF}
+import samples.{Events, EventsF, Line, LineF}
 import samples.BinF.{LeafF, NodeF}
+import samples.EventsF.{CloseF, DoneF, OpenF, ValueF}
 import samples.LineF.{EndF, StepF, StopF}
 import Schemes.*
 
-/** The fused schemes over a linear pattern functor (`LineF`: at most one child per case, the child
-  * before a constant) against the runtime ones. Past the on-stack limit they run on
-  * `HeapStack.linear`, which takes no stack from the thread's cache.
+/** The fused schemes over linear pattern functors against the runtime ones: `LineF` (the child
+  * before a constant) and `EventsF[String, _]` (generic in its payload, constants on both sides of
+  * the child), both with a derived `Traverse` and basis. Past the on-stack limit they run on a
+  * linear walk (`HeapStack.linear` for `cata`, the generated `walk` for `ana` / `hylo`), which
+  * takes no stack from the thread's cache. The derived basis' own loops (`para`, `zygo`, `histo`,
+  * `apo`, `futu`) run on the same deep chains, against a basis that was not derived.
   */
 class LinearSchemesSuite extends munit.FunSuite:
 
@@ -44,6 +48,38 @@ class LinearSchemesSuite extends munit.FunSuite:
     case StepF(r, t) => r * 0.75 + t
     case StopF       => 0.1
   }
+
+  // a derived functor generic in its payload
+
+  type EvF[x] = EventsF[String, x]
+
+  private val evDerived = summon[Basis[EvF, Events[String]]]
+
+  private val evPlain: Basis[EvF, Events[String]] =
+    Basis(evDerived.project.read, evDerived.embed.embed)
+
+  private val EventSeeds = List(0, 1, 5, 600, 100000)
+
+  inline def emit = Fold.coalgebra[Int, EvF, Int] { n =>
+    if n <= 0 then DoneF(n.toLong - 1)
+    else
+      n % 4 match
+        case 0 => OpenF("o" + n % 10, n - 1, n)
+        case 1 => ValueF((n % 100).toString, n - 1)
+        case 2 => CloseF(n - 1)
+        case _ => ValueF("v", n - 1)
+  }
+
+  inline def tally = Unfold.algebra[Long, Long, EvF] {
+    case OpenF(tag, r, d) => r * 31 + tag.length * d
+    case ValueF(v, r)     => r * 17 + v.length
+    case CloseF(r)        => r - 3
+    case DoneF(t)         => t
+  }
+
+  private val tallyValue = tally
+
+  private def busy = HeapStack.plain.get().busy || HeapStack.raw.get().busy
 
   test("hylo with Int, Long and Double results, ana and cata: as the runtime ones give") {
     val built = ana[LineF, Int, Line](grow)
@@ -93,8 +129,6 @@ class LinearSchemesSuite extends munit.FunSuite:
     assertEquals(logged(fused = true), logged(fused = false))
   }
 
-  private def busy = HeapStack.plain.get().busy || HeapStack.raw.get().busy
-
   test("past the on-stack limit a chain takes no stack from the thread; two children still do") {
     val chain = hylo[LineF, Int, Boolean](
       Fold.coalgebra(n => if n <= 0 then EndF(0) else StepF(n - 1, n)),
@@ -126,4 +160,92 @@ class LinearSchemesSuite extends munit.FunSuite:
       },
     )
     assertEquals(outer.get(2000), hyloRun(grow, weigh).get(4000) + (1 to 2000).sum)
+  }
+
+  // ----- the derived functor generic in its payload ----------------------------------------------
+
+  test("a derived functor generic in its payload: fused hylo, ana and cata as the runtime ones") {
+    val built = ana[EvF, Int, Events[String]](emit)
+    val builtRun = ana[EvF, Int, Events[String]](emit)(using Traverse[EvF], evPlain)
+    for n <- EventSeeds do
+      val expected = hyloRun(emit, tally).get(n)
+      assertEquals(hylo(emit, tally).get(n), expected)
+      assertEquals(hylo(emit, tallyValue).get(n), expected)
+      val (events, eventsRun) = (built.reverseGet(n), builtRun.reverseGet(n))
+      assertEquals(cataRun(tally)(using Traverse[EvF], evPlain).get(eventsRun), expected)
+      assertEquals(cata(tally).get(events), expected)
+      assertEquals(cata(tallyValue).get(events), expected)
+  }
+
+  test("a derived functor generic in its payload runs the linear walk, not the runtime scheme") {
+    val probe = hylo[EvF, Int, Boolean](
+      emit,
+      Unfold.algebra {
+        case DoneF(_)       => busy
+        case OpenF(_, r, _) => r
+        case ValueF(_, r)   => r
+        case CloseF(r)      => r
+      },
+    )
+    val events = ana[EvF, Int, Events[String]](emit).reverseGet(2000)
+    val folded = cata[EvF, Events[String], Boolean](Unfold.algebra {
+      case DoneF(_)       => busy
+      case OpenF(_, r, _) => r
+      case ValueF(_, r)   => r
+      case CloseF(r)      => r
+    })
+    assert(!probe.get(2000))
+    assert(!folded.get(events))
+  }
+
+  test("the derived basis' own folds and builds on a deep chain, as over a basis not derived") {
+    val closes = Unfold.algebra[Long, (Events[String], Long), EvF] {
+      case CloseF((Events.Close(_), r)) => r + 2
+      case CloseF((_, r))               => r + 1
+      case OpenF(_, (_, r), d)          => r + d
+      case ValueF(v, (_, r))            => r + v.length
+      case DoneF(t)                     => t
+    }
+    val depth = Unfold.algebra[Long, Long, EvF] {
+      case DoneF(_)       => 0
+      case OpenF(_, r, _) => r + 1
+      case ValueF(_, r)   => r + 1
+      case CloseF(r)      => r + 1
+    }
+    val weighed = Unfold.algebra[Long, (Long, Long), EvF] {
+      case OpenF(_, (d, r), k) => r + d * k
+      case ValueF(_, (d, r))   => r + d
+      case CloseF((d, r))      => r - d
+      case DoneF(t)            => t
+    }
+    val histories = Unfold.algebra[Long, Attr[EvF, Long], EvF] {
+      case CloseF(a)      => a.head + 1
+      case OpenF(_, a, d) => a.head * 3 + d
+      case ValueF(v, a)   => a.head + v.length
+      case DoneF(t)       => t
+    }
+    val apoGrow = Fold.coalgebra[Int, EvF, Either[Events[String], Int]](n =>
+      if n <= 0 then DoneF(0)
+      else if n == 1 then CloseF(Left(Events.Done(7L)))
+      else ValueF("a", Right(n - 1))
+    )
+    val futuGrow = Fold.coalgebra[Int, EvF, Coattr[EvF, Int]](n =>
+      if n <= 1 then DoneF(n.toLong)
+      else OpenF("f", Coattr.Roll(CloseF(Coattr.Pure(n - 2))), n)
+    )
+    def schemes(b: Basis[EvF, Events[String]]) =
+      given Basis[EvF, Events[String]] = b
+      (
+        List(para(closes), zygo(depth, weighed), histo(histories)),
+        List(apo[EvF, Int, Events[String]](apoGrow), futu[EvF, Int, Events[String]](futuGrow)),
+      )
+    val ((folds1, builds1), (folds0, builds0)) = (schemes(evDerived), schemes(evPlain))
+    // a deep chain's `equals` recurses: built chains compared through a fold
+    val measure = cataRun(tally)(using Traverse[EvF], evPlain)
+    for n <- EventSeeds do
+      val events = ana[EvF, Int, Events[String]](emit).reverseGet(n)
+      folds1.zip(folds0).foreach((f1, f0) => assertEquals(f1.get(events), f0.get(events)))
+      builds1.zip(builds0).foreach { (b1, b0) =>
+        assertEquals(measure.get(b1.reverseGet(n)), measure.get(b0.reverseGet(n)))
+      }
   }

@@ -106,6 +106,27 @@ object LineF:
   given Traverse[LineF] = Basis.traverse
   given basis: Basis[LineF, Line] = Basis.derived
 
+/** An event stream generic in its payload, closer to a parser's events than [[Line]]: still linear
+  * (at most one child per case), with constants before and after the child (`Open`), the payload
+  * type `N` beside it (`Value`), a case whose only field is its child (`Close`) and a leaf with a
+  * constant (`Done`). Its `Traverse` and basis are derived at `[x] =>> EventsF[N, x]`.
+  */
+enum Events[N]:
+  case Open(tag: String, next: Events[N], depth: Int)
+  case Value(n: N, next: Events[N])
+  case Close(next: Events[N])
+  case Done(total: Long)
+
+enum EventsF[N, +A]:
+  case OpenF(tag: String, next: A, depth: Int)
+  case ValueF(n: N, next: A)
+  case CloseF(next: A)
+  case DoneF[N](total: Long) extends EventsF[N, Nothing]
+
+object EventsF:
+  given [N]: Traverse[[x] =>> EventsF[N, x]] = Basis.traverse
+  given [N]: Basis[[x] =>> EventsF[N, x], Events[N]] = Basis.derived
+
 /** A tree generic in its leaves, so its pattern functor has a type parameter of its own beside the
   * children's: `Basis.derived[[x] =>> PolyF[N, x], Poly[N]]`. `LitF` takes only `N`, so the
   * derivation has to carry the parent's arguments over to each case.
