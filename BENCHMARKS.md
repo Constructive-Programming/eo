@@ -8,7 +8,7 @@
 > directional** and not comparable across runs/VMs. The usual JMH
 > disclaimer applies: "the numbers below are just data".
 
-<sub>source_sha: `1a12552c98857202ef5b14cc21122e02b9713bbe` · date: `2026-12-17` · jdk: `temurin-25` · runner: `ubuntu-22.04` · jmh_params: `-i 5 -wi 3 -f 3 -t 1 -foe true -prof gc -rf json -jvmArgsAppend -XX:-ResizeTLAB -jvmArgsAppend -Xms1g -jvmArgsAppend -Xmx1g` · profile: `sweep:-i5-wi3-f3-t1-gc-rt1g`</sub>
+<sub>source_sha: `4916c190436f19396bc2797cd8177b381ee8ae8b` · date: `2026-12-18` · jdk: `temurin-25` · runner: `ubuntu-22.04` · jmh_params: `-i 5 -wi 3 -f 3 -t 1 -foe true -prof gc -rf json -jvmArgsAppend -XX:-ResizeTLAB -jvmArgsAppend -Xms1g -jvmArgsAppend -Xmx1g` · profile: `sweep:-i5-wi3-f3-t1-gc-rt1g`</sub>
 
 
 ## AffineFoldBench
@@ -19,8 +19,8 @@
 | `GetOption_0_asAffineFold` | `-` | 0.9 ± 0.0 | — | 0.0 | — |
 | `GetOption_0_asOptional` | `-` | 2.2 ± 0.0 | — | 16.0 | — |
 | `GetOption_0_empty` | `-` | 0.9 ± 0.0 | 0.9 ± 0.0 | 0.0 | 0.0 |
-| `GetOption_3` | `-` | 14.6 ± 0.2 | 9.7 ± 0.0 | 16.0 | 0.0 |
-| `GetOption_6` | `-` | 29.1 ± 0.8 | 23.8 ± 0.3 | 16.0 | 0.0 |
+| `GetOption_3` | `-` | 14.6 ± 0.2 | 10.0 ± 0.1 | 16.0 | 0.0 |
+| `GetOption_6` | `-` | 29.0 ± 0.6 | 24.1 ± 0.4 | 16.0 | 0.0 |
 | `GetOption_loyalty` | `-` | 1.0 ± 0.0 | 1.0 ± 0.0 | 0.0 | 0.0 |
 | `GetOption_loyalty_empty` | `-` | 1.0 ± 0.0 | 1.0 ± 0.0 | 0.0 | 0.0 |
 
@@ -28,89 +28,89 @@
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `GraftPayload` | `-` | 160.5 ± 2.8 | — | 709.3 | — |
-| `ModifyCountry` | `-` | 309.4 ± 11.6 | — | 928.0 | — |
-| `ModifyPartner` | `-` | 399.0 ± 9.1 | — | 984.0 | — |
-| `ReadCountry` | `-` | 175.9 ± 3.3 | — | 520.0 | — |
-| `ReadPartner` | `-` | 212.7 ± 3.1 | — | 485.3 | — |
-| `SliceGraftPayload` | `-` | 308.2 ± 1.7 | — | 1,208.0 | — |
-| `naiveModifyCountry` | `-` | 2,616.5 ± 22.6 | — | 7,616.0 | — |
-| `naiveModifyPartner` | `-` | 2,912.1 ± 43.9 | — | 8,696.0 | — |
-| `naivePassthroughPayload` | `-` | 4,840.0 ± 29.4 | — | 14,088.1 | — |
-| `naiveReadCountry` | `-` | 1,650.8 ± 40.3 | — | 4,256.0 | — |
-| `naiveReadPartner` | `-` | 2,031.9 ± 33.2 | — | 5,424.0 | — |
-| `prunedReadCountry` | `-` | 948.9 ± 21.3 | — | 1,976.0 | — |
-| `prunedReadPartner` | `-` | 620.6 ± 8.5 | — | 1,592.0 | — |
+| `GraftPayload` | `-` | 162.3 ± 3.7 | — | 720.0 | — |
+| `ModifyCountry` | `-` | 313.0 ± 13.2 | — | 928.0 | — |
+| `ModifyPartner` | `-` | 396.1 ± 12.9 | — | 984.0 | — |
+| `ReadCountry` | `-` | 179.6 ± 3.9 | — | 520.0 | — |
+| `ReadPartner` | `-` | 216.9 ± 7.4 | — | 480.0 | — |
+| `SliceGraftPayload` | `-` | 307.7 ± 3.9 | — | 1,208.0 | — |
+| `naiveModifyCountry` | `-` | 2,600.0 ± 24.9 | — | 7,616.0 | — |
+| `naiveModifyPartner` | `-` | 2,588.0 ± 21.3 | — | 7,536.0 | — |
+| `naivePassthroughPayload` | `-` | 3,871.6 ± 58.8 | — | 10,600.1 | — |
+| `naiveReadCountry` | `-` | 1,634.0 ± 23.9 | — | 4,256.0 | — |
+| `naiveReadPartner` | `-` | 1,658.5 ± 37.0 | — | 4,264.0 | — |
+| `prunedReadCountry` | `-` | 957.9 ± 13.2 | — | 1,976.0 | — |
+| `prunedReadPartner` | `-` | 604.0 ± 8.8 | — | 1,592.0 | — |
 
 ## AvroDecodeReuseBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `cachedDecodeRecord` | `-` | 406.7 ± 6.6 | — | 1,224.0 | — |
-| `confluentRecordReader` | `-` | 424.7 ± 3.6 | — | 1,541.3 | — |
-| `confluentRecordReaderFresh` | `-` | 1,317.1 ± 15.5 | — | 3,704.0 | — |
-| `freshDecodeRecord` | `-` | 1,278.8 ± 20.2 | — | 3,344.0 | — |
+| `cachedDecodeRecord` | `-` | 400.2 ± 3.5 | — | 1,224.0 | — |
+| `confluentRecordReader` | `-` | 431.7 ± 3.2 | — | 1,560.0 | — |
+| `confluentRecordReaderFresh` | `-` | 1,318.9 ± 12.6 | — | 3,704.0 | — |
+| `freshDecodeRecord` | `-` | 1,276.6 ± 25.1 | — | 3,344.0 | — |
 
 ## AvroEncodeRouteBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `eo_encodeRefused` | `-` | 3.5 ± 0.1 | — | 32.0 | — |
-| `eo_encodeToAny` | `-` | 53.7 ± 0.2 | — | 312.0 | — |
-| `eo_encodeValue` | `-` | 594.7 ± 13.4 | — | 568.0 | — |
-| `handwritten_stream` | `-` | 160.3 ± 2.0 | — | 240.0 | — |
-| `naive_freshPlumbing` | `-` | 622.6 ± 36.0 | — | 2,624.0 | — |
+| `eo_encodeRefused` | `-` | 3.2 ± 0.2 | — | 32.0 | — |
+| `eo_encodeToAny` | `-` | 57.3 ± 0.7 | — | 312.0 | — |
+| `eo_encodeValue` | `-` | 568.0 ± 40.7 | — | 568.0 | — |
+| `handwritten_stream` | `-` | 159.7 ± 2.9 | — | 240.0 | — |
+| `naive_freshPlumbing` | `-` | 619.8 ± 7.4 | — | 2,624.0 | — |
 
 ## AvroJsonBridgeBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `ClickToAvro` | `-` | 2,903.1 ± 13.9 | — | 4,664.0 | — |
-| `ClickToJson` | `-` | 2,101.9 ± 59.9 | — | 3,552.0 | — |
-| `WideToAvro` | `-` | 892.6 ± 29.5 | — | 2,040.0 | — |
-| `WideToJson` | `-` | 668.1 ± 16.1 | — | 1,328.0 | — |
-| `naiveClickToAvro` | `-` | 1,329.7 ± 15.0 | — | 3,928.0 | — |
-| `naiveClickToJson` | `-` | 2,609.8 ± 19.9 | — | 5,856.0 | — |
-| `naiveWideToAvro` | `-` | 932.9 ± 11.6 | — | 3,504.0 | — |
-| `naiveWideToJson` | `-` | 1,811.9 ± 66.3 | — | 4,376.0 | — |
+| `ClickToAvro` | `-` | 2,937.8 ± 25.9 | — | 4,696.0 | — |
+| `ClickToJson` | `-` | 2,076.1 ± 20.7 | — | 3,536.0 | — |
+| `WideToAvro` | `-` | 880.7 ± 12.5 | — | 2,040.0 | — |
+| `WideToJson` | `-` | 646.5 ± 41.5 | — | 1,328.0 | — |
+| `naiveClickToAvro` | `-` | 1,340.1 ± 25.9 | — | 3,928.0 | — |
+| `naiveClickToJson` | `-` | 2,269.0 ± 15.6 | — | 4,696.0 | — |
+| `naiveWideToAvro` | `-` | 936.2 ± 8.6 | — | 3,504.0 | — |
+| `naiveWideToJson` | `-` | 1,801.9 ± 31.6 | — | 4,376.0 | — |
 
 ## AvroJsonDefaultsBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `circeDefaultsFull` | `-` | 374.2 ± 7.0 | — | 1,216.0 | — |
-| `circeDefaultsSparse` | `-` | 324.9 ± 12.2 | — | 757.4 | — |
-| `circeStrictFull` | `-` | 365.1 ± 5.4 | — | 1,216.0 | — |
+| `circeDefaultsFull` | `-` | 365.9 ± 8.6 | — | 1,216.0 | — |
+| `circeDefaultsSparse` | `-` | 313.7 ± 25.6 | — | 752.0 | — |
+| `circeStrictFull` | `-` | 367.9 ± 12.2 | — | 1,216.0 | — |
 | `circeStrictSparse` | `-` | 3.2 ± 0.0 | — | 0.0 | — |
-| `circeWithDefaults` | `-` | 720.0 ± 16.9 | — | 2,432.1 | — |
-| `jsoniterDefaultsFull` | `-` | 1,173.6 ± 7.8 | — | 4,192.0 | — |
-| `jsoniterDefaultsSparse` | `-` | 333.9 ± 13.2 | — | 640.0 | — |
-| `jsoniterStrictFull` | `-` | 1,175.5 ± 13.6 | — | 4,192.0 | — |
-| `jsoniterStrictSparse` | `-` | 469.9 ± 9.1 | — | 2,888.0 | — |
-| `jsoniterWithDefaults` | `-` | 711.4 ± 15.3 | — | 1,016.0 | — |
+| `circeWithDefaults` | `-` | 752.7 ± 39.9 | — | 2,626.7 | — |
+| `jsoniterDefaultsFull` | `-` | 1,168.2 ± 14.0 | — | 4,192.0 | — |
+| `jsoniterDefaultsSparse` | `-` | 324.3 ± 13.2 | — | 704.0 | — |
+| `jsoniterStrictFull` | `-` | 1,187.4 ± 14.5 | — | 4,192.0 | — |
+| `jsoniterStrictSparse` | `-` | 480.2 ± 15.9 | — | 2,888.0 | — |
+| `jsoniterWithDefaults` | `-` | 697.2 ± 4.3 | — | 984.0 | — |
 
 ## AvroVulcanBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `decode_bridged` | `-` | 194.2 ± 2.3 | — | 832.0 | — |
-| `decode_native` | `-` | 19.0 ± 0.3 | — | 48.0 | — |
-| `decode_vulcanRaw` | `-` | 189.8 ± 2.8 | — | 832.0 | — |
-| `encode_bridged` | `-` | 248.3 ± 9.4 | — | 1,224.0 | — |
-| `encode_native` | `-` | 12.6 ± 0.1 | — | 56.0 | — |
-| `encode_vulcanRaw` | `-` | 246.4 ± 7.6 | — | 1,234.7 | — |
-| `fieldGet_bridged` | `-` | 103.6 ± 2.2 | — | 432.0 | — |
-| `fieldGet_native` | `-` | 103.1 ± 1.3 | — | 432.0 | — |
-| `rootGet_bridged` | `-` | 393.6 ± 12.4 | — | 1,424.0 | — |
-| `rootGet_native` | `-` | 184.2 ± 23.2 | — | 600.0 | — |
+| `decode_bridged` | `-` | 193.4 ± 2.7 | — | 832.0 | — |
+| `decode_native` | `-` | 19.3 ± 0.3 | — | 48.0 | — |
+| `decode_vulcanRaw` | `-` | 187.1 ± 1.2 | — | 832.0 | — |
+| `encode_bridged` | `-` | 249.8 ± 8.4 | — | 1,240.0 | — |
+| `encode_native` | `-` | 13.0 ± 0.1 | — | 56.0 | — |
+| `encode_vulcanRaw` | `-` | 249.0 ± 4.3 | — | 1,240.0 | — |
+| `fieldGet_bridged` | `-` | 103.4 ± 0.7 | — | 432.0 | — |
+| `fieldGet_native` | `-` | 104.2 ± 2.0 | — | 432.0 | — |
+| `rootGet_bridged` | `-` | 391.5 ± 5.1 | — | 1,424.0 | — |
+| `rootGet_native` | `-` | 167.8 ± 2.6 | — | 600.0 | — |
 
 ## BitraverseModifyBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `BothModify` | `-` | 16.8 ± 0.2 | — | 72.0 | — |
-| `FirstModify` | `-` | 9.7 ± 0.1 | — | 24.0 | — |
-| `SecondModify` | `-` | 9.7 ± 0.0 | — | 24.0 | — |
+| `BothModify` | `-` | 16.7 ± 0.2 | — | 72.0 | — |
+| `FirstModify` | `-` | 9.7 ± 0.0 | — | 24.0 | — |
+| `SecondModify` | `-` | 9.7 ± 0.1 | — | 24.0 | — |
 | `handBothModify` | `-` | 3.2 ± 0.0 | — | 24.0 | — |
 | `handFirstModify` | `-` | 3.0 ± 0.0 | — | 24.0 | — |
 | `handSecondModify` | `-` | 3.1 ± 0.0 | — | 24.0 | — |
@@ -120,124 +120,145 @@
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
 | `foldMapCap` | `-` | 21.5 ± 0.1 | — | 0.0 | — |
-| `foldMapDerivedHeld` | `-` | 22.1 ± 0.1 | — | 0.0 | — |
-| `foldMapDerivedPerCall` | `-` | 21.0 ± 0.1 | — | 0.0 | — |
-| `foldMapDirect` | `-` | 21.4 ± 0.0 | — | 0.0 | — |
+| `foldMapDerivedHeld` | `-` | 22.2 ± 0.1 | — | 0.0 | — |
+| `foldMapDerivedPerCall` | `-` | 21.1 ± 0.1 | — | 0.0 | — |
+| `foldMapDirect` | `-` | 21.5 ± 0.0 | — | 0.0 | — |
 | `getCap` | `-` | 1.2 ± 0.0 | — | 0.0 | — |
 | `getDeepCap` | `-` | 1.5 ± 0.0 | — | 0.0 | — |
 | `getDeepDirect` | `-` | 1.4 ± 0.0 | — | 0.0 | — |
 | `getDerivedHeld` | `-` | 2.3 ± 0.0 | — | 0.0 | — |
-| `getDerivedPerCall` | `-` | 1.4 ± 0.0 | — | 0.0 | — |
-| `getDirect` | `-` | 1.0 ± 0.0 | — | 0.0 | — |
+| `getDerivedPerCall` | `-` | 1.5 ± 0.0 | — | 0.0 | — |
+| `getDirect` | `-` | 1.1 ± 0.0 | — | 0.0 | — |
 | `modifyCap` | `-` | 4.2 ± 0.0 | — | 40.0 | — |
-| `modifyDeepCap` | `-` | 29.8 ± 0.1 | — | 176.0 | — |
+| `modifyDeepCap` | `-` | 29.6 ± 0.3 | — | 176.0 | — |
 | `modifyDeepDirect` | `-` | 27.1 ± 0.3 | — | 152.0 | — |
 | `modifyDerivedHeld` | `-` | 5.1 ± 0.0 | — | 40.0 | — |
 | `modifyDerivedPerCall` | `-` | 4.7 ± 0.0 | — | 40.0 | — |
-| `modifyDirect` | `-` | 4.1 ± 0.0 | — | 40.0 | — |
+| `modifyDirect` | `-` | 4.1 ± 0.1 | — | 40.0 | — |
 | `modifyFCap` | `-` | 8.3 ± 0.1 | — | 56.0 | — |
-| `modifyFDerivedHeld` | `-` | 15.4 ± 0.1 | — | 56.0 | — |
+| `modifyFDerivedHeld` | `-` | 15.4 ± 0.2 | — | 56.0 | — |
 | `modifyFDerivedPerCall` | `-` | 14.8 ± 0.1 | — | 56.0 | — |
-| `modifyFDirect` | `-` | 7.9 ± 0.0 | — | 56.0 | — |
-| `modifyFEachDerivedHeld` | `-` | 119.4 ± 1.2 | — | 432.0 | — |
-| `modifyFEachDerivedPerCall` | `-` | 122.4 ± 1.7 | — | 472.0 | — |
-| `modifyFEachDirect` | `-` | 122.0 ± 6.1 | — | 448.0 | — |
-| `modifyFEachExt` | `-` | 121.6 ± 0.8 | — | 472.0 | — |
+| `modifyFDirect` | `-` | 8.4 ± 0.5 | — | 56.0 | — |
+| `modifyFEachDerivedHeld` | `-` | 121.7 ± 6.0 | — | 432.0 | — |
+| `modifyFEachDerivedPerCall` | `-` | 124.8 ± 3.2 | — | 472.0 | — |
+| `modifyFEachDirect` | `-` | 118.8 ± 2.6 | — | 448.0 | — |
+| `modifyFEachExt` | `-` | 121.9 ± 1.4 | — | 472.0 | — |
 | `modifyFExt` | `-` | 14.9 ± 0.2 | — | 56.0 | — |
 | `modifyFModifyDirect` | `-` | 5.3 ± 0.1 | — | 40.0 | — |
-| `modifyFModifyGeneric` | `-` | 30.9 ± 0.9 | — | 224.0 | — |
+| `modifyFModifyGeneric` | `-` | 29.7 ± 0.3 | — | 224.0 | — |
 
 ## ChimneyBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `CodecModify` | `-` | 30.1 ± 0.3 | — | 152.0 | — |
-| `CodecModifyMiss` | `-` | 24.2 ± 0.2 | — | 160.0 | — |
-| `GetterRead` | `-` | 13.7 ± 0.2 | — | 48.0 | — |
-| `Patch` | `-` | 6.4 ± 0.0 | — | 48.0 | — |
-| `ResultFoldRead` | `-` | 16.0 ± 0.1 | — | 96.0 | — |
-| `ResultFoldReadMiss` | `-` | 20.9 ± 0.4 | — | 160.0 | — |
-| `TransformFocus` | `-` | 830.5 ± 14.2 | — | 5,464.0 | — |
-| `TransformFocusPartial` | `-` | 1,126.0 ± 13.3 | — | 6,504.0 | — |
-| `TransformFocusPartialFailing` | `-` | 906.2 ± 22.3 | — | 7,288.0 | — |
-| `TransformFocusWrite` | `-` | 8.3 ± 0.1 | — | 48.0 | — |
-| `TransformImage` | `-` | 22.7 ± 0.3 | — | 96.0 | — |
-| `TransformImagePartial` | `-` | 22.9 ± 0.1 | — | 120.0 | — |
-| `TransformImagePartialFailing` | `-` | 36.8 ± 0.7 | — | 184.0 | — |
-| `chimneyCodecModify` | `-` | 27.4 ± 0.1 | — | 128.0 | — |
+| `CodecModify` | `-` | 30.0 ± 0.2 | — | 152.0 | — |
+| `CodecModifyMiss` | `-` | 24.3 ± 0.3 | — | 160.0 | — |
+| `GetterRead` | `-` | 13.8 ± 0.1 | — | 48.0 | — |
+| `Patch` | `-` | 6.4 ± 0.1 | — | 48.0 | — |
+| `ResultFoldRead` | `-` | 15.7 ± 0.3 | — | 96.0 | — |
+| `ResultFoldReadMiss` | `-` | 21.0 ± 0.3 | — | 160.0 | — |
+| `TransformFocus` | `-` | 827.3 ± 8.4 | — | 5,464.0 | — |
+| `TransformFocusPartial` | `-` | 1,127.7 ± 20.3 | — | 6,504.0 | — |
+| `TransformFocusPartialFailing` | `-` | 895.4 ± 10.2 | — | 7,288.0 | — |
+| `TransformFocusWrite` | `-` | 8.4 ± 0.1 | — | 48.0 | — |
+| `TransformImage` | `-` | 22.7 ± 0.2 | — | 96.0 | — |
+| `TransformImagePartial` | `-` | 22.8 ± 0.1 | — | 120.0 | — |
+| `TransformImagePartialFailing` | `-` | 36.4 ± 0.2 | — | 184.0 | — |
+| `chimneyCodecModify` | `-` | 27.6 ± 0.4 | — | 128.0 | — |
 | `chimneyCodecModifyMiss` | `-` | 14.6 ± 0.1 | — | 72.0 | — |
-| `chimneyGetterRead` | `-` | 1.0 ± 0.0 | — | 0.0 | — |
-| `chimneyPatch` | `-` | 4.5 ± 0.0 | — | 48.0 | — |
-| `chimneyResultFoldRead` | `-` | 13.9 ± 0.1 | — | 72.0 | — |
-| `chimneyResultFoldReadMiss` | `-` | 19.3 ± 0.4 | — | 160.0 | — |
-| `chimneyTransformFocus` | `-` | 808.7 ± 9.1 | — | 6,144.0 | — |
-| `chimneyTransformFocusPartial` | `-` | 955.4 ± 6.2 | — | 6,256.0 | — |
-| `chimneyTransformFocusPartialFailing` | `-` | 1,357.1 ± 30.2 | — | 10,616.0 | — |
+| `chimneyGetterRead` | `-` | 1.1 ± 0.0 | — | 0.0 | — |
+| `chimneyPatch` | `-` | 4.4 ± 0.0 | — | 48.0 | — |
+| `chimneyResultFoldRead` | `-` | 14.0 ± 0.1 | — | 72.0 | — |
+| `chimneyResultFoldReadMiss` | `-` | 19.2 ± 0.2 | — | 160.0 | — |
+| `chimneyTransformFocus` | `-` | 834.9 ± 43.7 | — | 6,144.0 | — |
+| `chimneyTransformFocusPartial` | `-` | 963.7 ± 12.4 | — | 6,256.0 | — |
+| `chimneyTransformFocusPartialFailing` | `-` | 1,345.6 ± 14.5 | — | 10,616.0 | — |
 | `chimneyTransformFocusWrite` | `-` | 4.3 ± 0.1 | — | 48.0 | — |
-| `chimneyTransformImage` | `-` | 28.6 ± 0.3 | — | 152.0 | — |
-| `chimneyTransformImagePartial` | `-` | 15.5 ± 0.2 | — | 96.0 | — |
-| `chimneyTransformImagePartialFailing` | `-` | 18.8 ± 0.1 | — | 144.0 | — |
-| `handCodecModify` | `-` | 14.1 ± 0.1 | — | 72.0 | — |
+| `chimneyTransformImage` | `-` | 28.5 ± 0.3 | — | 152.0 | — |
+| `chimneyTransformImagePartial` | `-` | 15.4 ± 0.1 | — | 96.0 | — |
+| `chimneyTransformImagePartialFailing` | `-` | 18.7 ± 0.1 | — | 144.0 | — |
+| `handCodecModify` | `-` | 14.2 ± 0.2 | — | 72.0 | — |
 | `handCodecModifyMiss` | `-` | 0.9 ± 0.0 | — | 0.0 | — |
 | `handGetterRead` | `-` | 0.8 ± 0.0 | — | 0.0 | — |
-| `handPatch` | `-` | 4.2 ± 0.0 | — | 48.0 | — |
-| `handResultFoldRead` | `-` | 1.9 ± 0.0 | — | 16.0 | — |
+| `handPatch` | `-` | 4.3 ± 0.1 | — | 48.0 | — |
+| `handResultFoldRead` | `-` | 1.8 ± 0.0 | — | 16.0 | — |
 | `handResultFoldReadMiss` | `-` | 1.9 ± 0.0 | — | 16.0 | — |
-| `handTransformFocus` | `-` | 413.2 ± 4.4 | — | 3,072.0 | — |
-| `handTransformFocusPartial` | `-` | 393.0 ± 8.2 | — | 4,624.0 | — |
-| `handTransformFocusPartialFailing` | `-` | 268.0 ± 2.3 | — | 3,088.0 | — |
+| `handTransformFocus` | `-` | 414.3 ± 3.3 | — | 3,072.0 | — |
+| `handTransformFocusPartial` | `-` | 397.1 ± 4.3 | — | 4,624.0 | — |
+| `handTransformFocusPartialFailing` | `-` | 270.6 ± 4.8 | — | 3,088.0 | — |
 | `handTransformFocusWrite` | `-` | 4.8 ± 0.1 | — | 48.0 | — |
-| `handTransformImage` | `-` | 18.5 ± 0.2 | — | 96.0 | — |
-| `handTransformImagePartial` | `-` | 5.6 ± 0.1 | — | 64.0 | — |
+| `handTransformImage` | `-` | 18.5 ± 0.1 | — | 96.0 | — |
+| `handTransformImagePartial` | `-` | 5.7 ± 0.0 | — | 64.0 | — |
 | `handTransformImagePartialFailing` | `-` | 0.9 ± 0.0 | — | 0.0 | — |
 
 ## ClickRecordBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `encode_derived` | `-` | 535.5 ± 15.8 | — | 744.0 | — |
-| `encode_derivedThroughPrism` | `-` | 541.7 ± 22.1 | — | 744.0 | — |
-| `encode_hand` | `-` | 142.2 ± 2.5 | — | 768.0 | — |
-| `encode_positional` | `-` | 6,420.1 ± 69.2 | — | 23,912.0 | — |
-| `encode_vulcanFull` | `-` | 7,824.0 ± 69.1 | — | 28,408.1 | — |
+| `encode_derived` | `-` | 533.7 ± 7.3 | — | 744.0 | — |
+| `encode_derivedThroughPrism` | `-` | 528.9 ± 10.0 | — | 744.0 | — |
+| `encode_hand` | `-` | 140.5 ± 1.2 | — | 768.0 | — |
+| `encode_positional` | `-` | 6,367.0 ± 31.7 | — | 23,912.0 | — |
+| `encode_vulcanFull` | `-` | 7,778.9 ± 64.1 | — | 28,408.1 | — |
 
 ## CompositionBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `buildLens1` | `-` | 5.6 ± 0.2 | — | 72.0 | — |
+| `buildLens1` | `-` | 5.7 ± 0.3 | — | 72.0 | — |
 | `buildLens3` | `-` | 21.4 ± 0.1 | — | 184.0 | — |
-| `buildLens6` | `-` | 38.7 ± 0.3 | — | 352.0 | — |
+| `buildLens6` | `-` | 38.5 ± 0.2 | — | 352.0 | — |
 | `buildLensOptional3` | `-` | 25.7 ± 0.2 | — | 240.0 | — |
-| `condHand` | `-` | 1,069.3 ± 17.2 | — | 2,736.0 | — |
-| `condImplied` | `-` | 1,134.5 ± 31.3 | — | 2,800.0 | — |
-| `condLifted` | `-` | 1,129.8 ± 13.4 | — | 2,872.0 | — |
-| `condOptHand` | `-` | 4.7 ± 0.0 | — | 40.0 | — |
-| `condOptImplied` | `-` | 8.6 ± 0.1 | — | 40.0 | — |
+| `condHand` | `-` | 1,083.2 ± 13.3 | — | 2,736.0 | — |
+| `condImplied` | `-` | 1,106.8 ± 23.3 | — | 2,800.0 | — |
+| `condLifted` | `-` | 1,129.7 ± 8.9 | — | 2,872.0 | — |
+| `condOptHand` | `-` | 4.6 ± 0.0 | — | 40.0 | — |
+| `condOptImplied` | `-` | 8.5 ± 0.1 | — | 40.0 | — |
 | `condOptLifted` | `-` | 9.6 ± 0.1 | — | 40.0 | — |
-| `condPrism` | `-` | 1,074.7 ± 19.0 | — | 2,720.0 | — |
-| `condPrismCarrier` | `-` | 1,109.5 ± 18.4 | — | 2,808.0 | — |
-| `kitFusedModify` | `-` | 22.8 ± 0.1 | — | 112.0 | — |
-| `kitFusedRead` | `-` | 4.6 ± 0.2 | — | 16.0 | — |
-| `kitGenericModify` | `-` | 27.2 ± 0.3 | — | 112.0 | — |
+| `condPrism` | `-` | 1,041.9 ± 13.6 | — | 2,720.0 | — |
+| `condPrismCarrier` | `-` | 1,115.8 ± 43.3 | — | 2,808.0 | — |
+| `kitFusedModify` | `-` | 22.8 ± 0.4 | — | 112.0 | — |
+| `kitFusedRead` | `-` | 4.5 ± 0.0 | — | 16.0 | — |
+| `kitGenericModify` | `-` | 27.1 ± 0.2 | — | 112.0 | — |
 | `kitGenericRead` | `-` | 4.5 ± 0.0 | — | 16.0 | — |
-| `kitHandModify` | `-` | 17.7 ± 0.1 | — | 112.0 | — |
+| `kitHandModify` | `-` | 17.9 ± 0.2 | — | 112.0 | — |
 | `reuseLeaf` | `-` | 3.0 ± 0.0 | — | 24.0 | — |
-| `reuseLens1` | `-` | 16.4 ± 0.1 | — | 40.0 | — |
-| `reuseLens3` | `-` | 45.5 ± 0.3 | — | 72.0 | — |
-| `reuseLens6` | `-` | 125.3 ± 2.7 | — | 120.0 | — |
-| `reuseLensOptional3` | `-` | 45.1 ± 0.2 | — | 136.0 | — |
+| `reuseLens1` | `-` | 16.5 ± 0.2 | — | 40.0 | — |
+| `reuseLens3` | `-` | 45.4 ± 0.4 | — | 72.0 | — |
+| `reuseLens6` | `-` | 124.6 ± 1.0 | — | 120.0 | — |
+| `reuseLensOptional3` | `-` | 45.0 ± 0.4 | — | 136.0 | — |
+
+## CopyBuilderBench
+
+| Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
+|---|---|---:|---:|---:|---:|
+| `copyNested` | `-` | 6.0 ± 0.2 | — | 72.0 | — |
+| `copyThreeFields` | `-` | 2.7 ± 0.0 | — | 32.0 | — |
+| `copyTwoFields` | `-` | 2.7 ± 0.0 | — | 32.0 | — |
+| `editEach` | `-` | 31.3 ± 0.4 | — | 168.0 | — |
+| `editNested` | `-` | 8.1 ± 0.1 | — | 72.0 | — |
+| `editPick` | `-` | 4.2 ± 0.1 | — | 48.0 | — |
+| `editThreeFields` | `-` | 2.6 ± 0.1 | — | 32.0 | — |
+| `editTwoFields` | `-` | 2.7 ± 0.0 | — | 32.0 | — |
+| `editWhen` | `-` | 7.9 ± 0.1 | — | 48.0 | — |
+| `fullLensThreeFields` | `-` | 4.0 ± 0.0 | — | 32.0 | — |
+| `handEach` | `-` | 30.5 ± 0.2 | — | 168.0 | — |
+| `handPick` | `-` | 4.1 ± 0.1 | — | 48.0 | — |
+| `handWhen` | `-` | 4.5 ± 0.1 | — | 48.0 | — |
+| `multiLensTwoFields` | `-` | 3.7 ± 0.0 | — | 32.0 | — |
+| `outerMultiLens` | `-` | 6.2 ± 0.1 | — | 72.0 | — |
+| `twoLenses` | `-` | 35.3 ± 0.3 | — | 224.0 | — |
 
 ## FoldBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `FoldMap` | `size=512` | 1,237.7 ± 6.1 | 1,242.3 ± 14.6 | 7,936.2 | 7,936.2 |
-| `FoldMap` | `size=64` | 157.1 ± 1.1 | 156.7 ± 0.9 | 768.0 | 768.0 |
-| `FoldMap` | `size=8` | 21.5 ± 0.1 | 20.9 ± 0.1 | 0.0 | 0.0 |
-| `FoldPrices` | `size=512` | 2,185.8 ± 28.5 | 2,158.3 ± 17.2 | 12,312.4 | 12,312.4 |
-| `FoldPrices` | `size=64` | 157.7 ± 1.8 | 155.6 ± 0.9 | 1,560.0 | 1,560.0 |
-| `FoldPrices` | `size=8` | 25.9 ± 0.2 | 26.2 ± 0.2 | 216.0 | 216.0 |
+| `FoldMap` | `size=512` | 1,238.9 ± 10.7 | 1,231.8 ± 14.8 | 7,936.2 | 7,936.2 |
+| `FoldMap` | `size=64` | 156.7 ± 1.1 | 157.0 ± 1.4 | 768.0 | 768.0 |
+| `FoldMap` | `size=8` | 21.4 ± 0.0 | 20.9 ± 0.1 | 0.0 | 0.0 |
+| `FoldPrices` | `size=512` | 2,141.9 ± 19.9 | 2,120.8 ± 31.8 | 12,312.3 | 12,312.3 |
+| `FoldPrices` | `size=64` | 156.1 ± 1.2 | 155.5 ± 1.4 | 1,560.0 | 1,560.0 |
+| `FoldPrices` | `size=8` | 25.6 ± 0.3 | 26.3 ± 0.1 | 216.0 | 216.0 |
 
 ## GenericsBench
 
@@ -258,7 +279,7 @@
 | `handPrismModifyMiss` | `-` | 1.1 ± 0.0 | — | 0.0 | — |
 | `rawLensGet` | `-` | 0.6 ± 0.0 | — | 0.0 | — |
 | `rawLensModify` | `-` | 2.3 ± 0.0 | — | 24.0 | — |
-| `rawPairLensModify` | `-` | 2.7 ± 0.0 | — | 32.0 | — |
+| `rawPairLensModify` | `-` | 2.8 ± 0.1 | — | 32.0 | — |
 | `rawPrismGetHit` | `-` | 1.8 ± 0.0 | — | 16.0 | — |
 | `rawPrismModifyHit` | `-` | 2.2 ± 0.0 | — | 24.0 | — |
 
@@ -267,102 +288,102 @@
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
 | `Get_0` | `-` | 0.9 ± 0.0 | 0.5 ± 0.0 | 0.0 | 0.0 |
-| `Get_3` | `-` | 16.3 ± 0.1 | 9.1 ± 0.1 | 0.0 | 0.0 |
-| `Get_6` | `-` | 28.7 ± 0.4 | 25.2 ± 0.4 | 0.0 | 0.0 |
+| `Get_3` | `-` | 16.3 ± 0.2 | 9.2 ± 0.6 | 0.0 | 0.0 |
+| `Get_6` | `-` | 37.4 ± 0.2 | 24.7 ± 0.5 | 0.0 | 0.0 |
 | `Get_orderId` | `-` | 0.9 ± 0.0 | 0.5 ± 0.0 | 0.0 | 0.0 |
 
 ## HyloMJsonBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `Eval` | `size=large` | 351,247.0 ± 3,487.6 | — | 1,263,202.5 | — |
-| `Eval` | `size=small` | 6,419.4 ± 40.1 | — | 24,136.0 | — |
-| `StateTEither` | `size=large` | 462,410.7 ± 6,411.6 | — | 2,005,142.5 | — |
-| `StateTEither` | `size=small` | 8,215.4 ± 192.8 | — | 36,269.4 | — |
-| `StateTEitherPerCall` | `size=large` | 465,386.9 ± 5,450.8 | — | 2,005,396.2 | — |
-| `StateTEitherPerCall` | `size=small` | 8,682.1 ± 439.7 | — | 37,664.1 | — |
-| `StateTEitherTEval` | `size=large` | 845,158.9 ± 10,422.8 | — | 3,320,412.1 | — |
-| `StateTEitherTEval` | `size=small` | 16,908.2 ± 192.7 | — | 66,888.1 | — |
-| `StateTEitherTEvalPerCall` | `size=large` | 838,196.9 ± 9,750.5 | — | 3,329,780.4 | — |
-| `StateTEitherTEvalPerCall` | `size=small` | 18,770.2 ± 2,795.9 | — | 67,141.5 | — |
-| `handWritten` | `size=large` | 142,253.9 ± 1,017.2 | — | 709,617.0 | — |
-| `handWritten` | `size=small` | 2,731.4 ± 307.8 | — | 14,002.7 | — |
+| `Eval` | `size=large` | 360,077.3 ± 6,392.5 | — | 1,263,479.9 | — |
+| `Eval` | `size=small` | 6,409.1 ± 60.0 | — | 24,136.0 | — |
+| `StateTEither` | `size=large` | 455,957.8 ± 4,065.0 | — | 2,005,148.7 | — |
+| `StateTEither` | `size=small` | 8,303.0 ± 162.0 | — | 36,264.1 | — |
+| `StateTEitherPerCall` | `size=large` | 457,509.3 ± 7,554.1 | — | 2,005,395.1 | — |
+| `StateTEitherPerCall` | `size=small` | 8,249.2 ± 118.7 | — | 36,485.4 | — |
+| `StateTEitherTEval` | `size=large` | 842,437.1 ± 17,516.2 | — | 3,328,958.2 | — |
+| `StateTEitherTEval` | `size=small` | 16,791.7 ± 247.2 | — | 66,888.1 | — |
+| `StateTEitherTEvalPerCall` | `size=large` | 830,044.2 ± 9,939.2 | — | 3,329,220.6 | — |
+| `StateTEitherTEvalPerCall` | `size=small` | 17,035.9 ± 381.9 | — | 67,170.5 | — |
+| `handWritten` | `size=large` | 141,154.8 ± 1,845.4 | — | 710,958.3 | — |
+| `handWritten` | `size=small` | 2,545.3 ± 32.5 | — | 13,664.0 | — |
 
 ## IsoBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
 | `Get` | `-` | 3.5 ± 0.0 | 3.6 ± 0.0 | 32.0 | 32.0 |
-| `ReverseGet` | `-` | 3.0 ± 0.0 | 3.2 ± 0.1 | 32.0 | 32.0 |
+| `ReverseGet` | `-` | 3.1 ± 0.0 | 3.1 ± 0.0 | 32.0 | 32.0 |
 
 ## JsoniterBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `cModifyId` | `size=512` | 408,285.5 ± 5,517.1 | — | 1,066,767.5 | — |
-| `cModifyId` | `size=64` | 51,288.1 ± 846.4 | — | 136,293.3 | — |
-| `cModifyId` | `size=8` | 8,774.4 ± 349.1 | — | 20,712.1 | — |
-| `cReadId` | `size=512` | 212,665.2 ± 6,107.4 | — | 797,980.5 | — |
-| `cReadId` | `size=64` | 25,808.5 ± 564.6 | — | 101,336.7 | — |
-| `cReadId` | `size=8` | 4,017.3 ± 62.0 | — | 15,616.0 | — |
-| `cReadStreet` | `size=512` | 203,463.6 ± 2,784.0 | — | 797,977.9 | — |
-| `cReadStreet` | `size=64` | 25,827.0 ± 378.1 | — | 101,336.7 | — |
-| `cReadStreet` | `size=8` | 4,240.1 ± 182.8 | — | 15,616.0 | — |
-| `cReplaceId` | `size=512` | 405,987.8 ± 10,448.5 | — | 1,066,708.4 | — |
-| `cReplaceId` | `size=64` | 51,037.0 ± 816.5 | — | 136,237.3 | — |
-| `cReplaceId` | `size=8` | 8,790.5 ± 219.0 | — | 20,664.1 | — |
-| `cSumPrices` | `size=512` | 341,375.9 ± 4,463.7 | — | 1,242,826.5 | — |
-| `cSumPrices` | `size=64` | 41,734.7 ± 502.4 | — | 157,443.7 | — |
-| `cSumPrices` | `size=8` | 6,220.2 ± 35.0 | — | 22,840.1 | — |
-| `jMiss` | `size=512` | 172.1 ± 3.8 | — | 0.0 | — |
-| `jMiss` | `size=64` | 186.2 ± 4.8 | — | 0.0 | — |
-| `jMiss` | `size=8` | 182.0 ± 6.0 | — | 0.0 | — |
-| `jMissStrict` | `size=512` | 182.8 ± 6.0 | — | 0.1 | — |
-| `jMissStrict` | `size=64` | 178.2 ± 2.4 | — | 0.0 | — |
-| `jMissStrict` | `size=8` | 185.5 ± 7.6 | — | 0.0 | — |
-| `jModifyAbsentLenient` | `size=512` | 178.6 ± 2.8 | — | 0.1 | — |
-| `jModifyAbsentLenient` | `size=64` | 177.3 ± 8.5 | — | 0.0 | — |
-| `jModifyAbsentLenient` | `size=8` | 179.8 ± 6.1 | — | 0.0 | — |
-| `jModifyAbsentStrict` | `size=512` | 180.5 ± 6.5 | — | 0.1 | — |
-| `jModifyAbsentStrict` | `size=64` | 176.6 ± 2.7 | — | 0.0 | — |
-| `jModifyAbsentStrict` | `size=8` | 183.3 ± 7.6 | — | 0.0 | — |
-| `jModifyId` | `size=512` | 3,817.7 ± 20.6 | — | 41,913.1 | — |
-| `jModifyId` | `size=64` | 488.5 ± 4.8 | — | 5,328.0 | — |
-| `jModifyId` | `size=8` | 113.0 ± 1.9 | — | 968.0 | — |
-| `jModifyIdRejected` | `size=512` | 45.9 ± 0.3 | — | 144.0 | — |
-| `jModifyIdRejected` | `size=64` | 46.9 ± 0.4 | — | 144.0 | — |
-| `jModifyIdRejected` | `size=8` | 46.3 ± 0.6 | — | 144.0 | — |
-| `jModifyPrices` | `size=512` | 118,389.0 ± 1,111.3 | — | 132,131.2 | — |
-| `jModifyPrices` | `size=64` | 15,870.6 ± 869.9 | — | 16,648.5 | — |
-| `jModifyPrices` | `size=8` | 1,981.7 ± 22.7 | — | 2,416.0 | — |
-| `jReadId` | `size=512` | 37.9 ± 0.5 | — | 48.0 | — |
-| `jReadId` | `size=64` | 38.1 ± 1.7 | — | 48.0 | — |
-| `jReadId` | `size=8` | 38.2 ± 1.1 | — | 48.0 | — |
-| `jReadStreet` | `size=512` | 199.0 ± 2.6 | — | 128.1 | — |
-| `jReadStreet` | `size=64` | 198.2 ± 2.6 | — | 128.0 | — |
-| `jReadStreet` | `size=8` | 202.0 ± 4.5 | — | 128.0 | — |
-| `jReplaceId` | `size=512` | 3,769.8 ± 14.5 | — | 41,889.1 | — |
-| `jReplaceId` | `size=64` | 473.7 ± 8.5 | — | 5,296.0 | — |
-| `jReplaceId` | `size=8` | 109.2 ± 1.4 | — | 936.0 | — |
-| `jSumAbsentStrict` | `size=512` | 82,937.6 ± 4,456.5 | — | 24,652.5 | — |
-| `jSumAbsentStrict` | `size=64` | 10,449.8 ± 445.7 | — | 3,104.3 | — |
-| `jSumAbsentStrict` | `size=8` | 1,433.2 ± 54.0 | — | 416.0 | — |
-| `jSumPrices` | `size=512` | 87,375.9 ± 3,425.6 | — | 51,324.1 | — |
-| `jSumPrices` | `size=64` | 11,484.5 ± 519.2 | — | 6,536.3 | — |
-| `jSumPrices` | `size=8` | 1,483.0 ± 32.1 | — | 936.0 | — |
+| `cModifyId` | `size=512` | 404,128.4 ± 5,865.0 | — | 1,066,765.4 | — |
+| `cModifyId` | `size=64` | 51,377.3 ± 821.6 | — | 136,293.5 | — |
+| `cModifyId` | `size=8` | 8,560.3 ± 54.4 | — | 20,712.1 | — |
+| `cReadId` | `size=512` | 209,665.6 ± 2,843.2 | — | 797,979.6 | — |
+| `cReadId` | `size=64` | 25,904.8 ± 682.5 | — | 101,336.7 | — |
+| `cReadId` | `size=8` | 4,025.9 ± 73.1 | — | 15,616.0 | — |
+| `cReadStreet` | `size=512` | 206,715.2 ± 2,091.8 | — | 797,978.8 | — |
+| `cReadStreet` | `size=64` | 25,950.7 ± 692.9 | — | 101,336.7 | — |
+| `cReadStreet` | `size=8` | 4,056.8 ± 52.8 | — | 15,616.0 | — |
+| `cReplaceId` | `size=512` | 404,805.1 ± 5,458.8 | — | 1,066,688.8 | — |
+| `cReplaceId` | `size=64` | 51,124.0 ± 687.4 | — | 136,245.3 | — |
+| `cReplaceId` | `size=8` | 8,540.0 ± 107.7 | — | 20,664.1 | — |
+| `cSumPrices` | `size=512` | 360,276.9 ± 4,600.4 | — | 1,295,056.9 | — |
+| `cSumPrices` | `size=64` | 43,624.7 ± 571.1 | — | 161,977.9 | — |
+| `cSumPrices` | `size=8` | 6,482.3 ± 69.0 | — | 23,696.1 | — |
+| `jMiss` | `size=512` | 181.2 ± 8.4 | — | 0.1 | — |
+| `jMiss` | `size=64` | 178.2 ± 2.2 | — | 0.0 | — |
+| `jMiss` | `size=8` | 175.5 ± 5.0 | — | 0.0 | — |
+| `jMissStrict` | `size=512` | 179.9 ± 3.9 | — | 0.1 | — |
+| `jMissStrict` | `size=64` | 179.2 ± 7.6 | — | 0.0 | — |
+| `jMissStrict` | `size=8` | 179.4 ± 11.3 | — | 0.0 | — |
+| `jModifyAbsentLenient` | `size=512` | 186.8 ± 7.0 | — | 0.1 | — |
+| `jModifyAbsentLenient` | `size=64` | 176.0 ± 1.6 | — | 0.0 | — |
+| `jModifyAbsentLenient` | `size=8` | 175.7 ± 6.1 | — | 0.0 | — |
+| `jModifyAbsentStrict` | `size=512` | 177.1 ± 3.7 | — | 0.1 | — |
+| `jModifyAbsentStrict` | `size=64` | 181.2 ± 7.0 | — | 0.0 | — |
+| `jModifyAbsentStrict` | `size=8` | 183.9 ± 10.9 | — | 0.0 | — |
+| `jModifyId` | `size=512` | 3,809.5 ± 104.4 | — | 41,921.1 | — |
+| `jModifyId` | `size=64` | 496.1 ± 4.0 | — | 5,328.0 | — |
+| `jModifyId` | `size=8` | 112.6 ± 2.1 | — | 968.0 | — |
+| `jModifyIdRejected` | `size=512` | 46.9 ± 0.3 | — | 144.0 | — |
+| `jModifyIdRejected` | `size=64` | 46.4 ± 0.9 | — | 144.0 | — |
+| `jModifyIdRejected` | `size=8` | 47.1 ± 0.6 | — | 144.0 | — |
+| `jModifyPrices` | `size=512` | 120,098.1 ± 1,070.5 | — | 132,130.7 | — |
+| `jModifyPrices` | `size=64` | 15,131.5 ± 533.3 | — | 16,680.4 | — |
+| `jModifyPrices` | `size=8` | 1,978.3 ± 29.0 | — | 2,416.0 | — |
+| `jReadId` | `size=512` | 37.6 ± 0.7 | — | 48.0 | — |
+| `jReadId` | `size=64` | 37.9 ± 1.0 | — | 48.0 | — |
+| `jReadId` | `size=8` | 37.4 ± 0.6 | — | 48.0 | — |
+| `jReadStreet` | `size=512` | 198.1 ± 1.5 | — | 128.1 | — |
+| `jReadStreet` | `size=64` | 197.8 ± 6.2 | — | 128.0 | — |
+| `jReadStreet` | `size=8` | 199.0 ± 4.6 | — | 128.0 | — |
+| `jReplaceId` | `size=512` | 3,795.0 ± 143.2 | — | 41,881.1 | — |
+| `jReplaceId` | `size=64` | 498.4 ± 16.7 | — | 5,296.0 | — |
+| `jReplaceId` | `size=8` | 109.6 ± 1.7 | — | 936.0 | — |
+| `jSumAbsentStrict` | `size=512` | 81,492.5 ± 4,098.5 | — | 24,652.6 | — |
+| `jSumAbsentStrict` | `size=64` | 10,700.4 ± 520.2 | — | 3,104.3 | — |
+| `jSumAbsentStrict` | `size=8` | 1,430.5 ± 47.5 | — | 416.0 | — |
+| `jSumPrices` | `size=512` | 89,642.8 ± 673.2 | — | 51,323.0 | — |
+| `jSumPrices` | `size=64` | 11,454.7 ± 559.6 | — | 6,536.3 | — |
+| `jSumPrices` | `size=8` | 1,475.9 ± 34.7 | — | 936.0 | — |
 
 ## KyoDiBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `EnvFocus` | `-` | 87.4 ± 1.3 | — | 320.0 | — |
-| `MapDrillModify` | `-` | 39.1 ± 0.6 | — | 216.0 | — |
+| `EnvFocus` | `-` | 86.5 ± 0.8 | — | 320.0 | — |
+| `MapDrillModify` | `-` | 40.8 ± 3.3 | — | 216.0 | — |
 | `MapGet` | `-` | 2.4 ± 0.0 | — | 0.0 | — |
-| `VarUpdateFocus` | `-` | 66.6 ± 3.7 | — | 216.0 | — |
-| `handEnvUse` | `-` | 85.1 ± 1.0 | — | 312.0 | — |
-| `handMapDrillModify` | `-` | 34.8 ± 0.7 | — | 216.0 | — |
+| `VarUpdateFocus` | `-` | 63.8 ± 0.9 | — | 216.0 | — |
+| `handEnvUse` | `-` | 84.8 ± 0.4 | — | 312.0 | — |
+| `handMapDrillModify` | `-` | 34.1 ± 0.7 | — | 216.0 | — |
 | `handMapGet` | `-` | 1.9 ± 0.0 | — | 0.0 | — |
-| `handVarUpdate` | `-` | 62.3 ± 0.7 | — | 200.0 | — |
+| `handVarUpdate` | `-` | 62.7 ± 0.9 | — | 200.0 | — |
 
 ## LensBench
 
@@ -370,284 +391,284 @@
 |---|---|---:|---:|---:|---:|
 | `Get` | `-` | 1.0 ± 0.0 | 1.2 ± 0.0 | 0.0 | 0.0 |
 | `Modify` | `-` | 4.1 ± 0.0 | 4.7 ± 0.0 | 40.0 | 40.0 |
-| `ModifyDeep` | `-` | 27.1 ± 0.2 | 29.9 ± 0.3 | 152.0 | 176.0 |
-| `Replace` | `-` | 3.4 ± 0.0 | 3.4 ± 0.1 | 40.0 | 40.0 |
+| `ModifyDeep` | `-` | 26.8 ± 0.1 | 30.3 ± 1.2 | 152.0 | 176.0 |
+| `Replace` | `-` | 3.4 ± 0.1 | 3.4 ± 0.0 | 40.0 | 40.0 |
 
 ## MultiFocusBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `Fold_powerEach` | `size=1024` | 14,411.8 ± 693.4 | — | 43,035.7 | — |
-| `Fold_powerEach` | `size=256` | 3,173.8 ± 86.3 | — | 9,240.2 | — |
-| `Fold_powerEach` | `size=32` | 376.9 ± 2.5 | — | 920.0 | — |
-| `Fold_powerEach` | `size=4` | 85.0 ± 0.8 | — | 328.0 | — |
-| `Modify_multiFocus` | `size=1024` | 51,332.5 ± 2,135.8 | — | 331,137.0 | — |
-| `Modify_multiFocus` | `size=256` | 11,189.8 ± 53.7 | — | 76,112.8 | — |
-| `Modify_multiFocus` | `size=32` | 1,366.1 ± 11.6 | — | 8,600.0 | — |
-| `Modify_multiFocus` | `size=4` | 221.0 ± 3.8 | — | 1,320.0 | — |
-| `Modify_powerEach` | `size=1024` | 34,903.7 ± 407.9 | — | 115,177.0 | — |
-| `Modify_powerEach` | `size=256` | 8,247.1 ± 83.2 | — | 26,080.6 | — |
-| `Modify_powerEach` | `size=32` | 1,003.4 ± 3.7 | — | 3,152.0 | — |
-| `Modify_powerEach` | `size=4` | 194.5 ± 3.3 | — | 800.0 | — |
-| `naive_listMap` | `size=1024` | 8,371.3 ± 89.9 | — | 65,578.2 | — |
-| `naive_listMap` | `size=256` | 2,045.6 ± 13.3 | — | 16,424.1 | — |
-| `naive_listMap` | `size=32` | 250.2 ± 1.4 | — | 2,088.0 | — |
-| `naive_listMap` | `size=4` | 33.0 ± 0.3 | — | 296.0 | — |
-| `naive_sumQty` | `size=1024` | 4,146.8 ± 51.6 | — | 16,129.1 | — |
-| `naive_sumQty` | `size=256` | 716.9 ± 45.5 | — | 3,840.0 | — |
-| `naive_sumQty` | `size=32` | 58.0 ± 0.2 | — | 256.0 | — |
-| `naive_sumQty` | `size=4` | 8.4 ± 0.4 | — | 0.0 | — |
+| `Fold_powerEach` | `size=1024` | 14,240.2 ± 549.9 | — | 43,035.7 | — |
+| `Fold_powerEach` | `size=256` | 3,151.9 ± 50.1 | — | 9,240.2 | — |
+| `Fold_powerEach` | `size=32` | 376.8 ± 3.0 | — | 920.0 | — |
+| `Fold_powerEach` | `size=4` | 85.2 ± 0.7 | — | 328.0 | — |
+| `Modify_multiFocus` | `size=1024` | 52,389.9 ± 2,382.7 | — | 331,119.7 | — |
+| `Modify_multiFocus` | `size=256` | 11,196.8 ± 93.2 | — | 76,128.8 | — |
+| `Modify_multiFocus` | `size=32` | 1,352.4 ± 8.1 | — | 8,600.0 | — |
+| `Modify_multiFocus` | `size=4` | 219.0 ± 4.9 | — | 1,320.0 | — |
+| `Modify_powerEach` | `size=1024` | 34,619.3 ± 360.0 | — | 115,177.0 | — |
+| `Modify_powerEach` | `size=256` | 8,212.1 ± 102.1 | — | 26,080.6 | — |
+| `Modify_powerEach` | `size=32` | 921.1 ± 125.9 | — | 3,168.0 | — |
+| `Modify_powerEach` | `size=4` | 193.6 ± 4.4 | — | 800.0 | — |
+| `naive_listMap` | `size=1024` | 8,346.0 ± 62.8 | — | 65,578.2 | — |
+| `naive_listMap` | `size=256` | 2,060.7 ± 26.7 | — | 16,424.1 | — |
+| `naive_listMap` | `size=32` | 250.1 ± 2.4 | — | 2,088.0 | — |
+| `naive_listMap` | `size=4` | 32.8 ± 0.3 | — | 296.0 | — |
+| `naive_sumQty` | `size=1024` | 4,104.4 ± 60.0 | — | 16,129.1 | — |
+| `naive_sumQty` | `size=256` | 725.6 ± 41.4 | — | 3,840.0 | — |
+| `naive_sumQty` | `size=32` | 58.2 ± 0.4 | — | 256.0 | — |
+| `naive_sumQty` | `size=4` | 8.2 ± 0.3 | — | 0.0 | — |
 
 ## MultiFocusCollectBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `CollectList_listSum` | `-` | 32.6 ± 0.5 | — | 56.0 | — |
+| `CollectList_listSum` | `-` | 32.8 ± 0.4 | — | 56.0 | — |
 | `CollectMap_constSum` | `-` | 2.0 ± 0.0 | — | 0.0 | — |
-| `CollectMap_zipMean` | `-` | 122.5 ± 0.7 | — | 880.0 | — |
-| `Modify_multiFocusTuple3` | `-` | 8.6 ± 0.1 | — | 96.0 | — |
-| `Modify_multiFocusTuple6` | `-` | 30.6 ± 0.6 | — | 248.0 | — |
-| `naive_constSum` | `-` | 1.8 ± 0.0 | — | 16.0 | — |
-| `naive_listSum` | `-` | 29.7 ± 0.3 | — | 56.0 | — |
-| `naive_tuple3Rewrite` | `-` | 7.7 ± 0.1 | — | 96.0 | — |
-| `naive_tuple6Rewrite` | `-` | 14.1 ± 0.1 | — | 184.0 | — |
-| `naive_zipMeanBroadcast` | `-` | 156.9 ± 1.3 | — | 1,176.0 | — |
+| `CollectMap_zipMean` | `-` | 123.4 ± 1.9 | — | 880.0 | — |
+| `Modify_multiFocusTuple3` | `-` | 8.5 ± 0.0 | — | 96.0 | — |
+| `Modify_multiFocusTuple6` | `-` | 30.5 ± 0.2 | — | 248.0 | — |
+| `naive_constSum` | `-` | 1.7 ± 0.0 | — | 16.0 | — |
+| `naive_listSum` | `-` | 30.0 ± 0.9 | — | 56.0 | — |
+| `naive_tuple3Rewrite` | `-` | 7.7 ± 0.2 | — | 96.0 | — |
+| `naive_tuple6Rewrite` | `-` | 13.9 ± 0.5 | — | 184.0 | — |
+| `naive_zipMeanBroadcast` | `-` | 156.4 ± 1.0 | — | 1,176.0 | — |
 
 ## OpticBuildBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `build` | `-` | 36.5 ± 0.8 | — | 192.0 | — |
-| `buildAndUse` | `-` | 1,124.2 ± 24.5 | — | 2,888.0 | — |
-| `reuseUse` | `-` | 1,066.0 ± 20.6 | — | 2,720.0 | — |
+| `build` | `-` | 36.0 ± 0.2 | — | 192.0 | — |
+| `buildAndUse` | `-` | 1,131.2 ± 16.8 | — | 2,888.0 | — |
+| `reuseUse` | `-` | 1,078.5 ± 29.3 | — | 2,720.0 | — |
 
 ## OptionalBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
 | `Get_pickConditional` | `-` | 3.6 ± 0.0 | — | 16.0 | — |
-| `Modify_0` | `-` | 20.1 ± 0.2 | 21.6 ± 0.2 | 88.0 | 112.0 |
+| `Modify_0` | `-` | 20.0 ± 0.1 | 21.5 ± 0.2 | 88.0 | 112.0 |
 | `Modify_0_empty` | `-` | 1.0 ± 0.0 | 1.4 ± 0.0 | 0.0 | 0.0 |
-| `Modify_3` | `-` | 45.0 ± 0.2 | 70.9 ± 1.7 | 136.0 | 304.0 |
-| `Modify_6` | `-` | 110.5 ± 1.0 | 120.7 ± 1.1 | 184.0 | 496.0 |
-| `Modify_firstQty` | `-` | 43.2 ± 13.5 | 13.6 ± 0.1 | 160.0 | 104.0 |
-| `Modify_loyalty` | `-` | 14.5 ± 0.9 | 16.2 ± 0.1 | 88.0 | 112.0 |
+| `Modify_3` | `-` | 45.2 ± 0.4 | 70.5 ± 0.5 | 136.0 | 304.0 |
+| `Modify_6` | `-` | 111.1 ± 1.1 | 125.5 ± 4.7 | 184.0 | 496.0 |
+| `Modify_firstQty` | `-` | 34.8 ± 0.5 | 13.5 ± 0.1 | 160.0 | 104.0 |
+| `Modify_loyalty` | `-` | 15.2 ± 0.3 | 16.2 ± 0.1 | 88.0 | 112.0 |
 | `Modify_loyalty_empty` | `-` | 1.2 ± 0.0 | 1.6 ± 0.0 | 0.0 | 0.0 |
-| `Modify_pickConditional` | `-` | 18.3 ± 0.2 | — | 64.0 | — |
-| `Replace_0` | `-` | 4.5 ± 0.1 | 3.7 ± 0.0 | 40.0 | 40.0 |
-| `Replace_loyalty` | `-` | 7.5 ± 0.1 | 7.3 ± 0.3 | 88.0 | 88.0 |
-| `handModify_firstQty` | `-` | 8.0 ± 0.1 | — | 104.0 | — |
+| `Modify_pickConditional` | `-` | 18.2 ± 0.2 | — | 64.0 | — |
+| `Replace_0` | `-` | 4.5 ± 0.0 | 3.7 ± 0.0 | 40.0 | 40.0 |
+| `Replace_loyalty` | `-` | 7.5 ± 0.1 | 7.1 ± 0.1 | 88.0 | 88.0 |
+| `handModify_firstQty` | `-` | 8.1 ± 0.3 | — | 104.0 | — |
 
 ## OrderAvroBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `ModifyLenientMiss` | `size=512` | 16.5 ± 0.1 | — | 72.0 | — |
-| `ModifyLenientMiss` | `size=64` | 16.8 ± 0.6 | — | 72.0 | — |
+| `ModifyLenientMiss` | `size=512` | 16.4 ± 0.1 | — | 72.0 | — |
+| `ModifyLenientMiss` | `size=64` | 16.5 ± 0.2 | — | 72.0 | — |
 | `ModifyLenientMiss` | `size=8` | 16.5 ± 0.1 | — | 72.0 | — |
-| `ModifyNames` | `size=512` | 39,362.3 ± 7,868.4 | — | 92,492.1 | — |
-| `ModifyNames` | `size=64` | 3,932.0 ± 192.9 | — | 11,856.1 | — |
-| `ModifyNames` | `size=8` | 547.1 ± 5.4 | — | 1,632.0 | — |
-| `ModifyRejected` | `size=512` | 36.8 ± 4.8 | — | 72.0 | — |
-| `ModifyRejected` | `size=64` | 34.6 ± 0.8 | — | 72.0 | — |
-| `ModifyRejected` | `size=8` | 34.6 ± 0.6 | — | 72.0 | — |
-| `ModifyStreet` | `size=512` | 114.9 ± 3.1 | — | 328.0 | — |
-| `ModifyStreet` | `size=64` | 114.6 ± 2.3 | — | 328.0 | — |
-| `ModifyStreet` | `size=8` | 112.2 ± 1.3 | — | 328.0 | — |
-| `ModifyStrictMiss` | `size=512` | 18.4 ± 0.1 | — | 104.0 | — |
-| `ModifyStrictMiss` | `size=64` | 18.7 ± 0.3 | — | 104.0 | — |
-| `ModifyStrictMiss` | `size=8` | 18.7 ± 0.2 | — | 104.0 | — |
-| `ReadStreet` | `size=512` | 35.1 ± 0.8 | — | 88.0 | — |
-| `ReadStreet` | `size=64` | 34.8 ± 0.2 | — | 88.0 | — |
-| `ReadStreet` | `size=8` | 34.9 ± 0.7 | — | 88.0 | — |
-| `monocleModifyNames` | `size=512` | 91,283.1 ± 1,496.1 | — | 382,775.4 | — |
-| `monocleModifyNames` | `size=64` | 8,888.4 ± 96.4 | — | 39,840.3 | — |
-| `monocleModifyNames` | `size=8` | 1,409.7 ± 36.6 | — | 5,416.0 | — |
-| `monocleModifyStreet` | `size=512` | 44,280.7 ± 1,833.4 | — | 169,079.4 | — |
-| `monocleModifyStreet` | `size=64` | 5,993.8 ± 89.2 | — | 20,904.2 | — |
-| `monocleModifyStreet` | `size=8` | 929.0 ± 10.2 | — | 2,992.0 | — |
-| `monocleReadStreet` | `size=512` | 25,267.2 ± 520.9 | — | 69,783.3 | — |
-| `monocleReadStreet` | `size=64` | 3,224.8 ± 28.6 | — | 8,848.1 | — |
-| `monocleReadStreet` | `size=8` | 484.5 ± 4.8 | — | 1,208.0 | — |
-| `naiveModifyNames` | `size=512` | 58,537.5 ± 1,278.1 | — | 226,296.6 | — |
-| `naiveModifyNames` | `size=64` | 7,497.2 ± 187.8 | — | 27,936.3 | — |
-| `naiveModifyNames` | `size=8` | 1,099.3 ± 12.5 | — | 3,752.0 | — |
-| `naiveModifyStreet` | `size=512` | 45,557.1 ± 361.2 | — | 169,056.6 | — |
-| `naiveModifyStreet` | `size=64` | 6,080.8 ± 191.0 | — | 20,880.2 | — |
-| `naiveModifyStreet` | `size=8` | 911.0 ± 23.1 | — | 2,968.0 | — |
-| `naiveReadStreet` | `size=512` | 25,021.4 ± 185.4 | — | 69,783.4 | — |
-| `naiveReadStreet` | `size=64` | 3,223.6 ± 26.1 | — | 8,848.1 | — |
-| `naiveReadStreet` | `size=8` | 485.1 ± 6.0 | — | 1,208.0 | — |
+| `ModifyNames` | `size=512` | 34,196.6 ± 6,872.5 | — | 92,483.3 | — |
+| `ModifyNames` | `size=64` | 3,865.9 ± 147.1 | — | 11,856.1 | — |
+| `ModifyNames` | `size=8` | 545.8 ± 7.7 | — | 1,632.0 | — |
+| `ModifyRejected` | `size=512` | 35.6 ± 0.4 | — | 72.0 | — |
+| `ModifyRejected` | `size=64` | 35.5 ± 0.2 | — | 72.0 | — |
+| `ModifyRejected` | `size=8` | 35.5 ± 0.3 | — | 72.0 | — |
+| `ModifyStreet` | `size=512` | 113.2 ± 1.2 | — | 328.0 | — |
+| `ModifyStreet` | `size=64` | 114.5 ± 1.6 | — | 328.0 | — |
+| `ModifyStreet` | `size=8` | 113.3 ± 1.6 | — | 328.0 | — |
+| `ModifyStrictMiss` | `size=512` | 18.7 ± 0.2 | — | 104.0 | — |
+| `ModifyStrictMiss` | `size=64` | 18.7 ± 0.1 | — | 104.0 | — |
+| `ModifyStrictMiss` | `size=8` | 18.7 ± 0.3 | — | 104.0 | — |
+| `ReadStreet` | `size=512` | 35.2 ± 0.4 | — | 88.0 | — |
+| `ReadStreet` | `size=64` | 35.8 ± 1.1 | — | 88.0 | — |
+| `ReadStreet` | `size=8` | 36.6 ± 2.2 | — | 88.0 | — |
+| `monocleModifyNames` | `size=512` | 102,934.9 ± 1,354.3 | — | 382,770.4 | — |
+| `monocleModifyNames` | `size=64` | 9,347.2 ± 763.3 | — | 39,840.3 | — |
+| `monocleModifyNames` | `size=8` | 1,448.5 ± 12.0 | — | 5,416.0 | — |
+| `monocleModifyStreet` | `size=512` | 57,292.5 ± 409.7 | — | 169,085.1 | — |
+| `monocleModifyStreet` | `size=64` | 6,930.4 ± 776.3 | — | 20,896.2 | — |
+| `monocleModifyStreet` | `size=8` | 924.0 ± 4.4 | — | 2,992.0 | — |
+| `monocleReadStreet` | `size=512` | 36,670.6 ± 368.2 | — | 69,794.5 | — |
+| `monocleReadStreet` | `size=64` | 4,687.7 ± 52.7 | — | 8,848.2 | — |
+| `monocleReadStreet` | `size=8` | 492.2 ± 10.1 | — | 1,208.0 | — |
+| `naiveModifyNames` | `size=512` | 71,066.8 ± 485.4 | — | 226,300.3 | — |
+| `naiveModifyNames` | `size=64` | 9,039.0 ± 54.4 | — | 27,936.3 | — |
+| `naiveModifyNames` | `size=8` | 1,110.5 ± 7.0 | — | 3,752.0 | — |
+| `naiveModifyStreet` | `size=512` | 57,232.4 ± 409.5 | — | 169,062.9 | — |
+| `naiveModifyStreet` | `size=64` | 7,451.9 ± 57.6 | — | 20,880.3 | — |
+| `naiveModifyStreet` | `size=8` | 932.0 ± 9.0 | — | 2,968.0 | — |
+| `naiveReadStreet` | `size=512` | 36,762.0 ± 428.9 | — | 69,794.2 | — |
+| `naiveReadStreet` | `size=64` | 4,692.7 ± 59.8 | — | 8,848.2 | — |
+| `naiveReadStreet` | `size=8` | 486.0 ± 5.2 | — | 1,208.0 | — |
 
 ## OrderCirceBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `Names` | `size=512` | 266,897.8 ± 5,014.6 | — | 626,507.7 | — |
-| `Names` | `size=64` | 31,459.5 ± 1,404.9 | — | 78,765.8 | — |
-| `Names` | `size=8` | 4,264.9 ± 105.4 | — | 10,784.2 | — |
-| `Street` | `size=512` | 1,069.5 ± 44.7 | — | 2,721.5 | — |
-| `Street` | `size=64` | 1,073.8 ± 33.7 | — | 2,720.2 | — |
-| `Street` | `size=8` | 1,056.9 ± 25.1 | — | 2,720.0 | — |
-| `StreetCreate` | `size=512` | 995.8 ± 20.6 | — | 2,673.4 | — |
-| `StreetCreate` | `size=64` | 1,031.7 ± 22.2 | — | 2,672.2 | — |
-| `StreetCreate` | `size=8` | 1,043.0 ± 27.3 | — | 2,672.0 | — |
-| `StreetCreateUnreadable` | `size=512` | 80.7 ± 0.4 | — | 424.1 | — |
-| `StreetCreateUnreadable` | `size=64` | 78.5 ± 0.9 | — | 424.0 | — |
-| `StreetCreateUnreadable` | `size=8` | 75.0 ± 0.8 | — | 424.0 | — |
-| `StreetLenientMiss` | `size=512` | 33.1 ± 0.3 | — | 72.0 | — |
-| `StreetLenientMiss` | `size=64` | 33.2 ± 0.1 | — | 72.0 | — |
-| `StreetLenientMiss` | `size=8` | 32.6 ± 0.6 | — | 72.0 | — |
-| `StreetPlace` | `size=512` | 1,000.3 ± 17.0 | — | 2,665.4 | — |
-| `StreetPlace` | `size=64` | 1,036.5 ± 30.7 | — | 2,688.2 | — |
-| `StreetPlace` | `size=8` | 1,017.9 ± 33.9 | — | 2,688.0 | — |
+| `Names` | `size=512` | 255,591.3 ± 4,426.4 | — | 626,488.8 | — |
+| `Names` | `size=64` | 31,916.4 ± 779.9 | — | 79,285.9 | — |
+| `Names` | `size=8` | 4,335.9 ± 120.5 | — | 10,856.2 | — |
+| `Street` | `size=512` | 1,044.0 ± 27.1 | — | 2,721.4 | — |
+| `Street` | `size=64` | 1,055.8 ± 24.0 | — | 2,720.2 | — |
+| `Street` | `size=8` | 1,067.1 ± 30.4 | — | 2,720.0 | — |
+| `StreetCreate` | `size=512` | 1,013.8 ± 18.4 | — | 2,649.4 | — |
+| `StreetCreate` | `size=64` | 988.6 ± 8.4 | — | 2,672.2 | — |
+| `StreetCreate` | `size=8` | 1,015.4 ± 10.1 | — | 2,672.0 | — |
+| `StreetCreateUnreadable` | `size=512` | 80.6 ± 0.9 | — | 424.1 | — |
+| `StreetCreateUnreadable` | `size=64` | 80.1 ± 3.1 | — | 424.0 | — |
+| `StreetCreateUnreadable` | `size=8` | 75.0 ± 0.4 | — | 424.0 | — |
+| `StreetLenientMiss` | `size=512` | 33.3 ± 0.6 | — | 72.0 | — |
+| `StreetLenientMiss` | `size=64` | 32.8 ± 0.7 | — | 72.0 | — |
+| `StreetLenientMiss` | `size=8` | 32.7 ± 0.9 | — | 72.0 | — |
+| `StreetPlace` | `size=512` | 1,024.8 ± 14.1 | — | 2,689.4 | — |
+| `StreetPlace` | `size=64` | 991.6 ± 16.7 | — | 2,688.2 | — |
+| `StreetPlace` | `size=8` | 1,003.4 ± 18.6 | — | 2,688.0 | — |
 | `StreetRejected` | `size=512` | 31.8 ± 0.3 | — | 88.0 | — |
-| `StreetRejected` | `size=64` | 32.2 ± 0.6 | — | 88.0 | — |
-| `StreetRejected` | `size=8` | 31.9 ± 0.6 | — | 88.0 | — |
-| `StreetStrictMiss` | `size=512` | 35.3 ± 0.7 | — | 104.1 | — |
-| `StreetStrictMiss` | `size=64` | 35.4 ± 0.4 | — | 104.0 | — |
-| `StreetStrictMiss` | `size=8` | 34.7 ± 0.7 | — | 104.0 | — |
-| `StreetUnreadable` | `size=512` | 48.5 ± 0.4 | — | 232.1 | — |
-| `StreetUnreadable` | `size=64` | 46.8 ± 0.8 | — | 232.0 | — |
-| `StreetUnreadable` | `size=8` | 45.6 ± 0.3 | — | 232.0 | — |
-| `SumPrices` | `size=512` | 9,623.9 ± 198.0 | — | 34,966.4 | — |
-| `SumPrices` | `size=64` | 1,043.7 ± 11.1 | — | 4,472.2 | — |
-| `SumPrices` | `size=8` | 131.3 ± 0.8 | — | 664.0 | — |
-| `SumPricesMiss` | `size=512` | 5,947.9 ± 37.7 | — | 20,616.9 | — |
-| `SumPricesMiss` | `size=64` | 715.5 ± 11.9 | — | 2,688.1 | — |
-| `SumPricesMiss` | `size=8` | 104.7 ± 2.5 | — | 448.0 | — |
-| `directNames` | `size=512` | 252,469.3 ± 4,981.0 | — | 614,151.6 | — |
-| `directNames` | `size=64` | 30,305.0 ± 537.1 | — | 77,717.3 | — |
-| `directNames` | `size=8` | 4,203.0 ± 54.6 | — | 10,616.2 | — |
-| `directStreet` | `size=512` | 1,042.1 ± 12.6 | — | 2,729.5 | — |
-| `directStreet` | `size=64` | 1,037.6 ± 13.7 | — | 2,728.2 | — |
-| `directStreet` | `size=8` | 1,043.0 ± 26.0 | — | 2,728.0 | — |
-| `hcursorNames` | `size=512` | 251,399.8 ± 2,844.5 | — | 610,189.1 | — |
-| `hcursorNames` | `size=64` | 30,843.7 ± 1,105.8 | — | 77,328.4 | — |
-| `hcursorNames` | `size=8` | 4,218.5 ± 76.9 | — | 10,688.2 | — |
-| `hcursorStreet` | `size=512` | 1,122.6 ± 13.9 | — | 3,033.6 | — |
-| `hcursorStreet` | `size=64` | 1,109.2 ± 16.3 | — | 3,032.2 | — |
-| `hcursorStreet` | `size=8` | 1,103.3 ± 19.9 | — | 3,032.0 | — |
-| `monocleNames` | `size=512` | 227,764.0 ± 3,333.1 | — | 1,121,956.9 | — |
-| `monocleNames` | `size=64` | 24,199.4 ± 187.7 | — | 132,794.1 | — |
-| `monocleNames` | `size=8` | 3,747.7 ± 33.1 | — | 19,504.1 | — |
-| `monocleStreet` | `size=512` | 182,416.4 ± 4,890.5 | — | 908,184.5 | — |
-| `monocleStreet` | `size=64` | 21,215.6 ± 91.3 | — | 113,838.6 | — |
-| `monocleStreet` | `size=8` | 3,240.6 ± 46.7 | — | 17,080.1 | — |
-| `naiveNames` | `size=512` | 194,534.7 ± 2,375.5 | — | 965,434.2 | — |
-| `naiveNames` | `size=64` | 22,812.7 ± 307.9 | — | 120,858.3 | — |
-| `naiveNames` | `size=8` | 3,366.1 ± 17.5 | — | 17,840.1 | — |
-| `naiveStreet` | `size=512` | 180,825.8 ± 1,474.4 | — | 908,193.0 | — |
-| `naiveStreet` | `size=64` | 21,378.6 ± 202.9 | — | 113,820.0 | — |
-| `naiveStreet` | `size=8` | 3,211.4 ± 49.5 | — | 17,072.1 | — |
+| `StreetRejected` | `size=64` | 31.8 ± 0.3 | — | 88.0 | — |
+| `StreetRejected` | `size=8` | 32.0 ± 0.6 | — | 88.0 | — |
+| `StreetStrictMiss` | `size=512` | 35.0 ± 0.3 | — | 104.1 | — |
+| `StreetStrictMiss` | `size=64` | 35.1 ± 0.8 | — | 104.0 | — |
+| `StreetStrictMiss` | `size=8` | 34.9 ± 0.2 | — | 104.0 | — |
+| `StreetUnreadable` | `size=512` | 48.3 ± 0.5 | — | 232.1 | — |
+| `StreetUnreadable` | `size=64` | 46.2 ± 0.4 | — | 232.0 | — |
+| `StreetUnreadable` | `size=8` | 45.3 ± 0.3 | — | 232.0 | — |
+| `SumPrices` | `size=512` | 9,597.3 ± 138.2 | — | 34,966.2 | — |
+| `SumPrices` | `size=64` | 1,056.4 ± 12.3 | — | 4,472.2 | — |
+| `SumPrices` | `size=8` | 131.8 ± 1.6 | — | 664.0 | — |
+| `SumPricesMiss` | `size=512` | 5,948.9 ± 50.9 | — | 20,616.8 | — |
+| `SumPricesMiss` | `size=64` | 705.7 ± 6.2 | — | 2,688.1 | — |
+| `SumPricesMiss` | `size=8` | 102.4 ± 0.9 | — | 448.0 | — |
+| `directNames` | `size=512` | 246,304.5 ± 6,884.5 | — | 601,824.9 | — |
+| `directNames` | `size=64` | 31,325.3 ± 1,495.8 | — | 76,679.3 | — |
+| `directNames` | `size=8` | 4,048.9 ± 43.5 | — | 10,616.2 | — |
+| `directStreet` | `size=512` | 1,057.3 ± 46.1 | — | 2,729.5 | — |
+| `directStreet` | `size=64` | 1,029.9 ± 18.7 | — | 2,728.2 | — |
+| `directStreet` | `size=8` | 1,038.9 ± 20.5 | — | 2,728.0 | — |
+| `hcursorNames` | `size=512` | 241,438.3 ± 4,574.8 | — | 610,172.3 | — |
+| `hcursorNames` | `size=64` | 30,810.6 ± 958.2 | — | 77,848.1 | — |
+| `hcursorNames` | `size=8` | 4,178.7 ± 97.0 | — | 10,688.2 | — |
+| `hcursorStreet` | `size=512` | 1,130.8 ± 12.7 | — | 3,038.9 | — |
+| `hcursorStreet` | `size=64` | 1,120.3 ± 26.3 | — | 3,032.2 | — |
+| `hcursorStreet` | `size=8` | 1,166.6 ± 57.8 | — | 3,032.0 | — |
+| `monocleNames` | `size=512` | 232,102.5 ± 1,680.3 | — | 1,119,848.1 | — |
+| `monocleNames` | `size=64` | 25,237.5 ± 413.0 | — | 131,704.9 | — |
+| `monocleNames` | `size=8` | 3,799.0 ± 48.2 | — | 19,339.4 | — |
+| `monocleStreet` | `size=512` | 187,604.0 ± 3,158.6 | — | 909,168.4 | — |
+| `monocleStreet` | `size=64` | 21,724.9 ± 620.1 | — | 112,401.5 | — |
+| `monocleStreet` | `size=8` | 3,326.3 ± 34.7 | — | 16,920.1 | — |
+| `naiveNames` | `size=512` | 198,912.0 ± 1,758.9 | — | 963,336.0 | — |
+| `naiveNames` | `size=64` | 23,854.5 ± 357.3 | — | 119,776.6 | — |
+| `naiveNames` | `size=8` | 3,479.6 ± 28.9 | — | 17,685.5 | — |
+| `naiveStreet` | `size=512` | 188,875.9 ± 2,766.9 | — | 909,166.7 | — |
+| `naiveStreet` | `size=64` | 22,135.9 ± 301.1 | — | 112,724.5 | — |
+| `naiveStreet` | `size=8` | 3,267.1 ± 49.8 | — | 16,912.1 | — |
 
 ## OrderJsoniterBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `ModifyStreet` | `size=512` | 4,307.5 ± 261.7 | — | 42,027.8 | — |
-| `ModifyStreet` | `size=64` | 696.8 ± 33.1 | — | 5,432.1 | — |
-| `ModifyStreet` | `size=8` | 310.8 ± 14.2 | — | 1,072.0 | — |
-| `ReadStreet` | `size=512` | 196.6 ± 1.7 | — | 128.2 | — |
-| `ReadStreet` | `size=64` | 199.5 ± 3.1 | — | 128.0 | — |
-| `ReadStreet` | `size=8` | 199.7 ± 3.8 | — | 128.0 | — |
-| `SumPrices` | `size=512` | 85,420.8 ± 837.4 | — | 51,377.2 | — |
-| `SumPrices` | `size=64` | 11,113.5 ± 337.1 | — | 6,537.3 | — |
-| `SumPrices` | `size=8` | 1,527.9 ± 44.4 | — | 936.0 | — |
-| `monocleModifyStreet` | `size=512` | 163,965.7 ± 650.7 | — | 333,578.3 | — |
-| `monocleModifyStreet` | `size=64` | 19,895.2 ± 202.2 | — | 30,082.0 | — |
-| `monocleModifyStreet` | `size=8` | 3,044.2 ± 20.5 | — | 4,664.1 | — |
-| `monocleReadStreet` | `size=512` | 95,323.8 ± 1,393.6 | — | 193,233.6 | — |
-| `monocleReadStreet` | `size=64` | 11,907.2 ± 80.6 | — | 24,705.2 | — |
-| `monocleReadStreet` | `size=8` | 1,780.1 ± 16.9 | — | 3,648.0 | — |
-| `monocleSumPrices` | `size=512` | 424,519.6 ± 4,422.6 | — | 1,178,445.5 | — |
-| `monocleSumPrices` | `size=64` | 15,946.9 ± 189.4 | — | 45,841.6 | — |
-| `monocleSumPrices` | `size=8` | 2,383.3 ± 32.3 | — | 6,448.1 | — |
-| `naiveModifyStreet` | `size=512` | 165,084.0 ± 1,309.2 | — | 333,571.3 | — |
-| `naiveModifyStreet` | `size=64` | 19,918.1 ± 235.8 | — | 30,058.0 | — |
-| `naiveModifyStreet` | `size=8` | 3,051.4 ± 35.4 | — | 4,640.1 | — |
-| `naiveReadStreet` | `size=512` | 95,664.3 ± 1,171.3 | — | 193,233.9 | — |
-| `naiveReadStreet` | `size=64` | 11,937.8 ± 221.3 | — | 24,705.2 | — |
-| `naiveReadStreet` | `size=8` | 1,778.8 ± 18.2 | — | 3,648.0 | — |
-| `naiveSumPrices` | `size=512` | 100,080.0 ± 2,065.3 | — | 230,125.7 | — |
-| `naiveSumPrices` | `size=64` | 12,431.4 ± 83.2 | — | 29,337.3 | — |
-| `naiveSumPrices` | `size=8` | 1,868.2 ± 23.1 | — | 4,248.0 | — |
-| `nativeReadStreet` | `size=512` | 36,442.6 ± 388.9 | — | 792.7 | — |
-| `nativeReadStreet` | `size=64` | 5,176.3 ± 170.5 | — | 760.6 | — |
-| `nativeReadStreet` | `size=8` | 986.7 ± 13.5 | — | 760.0 | — |
-| `nativeSumPrices` | `size=512` | 74,642.0 ± 853.4 | — | 147,839.3 | — |
-| `nativeSumPrices` | `size=64` | 9,354.6 ± 69.7 | — | 18,721.1 | — |
-| `nativeSumPrices` | `size=8` | 1,380.3 ± 18.4 | — | 2,592.0 | — |
+| `ModifyStreet` | `size=512` | 4,035.6 ± 41.1 | — | 42,027.5 | — |
+| `ModifyStreet` | `size=64` | 674.9 ± 27.5 | — | 5,432.1 | — |
+| `ModifyStreet` | `size=8` | 308.1 ± 4.9 | — | 1,072.0 | — |
+| `ReadStreet` | `size=512` | 200.2 ± 3.9 | — | 128.2 | — |
+| `ReadStreet` | `size=64` | 199.3 ± 3.8 | — | 128.0 | — |
+| `ReadStreet` | `size=8` | 196.0 ± 4.2 | — | 128.0 | — |
+| `SumPrices` | `size=512` | 87,893.5 ± 3,729.3 | — | 51,378.3 | — |
+| `SumPrices` | `size=64` | 11,121.2 ± 264.8 | — | 6,537.1 | — |
+| `SumPrices` | `size=8` | 1,499.8 ± 28.3 | — | 936.0 | — |
+| `monocleModifyStreet` | `size=512` | 163,481.7 ± 1,087.6 | — | 333,535.3 | — |
+| `monocleModifyStreet` | `size=64` | 19,880.6 ± 269.8 | — | 30,082.0 | — |
+| `monocleModifyStreet` | `size=8` | 3,021.0 ± 33.5 | — | 4,664.1 | — |
+| `monocleReadStreet` | `size=512` | 96,814.6 ± 2,291.0 | — | 193,234.9 | — |
+| `monocleReadStreet` | `size=64` | 11,878.4 ± 136.0 | — | 24,705.2 | — |
+| `monocleReadStreet` | `size=8` | 1,768.5 ± 17.6 | — | 3,648.0 | — |
+| `monocleSumPrices` | `size=512` | 424,478.8 ± 5,052.6 | — | 1,178,446.4 | — |
+| `monocleSumPrices` | `size=64` | 15,927.0 ± 163.7 | — | 46,316.3 | — |
+| `monocleSumPrices` | `size=8` | 2,408.9 ± 54.3 | — | 6,448.1 | — |
+| `naiveModifyStreet` | `size=512` | 164,800.8 ± 1,812.1 | — | 333,536.4 | — |
+| `naiveModifyStreet` | `size=64` | 19,824.5 ± 187.0 | — | 30,058.0 | — |
+| `naiveModifyStreet` | `size=8` | 3,062.0 ± 55.9 | — | 4,640.1 | — |
+| `naiveReadStreet` | `size=512` | 95,567.8 ± 1,105.1 | — | 193,233.8 | — |
+| `naiveReadStreet` | `size=64` | 11,895.2 ± 151.0 | — | 24,705.2 | — |
+| `naiveReadStreet` | `size=8` | 1,779.4 ± 29.2 | — | 3,648.0 | — |
+| `naiveSumPrices` | `size=512` | 100,555.1 ± 1,579.0 | — | 230,126.1 | — |
+| `naiveSumPrices` | `size=64` | 12,467.2 ± 145.1 | — | 29,337.3 | — |
+| `naiveSumPrices` | `size=8` | 1,865.9 ± 25.9 | — | 4,248.0 | — |
+| `nativeReadStreet` | `size=512` | 36,464.1 ± 355.9 | — | 792.8 | — |
+| `nativeReadStreet` | `size=64` | 5,171.0 ± 170.1 | — | 760.6 | — |
+| `nativeReadStreet` | `size=8` | 975.2 ± 9.9 | — | 760.0 | — |
+| `nativeSumPrices` | `size=512` | 74,486.7 ± 982.5 | — | 147,839.9 | — |
+| `nativeSumPrices` | `size=64` | 9,312.7 ± 171.5 | — | 18,737.1 | — |
+| `nativeSumPrices` | `size=8` | 1,387.6 ± 12.9 | — | 2,592.0 | — |
 
 ## PSVecEachModifyBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `EachModify` | `size=512` | 2,564.4 ± 24.7 | — | 10,312.0 | — |
-| `EachModify` | `size=64` | 289.9 ± 3.7 | — | 568.0 | — |
-| `EachModify` | `size=8` | 46.2 ± 0.3 | — | 120.0 | — |
-| `handMap` | `size=512` | 1,837.7 ± 21.7 | — | 8,248.0 | — |
-| `handMap` | `size=64` | 201.4 ± 3.0 | — | 296.0 | — |
-| `handMap` | `size=8` | 23.3 ± 0.3 | — | 72.0 | — |
+| `EachModify` | `size=512` | 2,566.1 ± 21.2 | — | 10,312.0 | — |
+| `EachModify` | `size=64` | 289.7 ± 3.7 | — | 568.0 | — |
+| `EachModify` | `size=8` | 46.4 ± 0.7 | — | 120.0 | — |
+| `handMap` | `size=512` | 1,830.4 ± 12.1 | — | 8,248.0 | — |
+| `handMap` | `size=64` | 200.3 ± 1.6 | — | 296.0 | — |
+| `handMap` | `size=8` | 23.2 ± 0.2 | — | 72.0 | — |
 
 ## PlatedBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `EverywhereVarName` | `n=4096` | 110,323.1 ± 1,297.8 | — | 491,612.1 | — |
-| `EverywhereVarName` | `n=512` | 15,027.1 ± 223.1 | — | 61,449.5 | — |
-| `EverywhereVarName` | `n=64` | 1,698.0 ± 16.8 | — | 7,688.0 | — |
-| `EverywhereVarNameGeneric` | `n=4096` | 138,670.7 ± 1,745.2 | — | 568,100.9 | — |
-| `EverywhereVarNameGeneric` | `n=512` | 20,538.8 ± 105.3 | — | 76,482.1 | — |
-| `EverywhereVarNameGeneric` | `n=64` | 2,117.5 ± 15.1 | — | 8,896.0 | — |
-| `TransformCDeep` | `n=4096` | 97,109.9 ± 1,043.8 | — | 409,790.7 | — |
-| `TransformCDeep` | `n=512` | 8,598.7 ± 81.8 | — | 32,784.9 | — |
-| `TransformCDeep` | `n=64` | 1,017.6 ± 13.5 | — | 4,112.0 | — |
-| `TransformCExpr` | `n=4096` | 104,783.8 ± 740.2 | — | 458,780.3 | — |
-| `TransformCExpr` | `n=512` | 12,675.7 ± 42.7 | — | 57,297.3 | — |
-| `TransformCExpr` | `n=64` | 1,566.0 ± 9.4 | — | 7,120.0 | — |
-| `TransformDeep` | `n=4096` | 97,533.2 ± 894.6 | — | 397,631.0 | — |
-| `TransformDeep` | `n=512` | 7,785.6 ± 40.7 | — | 20,520.8 | — |
-| `TransformDeep` | `n=64` | 722.0 ± 11.8 | — | 2,600.0 | — |
-| `TransformExpr` | `n=4096` | 89,253.5 ± 1,313.9 | 163,403.8 ± 1,782.3 | 360,513.0 | 753,734.9 |
-| `TransformExpr` | `n=512` | 11,413.4 ± 43.2 | 15,409.2 ± 194.3 | 45,057.2 | 69,585.6 |
-| `TransformExpr` | `n=64` | 1,358.2 ± 12.3 | 2,504.2 ± 15.6 | 5,632.0 | 11,728.0 |
-| `TransformMDeep` | `n=4096` | 165,297.9 ± 1,733.5 | — | 801,176.3 | — |
-| `TransformMDeep` | `n=512` | 18,372.4 ± 90.3 | — | 84,209.9 | — |
-| `TransformMDeep` | `n=64` | 1,781.8 ± 13.0 | — | 7,160.0 | — |
-| `TransformMExpr` | `n=4096` | 154,055.2 ± 2,373.7 | 194,656.7 ± 16,701.5 | 638,472.1 | 849,949.7 |
-| `TransformMExpr` | `n=512` | 20,918.7 ± 293.6 | 25,642.6 ± 585.6 | 89,751.5 | 104,658.6 |
-| `TransformMExpr` | `n=64` | 2,353.4 ± 14.0 | 3,102.5 ± 314.2 | 9,728.0 | 13,200.1 |
-| `UniverseDeep` | `n=4096` | 88,340.6 ± 749.1 | — | 360,688.3 | — |
-| `UniverseDeep` | `n=512` | 10,728.3 ± 63.8 | — | 45,185.1 | — |
-| `UniverseDeep` | `n=64` | 1,726.7 ± 20.7 | — | 5,656.0 | — |
-| `UniverseExpr` | `n=4096` | 79,033.6 ± 2,859.1 | 2,928,713.4 ± 132,416.9 | 295,033.5 | 4,687,807.6 |
-| `UniverseExpr` | `n=512` | 11,174.3 ± 147.3 | 199,363.8 ± 1,986.3 | 36,929.1 | 475,012.5 |
-| `UniverseExpr` | `n=64` | 1,254.8 ± 12.0 | 18,344.2 ± 504.4 | 4,640.0 | 47,797.7 |
-| `UniverseJson` | `n=4096` | 198,121.4 ± 1,295.3 | 3,275,778.6 ± 152,640.6 | 393,400.2 | 6,468,078.8 |
-| `UniverseJson` | `n=512` | 22,853.9 ± 109.5 | 242,535.7 ± 7,141.9 | 49,194.3 | 699,920.8 |
-| `UniverseJson` | `n=64` | 2,923.0 ± 17.1 | 22,677.7 ± 564.0 | 6,152.1 | 73,208.4 |
-| `visitorTransformDeep` | `n=4096` | 42,009.5 ± 352.9 | — | 163,886.6 | — |
-| `visitorTransformDeep` | `n=512` | 4,908.6 ± 22.5 | — | 20,496.5 | — |
-| `visitorTransformDeep` | `n=64` | 431.8 ± 10.7 | — | 2,576.0 | — |
-| `visitorTransformExpr` | `n=4096` | 64,926.0 ± 1,082.7 | — | 360,471.3 | — |
-| `visitorTransformExpr` | `n=512` | 7,697.2 ± 188.5 | — | 45,032.8 | — |
-| `visitorTransformExpr` | `n=64` | 981.6 ± 4.2 | — | 5,608.0 | — |
-| `visitorTransformMDeep` | `n=4096` | 67,460.0 ± 11,463.3 | — | 338,694.4 | — |
-| `visitorTransformMDeep` | `n=512` | 6,272.6 ± 55.7 | — | 28,704.6 | — |
-| `visitorTransformMDeep` | `n=64` | 583.2 ± 5.4 | — | 3,616.0 | — |
-| `visitorTransformMExpr` | `n=4096` | 88,051.3 ± 1,143.8 | — | 447,864.1 | — |
-| `visitorTransformMExpr` | `n=512` | 10,308.3 ± 147.6 | — | 50,489.1 | — |
-| `visitorTransformMExpr` | `n=64` | 1,340.6 ± 17.7 | — | 6,968.0 | — |
-| `visitorUniverseDeep` | `n=4096` | 54,514.8 ± 551.3 | — | 196,703.7 | — |
-| `visitorUniverseDeep` | `n=512` | 6,501.7 ± 68.1 | — | 24,632.7 | — |
-| `visitorUniverseDeep` | `n=64` | 750.0 ± 8.4 | — | 3,128.0 | — |
-| `visitorUniverseExpr` | `n=4096` | 52,650.5 ± 606.7 | — | 196,654.3 | — |
-| `visitorUniverseExpr` | `n=512` | 6,538.4 ± 94.7 | — | 24,584.7 | — |
-| `visitorUniverseExpr` | `n=64` | 796.4 ± 4.1 | — | 3,080.0 | — |
-| `visitorUniverseJson` | `n=4096` | 101,847.8 ± 884.0 | — | 196,706.1 | — |
-| `visitorUniverseJson` | `n=512` | 9,218.2 ± 83.9 | — | 24,600.9 | — |
-| `visitorUniverseJson` | `n=64` | 1,347.8 ± 14.6 | — | 3,096.0 | — |
+| `EverywhereVarName` | `n=4096` | 110,027.2 ± 1,503.3 | — | 491,612.1 | — |
+| `EverywhereVarName` | `n=512` | 15,118.2 ± 295.0 | — | 61,449.5 | — |
+| `EverywhereVarName` | `n=64` | 1,674.2 ± 17.5 | — | 7,688.0 | — |
+| `EverywhereVarNameGeneric` | `n=4096` | 137,064.9 ± 794.6 | — | 568,099.8 | — |
+| `EverywhereVarNameGeneric` | `n=512` | 20,400.0 ± 199.7 | — | 76,482.1 | — |
+| `EverywhereVarNameGeneric` | `n=64` | 2,111.6 ± 9.7 | — | 8,896.0 | — |
+| `TransformCDeep` | `n=4096` | 96,902.0 ± 1,013.4 | — | 409,790.5 | — |
+| `TransformCDeep` | `n=512` | 8,570.1 ± 105.7 | — | 32,784.9 | — |
+| `TransformCDeep` | `n=64` | 1,011.6 ± 8.2 | — | 4,112.0 | — |
+| `TransformCExpr` | `n=4096` | 102,970.8 ± 786.0 | — | 458,778.9 | — |
+| `TransformCExpr` | `n=512` | 12,698.5 ± 84.1 | — | 57,297.3 | — |
+| `TransformCExpr` | `n=64` | 1,554.3 ± 7.1 | — | 7,120.0 | — |
+| `TransformDeep` | `n=4096` | 97,093.8 ± 653.7 | — | 397,630.7 | — |
+| `TransformDeep` | `n=512` | 7,833.6 ± 83.2 | — | 20,520.8 | — |
+| `TransformDeep` | `n=64` | 714.4 ± 5.2 | — | 2,600.0 | — |
+| `TransformExpr` | `n=4096` | 87,810.6 ± 806.1 | 162,279.0 ± 1,223.9 | 360,511.9 | 753,734.1 |
+| `TransformExpr` | `n=512` | 11,411.7 ± 86.3 | 15,317.3 ± 90.9 | 45,057.2 | 69,585.6 |
+| `TransformExpr` | `n=64` | 1,356.3 ± 12.4 | 2,491.0 ± 26.8 | 5,632.0 | 11,728.0 |
+| `TransformMDeep` | `n=4096` | 162,216.4 ± 1,198.4 | — | 801,174.1 | — |
+| `TransformMDeep` | `n=512` | 18,264.8 ± 210.6 | — | 84,209.9 | — |
+| `TransformMDeep` | `n=64` | 1,796.1 ± 20.3 | — | 7,160.0 | — |
+| `TransformMExpr` | `n=4096` | 151,921.2 ± 969.0 | 171,121.2 ± 4,402.5 | 638,470.6 | 805,732.5 |
+| `TransformMExpr` | `n=512` | 20,665.8 ± 140.3 | 25,130.2 ± 340.6 | 89,602.1 | 104,658.6 |
+| `TransformMExpr` | `n=64` | 2,292.0 ± 61.2 | 2,975.0 ± 326.1 | 9,248.0 | 12,136.1 |
+| `UniverseDeep` | `n=4096` | 87,499.7 ± 650.4 | — | 360,687.7 | — |
+| `UniverseDeep` | `n=512` | 10,684.2 ± 74.0 | — | 45,185.1 | — |
+| `UniverseDeep` | `n=64` | 1,714.6 ± 14.0 | — | 5,656.0 | — |
+| `UniverseExpr` | `n=4096` | 77,822.7 ± 2,381.7 | 2,862,719.6 ± 175,380.4 | 295,032.6 | 4,687,760.0 |
+| `UniverseExpr` | `n=512` | 11,194.1 ± 201.2 | 208,684.6 ± 2,610.3 | 36,929.1 | 475,013.3 |
+| `UniverseExpr` | `n=64` | 1,255.1 ± 8.6 | 18,223.1 ± 652.0 | 4,640.0 | 45,424.4 |
+| `UniverseJson` | `n=4096` | 197,976.7 ± 2,054.9 | 3,176,448.7 ± 114,476.6 | 393,400.1 | 6,489,851.3 |
+| `UniverseJson` | `n=512` | 22,911.5 ± 179.3 | 240,949.4 ± 7,536.5 | 49,194.3 | 699,920.7 |
+| `UniverseJson` | `n=64` | 2,934.1 ± 86.5 | 22,365.4 ± 766.8 | 6,152.1 | 73,208.4 |
+| `visitorTransformDeep` | `n=4096` | 42,122.1 ± 225.6 | — | 163,886.7 | — |
+| `visitorTransformDeep` | `n=512` | 4,893.5 ± 35.6 | — | 20,496.5 | — |
+| `visitorTransformDeep` | `n=64` | 428.6 ± 3.6 | — | 2,576.0 | — |
+| `visitorTransformExpr` | `n=4096` | 63,340.1 ± 1,197.6 | — | 360,470.1 | — |
+| `visitorTransformExpr` | `n=512` | 7,546.1 ± 55.2 | — | 45,032.8 | — |
+| `visitorTransformExpr` | `n=64` | 977.4 ± 7.0 | — | 5,608.0 | — |
+| `visitorTransformMDeep` | `n=4096` | 66,545.4 ± 10,566.4 | — | 338,693.8 | — |
+| `visitorTransformMDeep` | `n=512` | 6,236.9 ± 34.2 | — | 28,704.6 | — |
+| `visitorTransformMDeep` | `n=64` | 579.1 ± 8.3 | — | 3,616.0 | — |
+| `visitorTransformMExpr` | `n=4096` | 87,178.2 ± 1,074.4 | — | 447,863.5 | — |
+| `visitorTransformMExpr` | `n=512` | 10,121.7 ± 79.1 | — | 50,489.0 | — |
+| `visitorTransformMExpr` | `n=64` | 1,326.0 ± 11.5 | — | 6,968.0 | — |
+| `visitorUniverseDeep` | `n=4096` | 54,786.0 ± 464.9 | — | 196,703.9 | — |
+| `visitorUniverseDeep` | `n=512` | 6,517.6 ± 64.3 | — | 24,632.7 | — |
+| `visitorUniverseDeep` | `n=64` | 745.6 ± 6.4 | — | 3,128.0 | — |
+| `visitorUniverseExpr` | `n=4096` | 52,717.6 ± 355.3 | — | 196,654.4 | — |
+| `visitorUniverseExpr` | `n=512` | 6,547.6 ± 40.0 | — | 24,584.7 | — |
+| `visitorUniverseExpr` | `n=64` | 797.9 ± 2.7 | — | 3,080.0 | — |
+| `visitorUniverseJson` | `n=4096` | 101,715.4 ± 1,201.1 | — | 196,706.0 | — |
+| `visitorUniverseJson` | `n=512` | 9,193.6 ± 77.9 | — | 24,600.9 | — |
+| `visitorUniverseJson` | `n=64` | 1,344.4 ± 9.1 | — | 3,096.0 | — |
 
 ## PlatedChildrenBench
 
@@ -655,10 +676,10 @@
 |---|---|---:|---:|---:|---:|
 | `ChildrenMany` | `-` | 1.4 ± 0.0 | — | 0.0 | — |
 | `ChildrenPair` | `-` | 2.8 ± 0.0 | — | 24.0 | — |
-| `MapChildrenMany` | `-` | 10.6 ± 0.1 | — | 64.0 | — |
-| `PlateModifyCall` | `-` | 102.0 ± 7.0 | — | 344.0 | — |
-| `PlateModifyNode` | `-` | 15.0 ± 0.2 | — | 104.0 | — |
-| `UniverseNested` | `-` | 408.4 ± 4.8 | — | 1,208.0 | — |
+| `MapChildrenMany` | `-` | 10.5 ± 0.1 | — | 64.0 | — |
+| `PlateModifyCall` | `-` | 85.9 ± 1.7 | — | 344.0 | — |
+| `PlateModifyNode` | `-` | 14.9 ± 0.1 | — | 104.0 | — |
+| `UniverseNested` | `-` | 402.2 ± 9.4 | — | 1,208.0 | — |
 | `handChildrenMany` | `-` | 0.8 ± 0.0 | — | 0.0 | — |
 | `handChildrenPair` | `-` | 2.4 ± 0.0 | — | 24.0 | — |
 | `handMapChildrenMany` | `-` | 8.0 ± 0.1 | — | 64.0 | — |
@@ -667,64 +688,64 @@
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `Modify_powerEach` | `size=1024` | 12,183.8 ± 109.2 | — | 41,413.7 | — |
-| `Modify_powerEach` | `size=16` | 260.0 ± 4.4 | — | 1,088.0 | — |
-| `Modify_powerEach` | `size=256` | 3,012.7 ± 34.0 | — | 10,688.5 | — |
-| `Modify_powerEach` | `size=4` | 123.3 ± 0.8 | — | 608.0 | — |
-| `Modify_powerEach` | `size=4096` | 51,526.1 ± 2,084.5 | — | 164,371.9 | — |
-| `Modify_powerEach` | `size=64` | 778.4 ± 12.4 | — | 3,008.0 | — |
-| `monocle_powerEach` | `size=1024` | 59,942.9 ± 1,247.5 | — | 279,432.8 | — |
-| `monocle_powerEach` | `size=16` | 600.0 ± 7.0 | — | 3,728.0 | — |
-| `monocle_powerEach` | `size=256` | 21,492.7 ± 74.6 | — | 107,339.3 | — |
-| `monocle_powerEach` | `size=4` | 218.9 ± 8.7 | — | 1,176.0 | — |
-| `monocle_powerEach` | `size=4096` | 178,319.0 ± 3,749.1 | — | 967,842.4 | — |
-| `monocle_powerEach` | `size=64` | 2,118.4 ± 45.8 | — | 14,509.4 | — |
-| `naive_powerEach` | `size=1024` | 6,723.9 ± 27.4 | — | 28,731.2 | — |
-| `naive_powerEach` | `size=16` | 100.9 ± 1.0 | — | 504.0 | — |
-| `naive_powerEach` | `size=256` | 1,620.0 ± 11.5 | — | 7,224.3 | — |
-| `naive_powerEach` | `size=4` | 25.1 ± 0.2 | — | 168.0 | — |
-| `naive_powerEach` | `size=4096` | 27,010.9 ± 272.8 | — | 114,788.0 | — |
-| `naive_powerEach` | `size=64` | 397.8 ± 5.2 | — | 1,848.0 | — |
+| `Modify_powerEach` | `size=1024` | 12,162.4 ± 100.8 | — | 41,413.7 | — |
+| `Modify_powerEach` | `size=16` | 258.1 ± 3.6 | — | 1,088.0 | — |
+| `Modify_powerEach` | `size=256` | 3,020.7 ± 31.9 | — | 10,688.5 | — |
+| `Modify_powerEach` | `size=4` | 123.9 ± 1.2 | — | 608.0 | — |
+| `Modify_powerEach` | `size=4096` | 51,511.1 ± 1,765.8 | — | 164,371.9 | — |
+| `Modify_powerEach` | `size=64` | 768.2 ± 11.8 | — | 3,008.0 | — |
+| `monocle_powerEach` | `size=1024` | 60,004.9 ± 1,186.0 | — | 279,432.9 | — |
+| `monocle_powerEach` | `size=16` | 603.9 ± 4.6 | — | 3,720.0 | — |
+| `monocle_powerEach` | `size=256` | 22,094.2 ± 491.1 | — | 107,339.7 | — |
+| `monocle_powerEach` | `size=4` | 219.0 ± 9.0 | — | 1,176.0 | — |
+| `monocle_powerEach` | `size=4096` | 180,808.5 ± 4,179.3 | — | 967,846.4 | — |
+| `monocle_powerEach` | `size=64` | 2,150.0 ± 10.2 | — | 14,504.1 | — |
+| `naive_powerEach` | `size=1024` | 6,711.7 ± 27.6 | — | 28,731.1 | — |
+| `naive_powerEach` | `size=16` | 101.3 ± 1.1 | — | 504.0 | — |
+| `naive_powerEach` | `size=256` | 1,612.3 ± 6.9 | — | 7,224.3 | — |
+| `naive_powerEach` | `size=4` | 25.0 ± 0.2 | — | 168.0 | — |
+| `naive_powerEach` | `size=4096` | 26,866.7 ± 163.4 | — | 114,787.9 | — |
+| `naive_powerEach` | `size=64` | 396.0 ± 2.7 | — | 1,848.0 | — |
 
 ## PowerSeriesNestedBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `Modify_nested` | `size=1024` | 69,249.0 ± 6,363.9 | — | 210,462.1 | — |
-| `Modify_nested` | `size=16` | 1,469.9 ± 13.8 | — | 4,744.1 | — |
-| `Modify_nested` | `size=256` | 17,720.5 ± 310.1 | — | 53,723.1 | — |
-| `Modify_nested` | `size=4` | 696.0 ± 10.7 | — | 2,264.0 | — |
-| `Modify_nested` | `size=64` | 4,604.0 ± 29.3 | — | 14,640.5 | — |
-| `monocle_nested` | `size=1024` | 285,266.5 ± 49,392.4 | — | 1,118,919.2 | — |
-| `monocle_nested` | `size=16` | 2,631.5 ± 14.2 | — | 15,722.8 | — |
-| `monocle_nested` | `size=256` | 95,989.6 ± 1,850.9 | — | 430,210.0 | — |
-| `monocle_nested` | `size=4` | 1,284.1 ± 106.1 | — | 5,568.0 | — |
-| `monocle_nested` | `size=64` | 8,941.5 ± 91.6 | — | 58,833.0 | — |
-| `naive_nested` | `size=1024` | 21,590.9 ± 228.2 | — | 115,071.3 | — |
-| `naive_nested` | `size=16` | 365.7 ± 4.0 | — | 2,136.0 | — |
-| `naive_nested` | `size=256` | 5,208.6 ± 23.7 | — | 29,019.3 | — |
-| `naive_nested` | `size=4` | 125.8 ± 2.4 | — | 792.0 | — |
-| `naive_nested` | `size=64` | 1,328.8 ± 14.7 | — | 7,512.2 | — |
+| `Modify_nested` | `size=1024` | 72,694.3 ± 1,279.2 | — | 210,521.7 | — |
+| `Modify_nested` | `size=16` | 1,446.0 ± 19.0 | — | 4,744.1 | — |
+| `Modify_nested` | `size=256` | 17,971.3 ± 423.0 | — | 53,675.2 | — |
+| `Modify_nested` | `size=4` | 694.9 ± 6.1 | — | 2,240.0 | — |
+| `Modify_nested` | `size=64` | 4,600.5 ± 68.9 | — | 14,693.9 | — |
+| `monocle_nested` | `size=1024` | 249,454.2 ± 3,294.6 | — | 1,118,854.1 | — |
+| `monocle_nested` | `size=16` | 2,614.5 ± 29.8 | — | 15,696.1 | — |
+| `monocle_nested` | `size=256` | 92,063.2 ± 785.9 | — | 430,208.8 | — |
+| `monocle_nested` | `size=4` | 1,369.2 ± 115.6 | — | 5,568.0 | — |
+| `monocle_nested` | `size=64` | 8,988.1 ± 134.5 | — | 58,833.8 | — |
+| `naive_nested` | `size=1024` | 21,701.5 ± 247.2 | — | 115,071.7 | — |
+| `naive_nested` | `size=16` | 364.8 ± 3.0 | — | 2,136.0 | — |
+| `naive_nested` | `size=256` | 5,253.6 ± 65.0 | — | 29,019.3 | — |
+| `naive_nested` | `size=4` | 126.1 ± 2.6 | — | 792.0 | — |
+| `naive_nested` | `size=64` | 1,322.1 ± 10.2 | — | 7,512.2 | — |
 
 ## PowerSeriesPrismBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `Modify_sparse` | `size=128` | 1,324.4 ± 15.5 | — | 4,816.1 | — |
-| `Modify_sparse` | `size=2048` | 23,057.1 ± 289.3 | — | 104,675.0 | — |
-| `Modify_sparse` | `size=32` | 345.1 ± 3.7 | — | 1,360.0 | — |
-| `Modify_sparse` | `size=512` | 5,744.1 ± 89.0 | — | 24,777.6 | — |
-| `Modify_sparse` | `size=8` | 119.4 ± 1.1 | — | 496.0 | — |
-| `monocle_sparse` | `size=128` | 3,858.5 ± 51.0 | — | 27,808.2 | — |
-| `monocle_sparse` | `size=2048` | 106,220.9 ± 1,477.6 | — | 523,146.1 | — |
-| `monocle_sparse` | `size=32` | 1,051.2 ± 16.2 | — | 7,040.0 | — |
-| `monocle_sparse` | `size=512` | 33,271.0 ± 323.1 | — | 166,685.9 | — |
-| `monocle_sparse` | `size=8` | 353.9 ± 12.9 | — | 1,952.0 | — |
-| `naive_sparse` | `size=128` | 287.5 ± 3.9 | — | 1,568.0 | — |
-| `naive_sparse` | `size=2048` | 4,962.9 ± 41.4 | — | 24,612.3 | — |
-| `naive_sparse` | `size=32` | 74.3 ± 0.7 | — | 416.0 | — |
-| `naive_sparse` | `size=512` | 1,164.3 ± 7.8 | — | 6,176.3 | — |
-| `naive_sparse` | `size=8` | 25.0 ± 0.3 | — | 128.0 | — |
+| `Modify_sparse` | `size=128` | 1,366.7 ± 52.7 | — | 4,816.1 | — |
+| `Modify_sparse` | `size=2048` | 23,933.0 ± 808.7 | — | 104,683.0 | — |
+| `Modify_sparse` | `size=32` | 345.3 ± 3.1 | — | 1,360.0 | — |
+| `Modify_sparse` | `size=512` | 5,695.7 ± 38.9 | — | 24,785.6 | — |
+| `Modify_sparse` | `size=8` | 119.0 ± 1.3 | — | 496.0 | — |
+| `monocle_sparse` | `size=128` | 3,894.2 ± 49.1 | — | 27,808.2 | — |
+| `monocle_sparse` | `size=2048` | 105,815.3 ± 739.8 | — | 523,146.2 | — |
+| `monocle_sparse` | `size=32` | 1,060.7 ± 22.2 | — | 7,032.0 | — |
+| `monocle_sparse` | `size=512` | 32,885.1 ± 321.5 | — | 166,685.6 | — |
+| `monocle_sparse` | `size=8` | 338.2 ± 3.7 | — | 1,952.0 | — |
+| `naive_sparse` | `size=128` | 286.9 ± 2.8 | — | 1,568.0 | — |
+| `naive_sparse` | `size=2048` | 4,995.5 ± 46.3 | — | 24,612.3 | — |
+| `naive_sparse` | `size=32` | 73.9 ± 0.3 | — | 416.0 | — |
+| `naive_sparse` | `size=512` | 1,170.0 ± 11.4 | — | 6,176.3 | — |
+| `naive_sparse` | `size=8` | 25.0 ± 0.2 | — | 128.0 | — |
 
 ## PrismBench
 
@@ -732,148 +753,148 @@
 |---|---|---:|---:|---:|---:|
 | `GetOptionAbsent` | `-` | 0.9 ± 0.0 | 1.0 ± 0.0 | 0.0 | 0.0 |
 | `GetOptionPresent` | `-` | 0.9 ± 0.0 | 1.0 ± 0.0 | 0.0 | 0.0 |
-| `GetRightAbsent` | `-` | 1.0 ± 0.0 | 1.1 ± 0.0 | 0.0 | 0.0 |
+| `GetRightAbsent` | `-` | 1.0 ± 0.0 | 1.2 ± 0.0 | 0.0 | 0.0 |
 | `GetRightPresent` | `-` | 2.3 ± 0.0 | 2.4 ± 0.0 | 16.0 | 16.0 |
 | `ReverseGet` | `-` | 2.3 ± 0.0 | 2.6 ± 0.0 | 16.0 | 16.0 |
-| `RightReverseGet` | `-` | 2.3 ± 0.0 | 2.6 ± 0.0 | 16.0 | 16.0 |
+| `RightReverseGet` | `-` | 2.4 ± 0.0 | 2.6 ± 0.0 | 16.0 | 16.0 |
 
 ## ReviewBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
 | `ReverseGet_0` | `-` | 2.4 ± 0.0 | — | 24.0 | — |
-| `ReverseGet_3` | `-` | 19.3 ± 0.1 | — | 72.0 | — |
-| `ReverseGet_6` | `-` | 34.0 ± 0.3 | — | 120.0 | — |
-| `naiveBuild_0` | `-` | 2.3 ± 0.0 | — | 24.0 | — |
-| `naiveBuild_3` | `-` | 6.7 ± 0.0 | — | 72.0 | — |
-| `naiveBuild_6` | `-` | 11.2 ± 0.7 | — | 120.0 | — |
+| `ReverseGet_3` | `-` | 19.4 ± 0.2 | — | 72.0 | — |
+| `ReverseGet_6` | `-` | 33.9 ± 0.2 | — | 120.0 | — |
+| `naiveBuild_0` | `-` | 2.3 ± 0.1 | — | 24.0 | — |
+| `naiveBuild_3` | `-` | 6.8 ± 0.1 | — | 72.0 | — |
+| `naiveBuild_6` | `-` | 11.1 ± 0.1 | — | 120.0 | — |
 
 ## SchemesBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `Ana` | `-` | 85,047.3 ± 682.3 | — | 458,656.6 | — |
-| `Cata` | `-` | 59,452.2 ± 754.7 | — | 99,288.4 | — |
-| `DerivedAna` | `-` | 36,223.9 ± 378.6 | — | 262,096.3 | — |
-| `DerivedCata` | `-` | 22,608.7 ± 100.3 | — | 0.2 | — |
-| `DerivedPara` | `-` | 65,711.7 ± 534.1 | — | 361,408.5 | — |
-| `FusedAna` | `-` | 20,259.8 ± 156.7 | — | 163,816.1 | — |
-| `FusedCata` | `-` | 14,738.1 ± 93.4 | — | 0.1 | — |
-| `FusedHylo` | `-` | 10,718.4 ± 119.6 | — | 0.1 | — |
-| `Hylo` | `-` | 89,879.1 ± 1,224.0 | — | 295,848.6 | — |
-| `TypedAna` | `-` | 62,929.7 ± 1,343.8 | — | 327,656.4 | — |
-| `TypedAnaMEval` | `-` | 333,498.9 ± 1,683.5 | — | 820,522.4 | — |
-| `TypedAnaMId` | `-` | 230,950.9 ± 2,208.2 | — | 328,785.6 | — |
-| `TypedAnaMOption` | `-` | 233,640.7 ± 2,178.0 | — | 328,801.6 | — |
-| `TypedApo` | `-` | 97,516.1 ± 360.0 | — | 458,712.7 | — |
-| `TypedApoMEval` | `-` | 614,087.3 ± 13,808.3 | — | 2,131,084.4 | — |
-| `TypedApoMId` | `-` | 267,619.8 ± 3,261.8 | — | 590,897.9 | — |
-| `TypedApoMOption` | `-` | 266,308.4 ± 2,329.3 | — | 590,913.9 | — |
-| `TypedCata` | `-` | 54,590.0 ± 336.5 | — | 164,848.4 | — |
-| `TypedCataMEval` | `-` | 322,261.5 ± 9,105.4 | — | 625,130.3 | — |
-| `TypedCataMId` | `-` | 236,709.4 ± 2,690.0 | — | 165,977.7 | — |
-| `TypedCataMOption` | `-` | 238,918.7 ± 6,936.5 | — | 166,009.7 | — |
-| `TypedElgot` | `-` | 55,667.7 ± 715.3 | — | 208,512.4 | — |
-| `TypedElgotMEval` | `-` | 382,377.4 ± 3,576.2 | — | 919,794.7 | — |
-| `TypedElgotMId` | `-` | 254,880.1 ± 11,165.2 | — | 231,497.8 | — |
-| `TypedElgotMOption` | `-` | 263,675.9 ± 14,025.6 | — | 231,513.9 | — |
-| `TypedFutu` | `-` | 97,762.1 ± 722.8 | — | 458,712.7 | — |
-| `TypedFutuMEval` | `-` | 363,531.2 ± 3,589.5 | — | 951,578.6 | — |
-| `TypedFutuMId` | `-` | 254,588.8 ± 3,693.4 | — | 459,841.8 | — |
-| `TypedFutuMOption` | `-` | 255,877.1 ± 4,340.1 | — | 459,857.8 | — |
-| `TypedHisto` | `-` | 72,643.6 ± 467.0 | — | 361,432.5 | — |
-| `TypedHistoMEval` | `-` | 520,551.0 ± 3,111.9 | — | 2,099,499.8 | — |
-| `TypedHistoMId` | `-` | 267,200.1 ± 6,780.5 | — | 460,841.9 | — |
-| `TypedHistoMOption` | `-` | 272,086.5 ± 5,569.4 | — | 460,873.9 | — |
-| `TypedHylo` | `-` | 35,654.6 ± 862.1 | — | 98,284.3 | — |
-| `TypedHyloMEval` | `-` | 435,165.1 ± 4,067.0 | — | 1,083,651.1 | — |
-| `TypedHyloMId` | `-` | 288,724.9 ± 8,728.3 | — | 165,978.0 | — |
-| `TypedHyloMOption` | `-` | 284,681.3 ± 1,101.7 | — | 165,994.0 | — |
-| `TypedMutu` | `-` | 84,354.0 ± 1,140.1 | — | 362,440.6 | — |
-| `TypedPara` | `-` | 75,545.8 ± 780.8 | — | 361,432.5 | — |
-| `TypedParaMEval` | `-` | 518,287.2 ± 3,155.3 | — | 2,001,219.8 | — |
-| `TypedParaMId` | `-` | 259,242.3 ± 7,325.3 | — | 362,561.8 | — |
-| `TypedParaMOption` | `-` | 262,995.0 ± 5,038.1 | — | 362,593.9 | — |
-| `TypedZygo` | `-` | 105,418.0 ± 899.7 | — | 526,256.8 | — |
-| `drosteAna` | `-` | 46,463.9 ± 480.6 | — | 327,632.3 | — |
-| `drosteCata` | `-` | 38,097.9 ± 387.5 | — | 164,824.3 | — |
-| `drosteHylo` | `-` | 63,892.9 ± 977.9 | — | 328,640.5 | — |
-| `handAna` | `-` | 20,925.3 ± 419.6 | — | 163,816.1 | — |
-| `handCata` | `-` | 12,612.0 ± 76.7 | — | 0.1 | — |
-| `handHylo` | `-` | 9,523.1 ± 36.4 | — | 0.1 | — |
+| `Ana` | `-` | 86,763.4 ± 1,176.6 | — | 458,656.6 | — |
+| `Cata` | `-` | 59,292.6 ± 378.7 | — | 99,288.4 | — |
+| `DerivedAna` | `-` | 36,298.9 ± 261.8 | — | 262,096.3 | — |
+| `DerivedCata` | `-` | 22,516.7 ± 178.3 | — | 0.2 | — |
+| `DerivedPara` | `-` | 66,044.9 ± 551.6 | — | 361,408.5 | — |
+| `FusedAna` | `-` | 20,550.1 ± 435.3 | — | 163,816.1 | — |
+| `FusedCata` | `-` | 14,768.1 ± 162.6 | — | 0.1 | — |
+| `FusedHylo` | `-` | 10,804.3 ± 180.4 | — | 0.1 | — |
+| `Hylo` | `-` | 91,072.8 ± 734.3 | — | 295,848.6 | — |
+| `TypedAna` | `-` | 64,256.8 ± 1,410.1 | — | 327,656.5 | — |
+| `TypedAnaMEval` | `-` | 333,106.4 ± 4,440.0 | — | 820,522.4 | — |
+| `TypedAnaMId` | `-` | 232,447.0 ± 3,479.7 | — | 328,785.6 | — |
+| `TypedAnaMOption` | `-` | 231,979.1 ± 4,536.1 | — | 328,801.6 | — |
+| `TypedApo` | `-` | 97,603.5 ± 734.0 | — | 458,712.7 | — |
+| `TypedApoMEval` | `-` | 605,068.1 ± 7,203.4 | — | 2,131,084.4 | — |
+| `TypedApoMId` | `-` | 270,579.1 ± 7,223.6 | — | 590,897.9 | — |
+| `TypedApoMOption` | `-` | 268,189.0 ± 2,674.2 | — | 590,913.9 | — |
+| `TypedCata` | `-` | 54,875.7 ± 530.4 | — | 164,848.4 | — |
+| `TypedCataMEval` | `-` | 322,246.4 ± 9,801.9 | — | 625,130.3 | — |
+| `TypedCataMId` | `-` | 234,662.9 ± 2,215.8 | — | 165,977.7 | — |
+| `TypedCataMOption` | `-` | 237,297.2 ± 5,313.1 | — | 166,009.7 | — |
+| `TypedElgot` | `-` | 55,157.2 ± 505.1 | — | 208,512.4 | — |
+| `TypedElgotMEval` | `-` | 380,866.1 ± 1,723.7 | — | 919,794.7 | — |
+| `TypedElgotMId` | `-` | 267,046.4 ± 1,772.9 | — | 231,497.9 | — |
+| `TypedElgotMOption` | `-` | 253,477.3 ± 8,886.3 | — | 231,513.8 | — |
+| `TypedFutu` | `-` | 97,668.9 ± 451.6 | — | 458,712.7 | — |
+| `TypedFutuMEval` | `-` | 358,251.2 ± 1,753.8 | — | 951,578.5 | — |
+| `TypedFutuMId` | `-` | 257,204.9 ± 2,311.3 | — | 459,841.8 | — |
+| `TypedFutuMOption` | `-` | 250,455.0 ± 2,937.0 | — | 459,857.8 | — |
+| `TypedHisto` | `-` | 72,503.4 ± 402.8 | — | 361,432.5 | — |
+| `TypedHistoMEval` | `-` | 523,859.3 ± 2,985.1 | — | 2,099,499.8 | — |
+| `TypedHistoMId` | `-` | 267,129.2 ± 1,854.7 | — | 460,841.9 | — |
+| `TypedHistoMOption` | `-` | 279,876.7 ± 7,298.4 | — | 460,874.0 | — |
+| `TypedHylo` | `-` | 36,135.5 ± 798.5 | — | 98,284.5 | — |
+| `TypedHyloMEval` | `-` | 439,075.8 ± 6,286.8 | — | 1,083,651.1 | — |
+| `TypedHyloMId` | `-` | 289,281.4 ± 11,011.7 | — | 165,978.0 | — |
+| `TypedHyloMOption` | `-` | 281,904.4 ± 4,762.9 | — | 165,994.0 | — |
+| `TypedMutu` | `-` | 83,651.9 ± 475.9 | — | 362,440.6 | — |
+| `TypedPara` | `-` | 75,605.0 ± 930.2 | — | 361,432.5 | — |
+| `TypedParaMEval` | `-` | 520,337.3 ± 6,983.2 | — | 2,001,219.8 | — |
+| `TypedParaMId` | `-` | 255,513.2 ± 4,550.8 | — | 362,561.8 | — |
+| `TypedParaMOption` | `-` | 258,109.5 ± 10,383.9 | — | 362,593.8 | — |
+| `TypedZygo` | `-` | 105,292.1 ± 1,097.7 | — | 526,256.7 | — |
+| `drosteAna` | `-` | 46,543.2 ± 1,215.0 | — | 327,632.3 | — |
+| `drosteCata` | `-` | 37,969.0 ± 203.9 | — | 164,824.3 | — |
+| `drosteHylo` | `-` | 64,221.8 ± 811.6 | — | 328,640.5 | — |
+| `handAna` | `-` | 20,650.9 ± 252.6 | — | 163,816.1 | — |
+| `handCata` | `-` | 12,641.5 ± 115.8 | — | 0.1 | — |
+| `handHylo` | `-` | 9,996.7 ± 649.0 | — | 0.1 | — |
 
 ## SchemesTiersBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `anaFused` | `shape=balanced` | 21,487.1 ± 287.0 | — | 163,816.2 | — |
-| `anaFused` | `shape=spine` | 117,419.4 ± 1,453.4 | — | 362,563.1 | — |
-| `anaFusedValue` | `shape=balanced` | 40,481.0 ± 327.5 | — | 262,096.3 | — |
-| `anaFusedValue` | `shape=spine` | 123,071.5 ± 1,864.0 | — | 391,218.0 | — |
-| `anaGeneric` | `shape=balanced` | 43,626.2 ± 394.3 | — | 327,632.3 | — |
-| `anaGeneric` | `shape=spine` | 147,571.7 ± 4,052.8 | — | 391,217.0 | — |
-| `anaHand` | `shape=balanced` | 21,353.0 ± 382.9 | — | 163,816.2 | — |
-| `anaHand` | `shape=spine` | 25,759.8 ± 470.8 | — | 163,856.2 | — |
-| `anaHandBasis` | `shape=balanced` | 63,891.8 ± 1,446.2 | — | 327,656.5 | — |
-| `anaHandBasis` | `shape=spine` | 194,759.0 ± 2,087.4 | — | 591,961.4 | — |
-| `anaUntyped` | `shape=balanced` | 88,422.1 ± 487.0 | — | 458,656.6 | — |
-| `anaUntyped` | `shape=spine` | 124,385.6 ± 941.2 | — | 669,984.9 | — |
-| `cataFused` | `shape=balanced` | 14,847.4 ± 132.0 | — | 0.1 | — |
-| `cataFused` | `shape=spine` | 69,767.2 ± 766.0 | — | 11.2 | — |
-| `cataFusedValue` | `shape=balanced` | 22,862.2 ± 274.7 | — | 0.2 | — |
-| `cataFusedValue` | `shape=spine` | 95,417.4 ± 2,745.5 | — | 8,199.2 | — |
-| `cataGeneric` | `shape=balanced` | 41,446.3 ± 378.7 | — | 164,824.3 | — |
-| `cataGeneric` | `shape=spine` | 125,930.5 ± 2,750.5 | — | 227,376.9 | — |
-| `cataHand` | `shape=balanced` | 12,674.8 ± 124.5 | — | 0.1 | — |
-| `cataHand` | `shape=spine` | 19,209.0 ± 482.9 | — | 0.1 | — |
-| `cataHandBasis` | `shape=balanced` | 53,229.0 ± 2,310.4 | — | 164,848.4 | — |
-| `cataHandBasis` | `shape=spine` | 172,856.0 ± 2,816.6 | — | 428,137.2 | — |
-| `cataUntyped` | `shape=balanced` | 59,524.9 ± 516.9 | — | 99,288.4 | — |
-| `cataUntyped` | `shape=spine` | 110,803.0 ± 663.3 | — | 293,056.8 | — |
-| `hyloFused` | `shape=balanced` | 12,397.8 ± 302.2 | — | 0.1 | — |
-| `hyloFused` | `shape=spine` | 97,811.3 ± 3,465.3 | — | 198,715.6 | — |
-| `hyloFusedValue` | `shape=balanced` | 40,106.3 ± 325.9 | — | 98,285.9 | — |
-| `hyloFusedValue` | `shape=spine` | 124,152.6 ± 2,793.0 | — | 227,361.0 | — |
-| `hyloGeneric` | `shape=balanced` | 62,589.3 ± 577.8 | — | 263,128.4 | — |
-| `hyloGeneric` | `shape=spine` | 167,182.6 ± 6,104.2 | — | 389,177.2 | — |
-| `hyloHand` | `shape=balanced` | 11,321.2 ± 147.7 | — | 0.1 | — |
-| `hyloHand` | `shape=spine` | 12,491.7 ± 92.6 | — | 0.1 | — |
-| `hyloUntyped` | `shape=balanced` | 93,185.8 ± 1,628.2 | — | 295,848.7 | — |
-| `hyloUntyped` | `shape=spine` | 138,286.3 ± 1,617.3 | — | 741,729.0 | — |
+| `anaFused` | `shape=balanced` | 21,270.2 ± 176.0 | — | 163,816.1 | — |
+| `anaFused` | `shape=spine` | 109,874.3 ± 763.1 | — | 510,227.6 | — |
+| `anaFusedValue` | `shape=balanced` | 40,716.0 ± 424.6 | — | 262,096.3 | — |
+| `anaFusedValue` | `shape=spine` | 113,639.5 ± 378.9 | — | 538,882.7 | — |
+| `anaGeneric` | `shape=balanced` | 44,872.0 ± 2,065.5 | — | 327,632.3 | — |
+| `anaGeneric` | `shape=spine` | 143,539.9 ± 8,655.3 | — | 538,881.0 | — |
+| `anaHand` | `shape=balanced` | 21,195.7 ± 282.3 | — | 163,816.1 | — |
+| `anaHand` | `shape=spine` | 26,415.7 ± 489.7 | — | 163,856.2 | — |
+| `anaHandBasis` | `shape=balanced` | 63,356.0 ± 1,128.6 | — | 327,656.5 | — |
+| `anaHandBasis` | `shape=spine` | 187,229.2 ± 1,735.7 | — | 739,625.3 | — |
+| `anaUntyped` | `shape=balanced` | 88,576.7 ± 639.5 | — | 458,656.6 | — |
+| `anaUntyped` | `shape=spine` | 124,010.5 ± 833.6 | — | 669,984.9 | — |
+| `cataFused` | `shape=balanced` | 14,879.4 ± 229.7 | — | 0.1 | — |
+| `cataFused` | `shape=spine` | 82,326.1 ± 2,351.0 | — | 147,672.9 | — |
+| `cataFusedValue` | `shape=balanced` | 23,007.5 ± 399.1 | — | 0.2 | — |
+| `cataFusedValue` | `shape=spine` | 101,384.7 ± 1,011.3 | — | 155,861.2 | — |
+| `cataGeneric` | `shape=balanced` | 41,619.1 ± 412.2 | — | 164,824.3 | — |
+| `cataGeneric` | `shape=spine` | 130,062.1 ± 2,444.0 | — | 375,040.9 | — |
+| `cataHand` | `shape=balanced` | 12,683.9 ± 91.4 | — | 0.1 | — |
+| `cataHand` | `shape=spine` | 19,612.5 ± 113.8 | — | 0.1 | — |
+| `cataHandBasis` | `shape=balanced` | 54,435.0 ± 434.7 | — | 164,848.4 | — |
+| `cataHandBasis` | `shape=spine` | 170,356.7 ± 897.3 | — | 575,801.2 | — |
+| `cataUntyped` | `shape=balanced` | 59,531.2 ± 618.4 | — | 99,288.4 | — |
+| `cataUntyped` | `shape=spine` | 111,282.6 ± 2,057.3 | — | 293,056.8 | — |
+| `hyloFused` | `shape=balanced` | 12,364.5 ± 283.8 | — | 0.1 | — |
+| `hyloFused` | `shape=spine` | 98,717.2 ± 1,454.2 | — | 346,378.6 | — |
+| `hyloFusedValue` | `shape=balanced` | 40,347.9 ± 441.0 | — | 98,286.0 | — |
+| `hyloFusedValue` | `shape=spine` | 124,989.9 ± 486.8 | — | 375,024.9 | — |
+| `hyloGeneric` | `shape=balanced` | 62,923.0 ± 328.7 | — | 263,128.4 | — |
+| `hyloGeneric` | `shape=spine` | 159,045.6 ± 1,071.7 | — | 536,841.1 | — |
+| `hyloHand` | `shape=balanced` | 11,217.1 ± 82.7 | — | 0.1 | — |
+| `hyloHand` | `shape=spine` | 12,500.6 ± 128.6 | — | 0.1 | — |
+| `hyloUntyped` | `shape=balanced` | 92,092.0 ± 953.2 | — | 295,848.7 | — |
+| `hyloUntyped` | `shape=spine` | 140,612.5 ± 2,028.0 | — | 741,729.0 | — |
 
 ## SetterBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `Modify_0` | `-` | 2.5 ± 0.0 | 2.5 ± 0.0 | 24.0 | 24.0 |
-| `Modify_3` | `-` | 11.3 ± 0.2 | 28.0 ± 0.1 | 72.0 | 168.0 |
-| `Modify_6` | `-` | 23.8 ± 0.2 | 64.6 ± 0.6 | 120.0 | 288.0 |
-| `Modify_orderId` | `-` | 3.5 ± 0.0 | 3.5 ± 0.1 | 40.0 | 40.0 |
+| `Modify_0` | `-` | 2.5 ± 0.1 | 2.4 ± 0.0 | 24.0 | 24.0 |
+| `Modify_3` | `-` | 11.4 ± 0.3 | 28.2 ± 0.2 | 72.0 | 168.0 |
+| `Modify_6` | `-` | 23.6 ± 0.1 | 64.2 ± 0.7 | 120.0 | 288.0 |
+| `Modify_orderId` | `-` | 3.4 ± 0.0 | 3.4 ± 0.2 | 40.0 | 40.0 |
 
 ## TraversalBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `FoldNested` | `size=512` | 4,966.2 ± 120.9 | — | 20,200.8 | — |
-| `FoldNested` | `size=64` | 539.4 ± 13.0 | — | 2,680.0 | — |
-| `FoldNested` | `size=8` | 49.2 ± 0.6 | — | 328.0 | — |
-| `FoldPrices` | `size=512` | 1,910.5 ± 53.8 | 31,307.0 ± 400.0 | 12,312.3 | 162,565.0 |
-| `FoldPrices` | `size=64` | 156.6 ± 1.0 | 2,073.8 ± 21.8 | 1,560.0 | 15,408.1 |
-| `FoldPrices` | `size=8` | 25.9 ± 0.2 | 325.4 ± 2.3 | 216.0 | 2,000.0 |
-| `Modify` | `size=512` | 7,248.1 ± 294.5 | 33,389.6 ± 374.6 | 36,897.2 | 176,890.9 |
-| `Modify` | `size=64` | 845.6 ± 8.4 | 1,806.4 ± 12.3 | 4,640.0 | 14,408.0 |
-| `Modify` | `size=8` | 95.5 ± 1.0 | 285.5 ± 2.1 | 608.0 | 1,896.0 |
+| `FoldNested` | `size=512` | 4,996.6 ± 132.3 | — | 20,200.8 | — |
+| `FoldNested` | `size=64` | 533.5 ± 3.4 | — | 2,680.0 | — |
+| `FoldNested` | `size=8` | 49.3 ± 0.6 | — | 328.0 | — |
+| `FoldPrices` | `size=512` | 1,892.6 ± 39.2 | 31,276.5 ± 280.4 | 12,312.3 | 162,565.0 |
+| `FoldPrices` | `size=64` | 156.2 ± 2.1 | 2,080.0 ± 18.8 | 1,560.0 | 15,408.1 |
+| `FoldPrices` | `size=8` | 25.6 ± 0.1 | 324.3 ± 1.3 | 216.0 | 2,000.0 |
+| `Modify` | `size=512` | 7,325.0 ± 206.3 | 33,362.6 ± 328.9 | 36,897.2 | 176,891.0 |
+| `Modify` | `size=64` | 843.3 ± 4.5 | 1,793.8 ± 20.5 | 4,640.0 | 14,408.0 |
+| `Modify` | `size=8` | 95.0 ± 1.1 | 283.9 ± 2.2 | 608.0 | 1,896.0 |
 
 ## ZioDiBench
 
 | Benchmark | params | eo ns/op | monocle ns/op | eo B/op | monocle B/op |
 |---|---|---:|---:|---:|---:|
-| `DrillGet` | `-` | 10.5 ± 0.1 | — | 0.0 | — |
-| `DrillModify` | `-` | 92.6 ± 1.4 | — | 472.0 | — |
+| `DrillGet` | `-` | 11.6 ± 0.5 | — | 0.0 | — |
+| `DrillModify` | `-` | 92.7 ± 0.9 | — | 472.0 | — |
 | `ServiceGet` | `-` | 5.2 ± 0.0 | — | 0.0 | — |
-| `ServiceReplace` | `-` | 63.8 ± 0.5 | — | 400.0 | — |
-| `handDrillGet` | `-` | 13.9 ± 0.2 | — | 120.0 | — |
-| `handDrillModify` | `-` | 88.3 ± 1.1 | — | 592.0 | — |
-| `handServiceGet` | `-` | 13.8 ± 0.1 | — | 120.0 | — |
-| `handServiceReplace` | `-` | 74.8 ± 0.7 | — | 520.0 | — |
+| `ServiceReplace` | `-` | 63.5 ± 0.4 | — | 400.0 | — |
+| `handDrillGet` | `-` | 14.0 ± 0.2 | — | 120.0 | — |
+| `handDrillModify` | `-` | 88.1 ± 0.8 | — | 592.0 | — |
+| `handServiceGet` | `-` | 13.9 ± 0.1 | — | 120.0 | — |
+| `handServiceReplace` | `-` | 77.2 ± 3.6 | — | 520.0 | — |
 
