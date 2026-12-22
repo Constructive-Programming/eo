@@ -23,7 +23,7 @@ addSbtPlugin("pl.project13.scala" % "sbt-jmh" % "0.4.8")
 // setting keys used in build.sbt (`strykerReporters`,
 // `strykerExcludedMutations`, `strykerThresholdsBreak`) are unchanged,
 // and 1.x requires sbt >= 1.11.2 (we run 1.13.0).
-addSbtPlugin("io.stryker-mutator" % "sbt-stryker4s" % "1.1.1")
+addSbtPlugin("io.stryker-mutator" % "sbt-stryker4s" % "1.1.2")
 
 // Format check gate for CI (`sbt scalafmtCheckAll scalafmtSbtCheck`
 // in the workflow). The project ships a `.scalafmt.conf` pinned to
