@@ -137,6 +137,25 @@ class IsoBench extends JmhDefaults:
   @Benchmark def eoReverseGet: (String, String, String, String) = eoIso.reverseGet(address)
   @Benchmark def mReverseGet: (String, String, String, String) = mIso.reverseGet(address)
 
+  // ---- Composition depth, over one-field wrappers -------------------
+
+  import NestedOptics.{d6, eoI1, eoI2, eoI3, eoI4, eoI5, eoI6, leaf, mI1, mI2, mI3, mI4, mI5, mI6}
+
+  private val eoIso6 = eoI6.andThen(eoI5).andThen(eoI4).andThen(eoI3).andThen(eoI2).andThen(eoI1)
+  private val mIso6 = mI6.andThen(mI5).andThen(mI4).andThen(mI3).andThen(mI2).andThen(mI1)
+
+  @Benchmark def eoGet_6: Nested0 = eoIso6.get(d6)
+  @Benchmark def mGet_6: Nested0 = mIso6.get(d6)
+
+  @Benchmark def eoReverseGet_6: Nested6 = eoIso6.reverseGet(leaf)
+  @Benchmark def mReverseGet_6: Nested6 = mIso6.reverseGet(leaf)
+
+  // Different isos used directly, no composition: guards the `inline` on `get` / `reverseGet`.
+  @Benchmark def eoReverseGet_mixed: Nested3 =
+    eoI3.reverseGet(eoI2.reverseGet(eoI1.reverseGet(leaf)))
+
+  @Benchmark def mReverseGet_mixed: Nested3 = mI3.reverseGet(mI2.reverseGet(mI1.reverseGet(leaf)))
+
 /** Traversal.modify over the canonical `Order.lines` (a `List[LineItem]`).
   *
   * The Monocle traversal walks the list with a Traverse[List]; the EO traversal walks via the

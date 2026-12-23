@@ -1,6 +1,8 @@
 package dev.constructive.eo
 package optics
 
+import scala.annotation.publicInBinary
+
 import cats.{Functor, Invariant}
 
 import data.{Affine, Conditional, Direct}
@@ -43,12 +45,13 @@ object Iso:
 
 /** Concrete Optic subclass for an isomorphism. Stores `get` / `reverseGet` directly so the hot path
   * skips the `Accessor[Direct]` / `ReverseAccessor[Direct]` typeclass dispatches the generic
-  * extensions would perform — same storage shape as Monocle's `Iso`. Returned by [[Iso.apply]] so
-  * hand-written isos pick up the fused path automatically.
+  * extensions would perform — same storage shape as Monocle's `Iso`. Both are `inline`, for the
+  * reason given on [[Getter]]: each caller gets a call site of its own. Returned by [[Iso.apply]]
+  * so hand-written isos pick up the fused path automatically.
   */
 final class BijectionIso[S, T, A, B](
-    read: S => A,
-    build: B => T,
+    @publicInBinary private[optics] val read: S => A,
+    @publicInBinary private[optics] val build: B => T,
 ) extends SingleFocus[S, T, A, B, Direct, Invariant],
       CanGet[S, A],
       CanReverseGet[T, B]:
@@ -60,8 +63,8 @@ final class BijectionIso[S, T, A, B](
   private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
     new BijectionIso(get, Optional.refusing[E, B, T](reverseGet)).andThen(inner)
 
-  def get(s: S): A = read(s)
-  def reverseGet(b: B): T = build(b)
+  inline def get(s: S): A = read(s)
+  inline def reverseGet(b: B): T = build(b)
   def to(s: S): Direct[X, A] = Direct(read(s))
   def from(d: Direct[X, B]): T = build(d.value)
 
@@ -80,14 +83,17 @@ final class BijectionIso[S, T, A, B](
   // Measured against the generic `AssociativeFunctor` / `Morph` route (AndThenBench, see the 2.0
   // CHANGELOG): never more B/op per call, and only they keep a chain in concrete classes — the
   // generic route allocates per level (lens∘lens depth 6: 528 vs 120 B/op).
-  /** Fused `Iso.andThen(Iso)` — composes `get`s and `reverseGet`s directly. `inline` so each
-    * compose site splices distinct lambdas, keeping a deep `iso.andThen(iso)…` chain under C2's
-    * recursive-inline cap (see [[Getter.andThen]] / [[PLens.andThen]]).
+  /** Fused `Iso.andThen(Iso)` — composes `get`s and `reverseGet`s directly. `inline`, and over the
+    * isos' functions rather than the isos, for the reasons given on [[Getter.andThen]].
     */
   inline def andThen[C, D](inner: BijectionIso[A, B, C, D]): BijectionIso[S, T, C, D] =
+    val outerRead = read
+    val outerBuild = build
+    val innerRead = inner.read
+    val innerBuild = inner.build
     new BijectionIso(
-      read = s => inner.get(get(s)),
-      build = d => reverseGet(inner.reverseGet(d)),
+      read = s => innerRead(outerRead(s)),
+      build = d => outerBuild(innerBuild(d)),
     )
 
   /** Fused `Iso.andThen(Lens)` — threads the iso around the inner lens. */

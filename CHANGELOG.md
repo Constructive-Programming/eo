@@ -28,11 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `andThen` call site now compiles to a class. Recompile to get the lens and
   `Optional ∘ Optional` part: those `andThen`s are `inline`.
 
-- **`Getter.get` is `inline`, and a composed getter holds the read functions
-  directly**, not the getters. JMH, 4 forks, against 2.1.1: reading through a
-  composed getter 9.8 → 2.7 ns at depth 3 and 22.3 → 5.2 ns at depth 6; reading
-  four different getters in a row (`GetterBench.eoGet_mixed`) 5.5 → 1.8 ns.
-  Recompile to get it.
+- **`Getter.get`, `Iso.get` / `reverseGet` and `Review.reverseGet` are `inline`,
+  and composing two getters, isos or reviews holds their functions directly**, not
+  the optics. JMH, 4 forks, against 2.1.1, at composition depth 6: `Getter.get`
+  22.3 → 5.2 ns, `Iso.get` 17.1 → 4.8 ns, `Iso.reverseGet` 20.8 → 7.3 ns,
+  `Review.reverseGet` 24.7 → 11.9 ns. Using several different optics in a row
+  without composing them (the `_mixed` rows): 5.5 → 1.8, 5.2 → 3.0 and 8.1 → 5.1 ns.
+  B/op is unchanged. Recompile to get it.
 
 ### Fixed
 
@@ -47,10 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Where a class has no generated `_N` (compiled by Scala 2, or declaring its own), an
   inaccessible field is an `edit:` error naming the class and the field.
 
-- **A composed optic no longer captures the class it is built in** when the inner
-  optic is a field of that class. `outer.andThen(inner)` kept a reference to the
-  whole host, so the optic failed to serialize when the host was not
-  `Serializable`.
+- **A composed optic no longer captures the class it is built in** when the optics
+  are fields of that class. `outer.andThen(inner)` kept a reference to the whole
+  host, so the composed optic failed to serialize when the host was not
+  `Serializable`. This held for every `inline` `andThen`: `Lens`, `Optional`,
+  `Prism`, `Iso`, `Review`, `AffineFold`, `Modify` and `Unfold`.
 
 ## [2.1.1] - 2026-12-17
 

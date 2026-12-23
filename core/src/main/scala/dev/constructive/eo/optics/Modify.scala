@@ -78,7 +78,11 @@ final class Modify[S, T, A, B](val modifyFn: (A => B) => S => T)
     * other inner falls back to the generic `Optic.andThen`.
     *
     * `inline` so a deep `modify.andThen(modify)…` chain splices distinct writer lambdas per level,
-    * staying under C2's recursive-inline cap (see [[Getter.andThen]]).
+    * staying under C2's recursive-inline cap (see [[Getter.andThen]]). `next` keeps `inner.type`:
+    * widened to `CanModifyP`, it would call `modify` through the interface instead of inlining the
+    * concrete optic's, which doubles the B/op of a chain (`SetterBench.eoModify_3`).
     */
   inline def andThen[C, D](inner: CanModifyP[A, B, C, D]): Modify[S, T, C, D] =
-    new Modify(g => modifyFn(inner.modify(g)))
+    val outer = modifyFn
+    val next: inner.type = inner
+    new Modify(g => outer(next.modify(g)))

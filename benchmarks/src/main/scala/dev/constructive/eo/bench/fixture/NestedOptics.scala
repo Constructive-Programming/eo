@@ -2,8 +2,11 @@ package dev.constructive.eo
 package bench
 package fixture
 
+import monocle.Iso as MIso
+
 import optics.{
   Getter as EoGetter,
+  Iso as EoIso,
   Lens as EoLens,
   Modify as EoModify,
   Optional as EoOptional,
@@ -107,6 +110,22 @@ object NestedOptics:
 
   val mGet6 =
     mG6.andThen(mG5).andThen(mG4).andThen(mG3).andThen(mG2).andThen(mG1).andThen(mGetValue)
+
+  // ---- Per-level Isos: a one-field wrapper is isomorphic to its field
+
+  val eoI1 = EoIso[Nested1, Nested1, Nested0, Nested0](_.n, Nested1(_))
+  val eoI2 = EoIso[Nested2, Nested2, Nested1, Nested1](_.n, Nested2(_))
+  val eoI3 = EoIso[Nested3, Nested3, Nested2, Nested2](_.n, Nested3(_))
+  val eoI4 = EoIso[Nested4, Nested4, Nested3, Nested3](_.n, Nested4(_))
+  val eoI5 = EoIso[Nested5, Nested5, Nested4, Nested4](_.n, Nested5(_))
+  val eoI6 = EoIso[Nested6, Nested6, Nested5, Nested5](_.n, Nested6(_))
+
+  val mI1 = MIso[Nested1, Nested0](_.n)(Nested1(_))
+  val mI2 = MIso[Nested2, Nested1](_.n)(Nested2(_))
+  val mI3 = MIso[Nested3, Nested2](_.n)(Nested3(_))
+  val mI4 = MIso[Nested4, Nested3](_.n)(Nested4(_))
+  val mI5 = MIso[Nested5, Nested4](_.n)(Nested5(_))
+  val mI6 = MIso[Nested6, Nested5](_.n)(Nested6(_))
 
   // ---- Per-level EO Modify optics (ModifyF carrier) ---------------
 
