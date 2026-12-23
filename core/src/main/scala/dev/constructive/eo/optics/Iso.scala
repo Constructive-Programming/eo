@@ -88,8 +88,8 @@ final class BijectionIso[S, T, A, B](
     */
   inline def andThen[C, D](inner: BijectionIso[A, B, C, D]): BijectionIso[S, T, C, D] =
     new BijectionIso(
-      read = s => inner.read(read(s)),
-      build = d => build(inner.build(d)),
+      read = fuse(inner.read, read),
+      build = fuse(build, inner.build),
     )
 
   /** Fused `Iso.andThen(Lens)` — threads the iso around the inner lens. */

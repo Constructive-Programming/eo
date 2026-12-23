@@ -228,8 +228,10 @@ final class MendTearPrism[S, T, A, B](
     */
   inline def andThen[C, D](inner: MendTearPrism[A, B, C, D]): MendTearPrism[S, T, C, D] =
     new MendTearPrism(
-      tear = s => readTear(s)(a => Optional.liftMiss(inner.tear(a))(mend)),
-      mend = d => mend(inner.mend(d)),
+      tear = holding(this, inner)((o, i) =>
+        s => o.readTear(s)(a => Optional.liftMiss(i.tear(a))(o.mend))
+      ),
+      mend = fuse(mend, inner.mend),
     )
 
   /** Fused `Prism.andThen(Iso)` — collapses the iso into the prism. Skips
@@ -333,11 +335,13 @@ final class PickMendPrism[S, A, B](
       inner: PickMendPrism[A, C, D]
   )(using ev: A =:= B): PickMendPrism[S, C, D] =
     new PickMendPrism(
-      pick = s =>
-        pick(s) match
-          case Some(a) => inner.pick(a)
-          case None    => None,
-      mend = d => mend(ev(inner.mend(d))),
+      pick = holding(pick, inner.pick)((f, g) =>
+        s =>
+          f(s) match
+            case Some(a) => g(a)
+            case None    => None
+      ),
+      mend = fuse(mend, ev.liftCo[[X] =>> D => X](inner.mend)),
     )
 
   /** Fused `PickMend.andThen(MendTear)` — outer mono in focus. Produces a `MendTearPrism`. */

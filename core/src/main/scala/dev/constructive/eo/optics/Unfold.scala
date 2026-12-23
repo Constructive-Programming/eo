@@ -45,7 +45,7 @@ final class Unfold[T, B, F[_]] @scala.annotation.publicInBinary private (val emb
     * per-level-lambda reason as [[Getter.andThen]] / [[Review.andThen]].
     */
   inline def andThen[D](inner: Review[B, D])(using F: Functor[F]): Unfold[T, D, F] =
-    new Unfold(fd => embed(F.map(fd)(inner.build)))
+    holding(embed, inner.build) { (f, g) => new Unfold(fd => f(F.map(fd)(g))) }
 
   /** Fused `Unfold.andThen(Unfold)` — layered algebra composition on a shared `F`. `inner`
     * assembles the part `B` from its own layer `F[D]`; the composite assembles `T` from that layer
@@ -54,7 +54,7 @@ final class Unfold[T, B, F[_]] @scala.annotation.publicInBinary private (val emb
     * pattern functors are excluded, exactly as they are from same-carrier `Fold.andThen`.
     */
   inline def andThen[D](inner: Unfold[B, D, F])(using F: Applicative[F]): Unfold[T, D, F] =
-    new Unfold(fd => embed(F.pure(inner.embed(fd))))
+    holding(embed, inner.embed) { (f, g) => new Unfold(fd => f(F.pure(g(fd)))) }
 
   /** Build-only outer ∘ ANY reversible inner — an `Unfold` only builds, so the inner's read side is
     * irrelevant and only its build half is threaded: each part `D` is mended to a `B` via
@@ -67,7 +67,7 @@ final class Unfold[T, B, F[_]] @scala.annotation.publicInBinary private (val emb
       ra: ReverseAccessor[G],
       F: Functor[F],
   ): Unfold[T, D, F] =
-    new Unfold(fd => embed(F.map(fd)(d => inner.reverseGet(d))))
+    holding(embed, inner) { (f, i) => new Unfold(fd => f(F.map(fd)(d => i.reverseGet(d)))) }
 
   /** `g ∘ embed` — rehome the assembled whole. Backs the fused [[Review.andThen]] (which cannot
     * reach the private constructor from its own file).

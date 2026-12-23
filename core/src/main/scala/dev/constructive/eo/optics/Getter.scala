@@ -38,7 +38,8 @@ final class Getter[S, A](@publicInBinary private[optics] val read: S => A)
     * `MaxRecursiveInlineLevel`, and the shared call site goes megamorphic, as in [[get]].
     */
   inline def andThen[B](inner: Getter[A, B]): Getter[S, B] =
-    new Getter(s => inner.get(get(s)))
+    new Getter(fuse(inner.read, read))
+  end andThen
 
   /** Read-only outer ∘ ANY inner — a `Getter` only reads, so the inner's write side is irrelevant
     * and the composite is the read-only join via [[compose.ReadCompose]] (`Getter` when the inner

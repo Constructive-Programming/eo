@@ -81,4 +81,4 @@ final class Modify[S, T, A, B](val modifyFn: (A => B) => S => T)
     * staying under C2's recursive-inline cap (see [[Getter.andThen]]).
     */
   inline def andThen[C, D](inner: CanModifyP[A, B, C, D]): Modify[S, T, C, D] =
-    new Modify(g => modifyFn(inner.modify(g)))
+    holding(modifyFn, inner) { (f, i) => new Modify(g => f(i.modify(g))) }
