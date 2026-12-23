@@ -368,7 +368,7 @@ class FusedAndThenSpec extends Specification:
     fusedOk.and(readOk)
   }
 
-  // covers: a composed Getter / Lens / Optional overrides the members its base class derives, so
+  // covers: a composed Lens / Optional overrides the members its base class derives, so
   // each override must agree with the carrier route (`to` / `from`), which still runs the lambdas
   "Composed optics' own bodies agree with the carrier route" >> {
     val hand = innerLens.andThen(new GetReplaceLens[Int, Int, Int, Int](_ + 1, (_, n) => n - 1))

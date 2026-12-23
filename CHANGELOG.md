@@ -17,18 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Fused compositions are classes of their own, not closures in a shared one.**
-  `Getter ∘ Getter`, `Lens ∘ Lens` (hand-written and macro-derived) and every
-  composition that lands in an `Optional` now override `get` / `modifyAt`
-  directly. Before, each level of a chain called its read through one shared,
+  `Lens ∘ Lens` (hand-written and macro-derived) and every composition that lands
+  in an `Optional` now override `get` / `modifyAt` directly. Before, each level of a chain called its read through one shared,
   megamorphic call site, and the closure layers of a composed `Optional` ran past
   C2's inline depth, so temporaries reached the heap. JMH, 3 forks, against 2.1.1:
   modifying through a composed lens 12.0 → 3.3 ns at depth 1 and 78.7 → 43.9 ns at
   depth 6, same B/op; `OptionalBench.eoModify_firstQty` 19.9 → 8.9 ns and
   160 → 104 B/op, what the hand-written version allocates. Building a composed
   lens costs more, once: 72 → 80 B at depth 1, 352 → 480 B at depth 6. Each
-  `andThen` call site now compiles to a class. `Getter` is no longer `final`.
-  Recompile to get the lens, getter and `Optional ∘ Optional` part: those
-  `andThen`s are `inline`.
+  `andThen` call site now compiles to a class. Recompile to get the lens and
+  `Optional ∘ Optional` part: those `andThen`s are `inline`.
+
+- **`Getter.get` is `inline`, and a composed getter holds the read functions
+  directly**, not the getters. JMH, 4 forks, against 2.1.1: reading through a
+  composed getter 9.8 → 2.7 ns at depth 3 and 22.3 → 5.2 ns at depth 6; reading
+  four different getters in a row (`GetterBench.eoGet_mixed`) 5.5 → 1.8 ns.
+  Recompile to get it.
 
 ### Fixed
 
