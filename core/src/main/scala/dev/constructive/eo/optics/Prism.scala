@@ -223,20 +223,13 @@ final class MendTearPrism[S, T, A, B](
   // CHANGELOG): never more B/op per call, and only they keep a chain in concrete classes — the
   // generic route allocates per level (lens∘lens depth 6: 528 vs 120 B/op).
   /** Fused `Prism.andThen(Prism)` — composed tear + `mend = outer.mend ∘ inner.mend`, no nested
-    * Either wrappers. Picked when both sides are statically `MendTearPrism`. `inline`, and over the
-    * two prisms' functions rather than the prisms, for the reasons given on [[Getter.andThen]].
+    * Either wrappers. Picked when both sides are statically `MendTearPrism`. `inline` for the
+    * reasons given on [[Getter.andThen]].
     */
   inline def andThen[C, D](inner: MendTearPrism[A, B, C, D]): MendTearPrism[S, T, C, D] =
-    val outerTear = tear
-    val outerMend = mend
-    val innerTear = inner.tear
-    val innerMend = inner.mend
     new MendTearPrism(
-      tear = s =>
-        outerTear(s) match
-          case l @ Left(_) => l.widenRight[C]
-          case Right(a)    => Optional.liftMiss(innerTear(a))(outerMend),
-      mend = d => outerMend(innerMend(d)),
+      tear = s => readTear(s)(a => Optional.liftMiss(inner.tear(a))(mend)),
+      mend = d => mend(inner.mend(d)),
     )
 
   /** Fused `Prism.andThen(Iso)` — collapses the iso into the prism. Skips
@@ -332,24 +325,19 @@ final class PickMendPrism[S, A, B](
   // CHANGELOG): never more B/op per call, and only they keep a chain in concrete classes — the
   // generic route allocates per level (lens∘lens depth 6: 528 vs 120 B/op).
   /** Fused `PickMend.andThen(PickMend)` — outer mono in focus; preserves the Option-fast-path shape
-    * rather than materialising an intermediate Either. `inline`, and over the two prisms' functions
-    * rather than the prisms, for the reasons given on [[Getter.andThen]]. A `match`, not `flatMap`:
-    * `Option.flatMap` is one body for the whole program, so its call to `innerPick` is megamorphic
-    * and each level's `Some` stays on the heap.
+    * rather than materialising an intermediate Either. `inline` for the reasons given on
+    * [[Getter.andThen]]. A `match`, not `flatMap`: `Option.flatMap` is one body for the whole
+    * program, so its call to `inner.pick` is megamorphic and each level's `Some` stays on the heap.
     */
   inline def andThen[C, D](
       inner: PickMendPrism[A, C, D]
   )(using ev: A =:= B): PickMendPrism[S, C, D] =
-    val outerPick = pick
-    val outerMend = mend
-    val innerPick = inner.pick
-    val innerMend = inner.mend
     new PickMendPrism(
       pick = s =>
-        outerPick(s) match
-          case Some(a) => innerPick(a)
+        pick(s) match
+          case Some(a) => inner.pick(a)
           case None    => None,
-      mend = d => outerMend(ev(innerMend(d))),
+      mend = d => mend(ev(inner.mend(d))),
     )
 
   /** Fused `PickMend.andThen(MendTear)` — outer mono in focus. Produces a `MendTearPrism`. */

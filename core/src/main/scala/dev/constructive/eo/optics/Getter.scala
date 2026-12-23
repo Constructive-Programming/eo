@@ -35,15 +35,10 @@ final class Getter[S, A](@publicInBinary private[optics] val read: S => A)
     *
     * `inline`, so every compose site gets a lambda body of its own. Two C2 limits make that matter
     * in a depth-N chain: with one shared body, C2 takes the cascade for recursion and stops at
-    * `MaxRecursiveInlineLevel`, and the shared call site goes megamorphic, as in [[get]]. The
-    * lambda holds the two read functions, not the two getters: fewer frames and loads per level,
-    * and no reference to the class the getters live in.
+    * `MaxRecursiveInlineLevel`, and the shared call site goes megamorphic, as in [[get]].
     */
   inline def andThen[B](inner: Getter[A, B]): Getter[S, B] =
-    val outer = read
-    val next = inner.read
-    new Getter[S, B](s => next(outer(s)))
-  end andThen
+    new Getter(s => inner.get(get(s)))
 
   /** Read-only outer ∘ ANY inner — a `Getter` only reads, so the inner's write side is irrelevant
     * and the composite is the read-only join via [[compose.ReadCompose]] (`Getter` when the inner

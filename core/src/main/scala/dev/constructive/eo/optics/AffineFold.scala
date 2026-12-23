@@ -57,9 +57,7 @@ final class PickFold[S, A](val pick: S => Option[A])
     * see [[Getter.andThen]]).
     */
   inline def andThen[C](inner: PickFold[A, C]): PickFold[S, C] =
-    val outer = pick
-    val next = inner.pick
-    PickFold { s => outer(s).flatMap(next) }
+    new PickFold(s => pick(s).flatMap(inner.pick))
 
   /** Read-only outer ∘ ANY inner — a `PickFold` only reads (partially), so the inner's write side
     * is irrelevant and the composite is the read-only join via [[compose.ReadCompose]] (`PickFold`

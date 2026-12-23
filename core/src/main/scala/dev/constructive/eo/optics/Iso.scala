@@ -83,17 +83,13 @@ final class BijectionIso[S, T, A, B](
   // Measured against the generic `AssociativeFunctor` / `Morph` route (AndThenBench, see the 2.0
   // CHANGELOG): never more B/op per call, and only they keep a chain in concrete classes — the
   // generic route allocates per level (lens∘lens depth 6: 528 vs 120 B/op).
-  /** Fused `Iso.andThen(Iso)` — composes `get`s and `reverseGet`s directly. `inline`, and over the
-    * isos' functions rather than the isos, for the reasons given on [[Getter.andThen]].
+  /** Fused `Iso.andThen(Iso)` — composes `get`s and `reverseGet`s directly. `inline` for the
+    * reasons given on [[Getter.andThen]].
     */
   inline def andThen[C, D](inner: BijectionIso[A, B, C, D]): BijectionIso[S, T, C, D] =
-    val outerRead = read
-    val outerBuild = build
-    val innerRead = inner.read
-    val innerBuild = inner.build
     new BijectionIso(
-      read = s => innerRead(outerRead(s)),
-      build = d => outerBuild(innerBuild(d)),
+      read = s => inner.read(read(s)),
+      build = d => build(inner.build(d)),
     )
 
   /** Fused `Iso.andThen(Lens)` — threads the iso around the inner lens. */

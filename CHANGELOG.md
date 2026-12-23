@@ -28,19 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `andThen` call site now compiles to a class. Recompile to get the lens and
   `Optional ∘ Optional` part: those `andThen`s are `inline`.
 
-- **`Getter.get`, `Iso.get` / `reverseGet` and `Review.reverseGet` are `inline`,
-  and composing two getters, isos or reviews holds their functions directly**, not
-  the optics. JMH, 4 forks, against 2.1.1, at composition depth 6: `Getter.get`
-  22.3 → 5.2 ns, `Iso.get` 17.1 → 4.8 ns, `Iso.reverseGet` 20.8 → 7.3 ns,
-  `Review.reverseGet` 24.7 → 11.9 ns. Using several different optics in a row
+- **`Getter.get`, `Iso.get` / `reverseGet` and `Review.reverseGet` are `inline`**,
+  so each caller has a call site of its own. JMH, 4 forks, against 2.1.1, at
+  composition depth 6: `Getter.get` 22.5 → 8.3 ns, `Iso.get` 18.1 → 6.6 ns,
+  `Iso.reverseGet` 19.7 → 8.6 ns, `Review.reverseGet` 22.5 → 13.0 ns. Using several different optics in a row
   without composing them (the `_mixed` rows): 5.5 → 1.8, 5.2 → 3.0 and 8.1 → 5.1 ns.
   B/op is unchanged. Recompile to get it.
 
-- **`Prism ∘ Prism` holds the prisms' functions directly** and no longer goes
-  through `Option.flatMap`. JMH, 3 forks, against 2.1.1, six prisms deep:
-  `Prism.optional` chains `getOption` 20.4 → 10.3 ns and 96 → 48 B/op, `modify`
-  26.8 → 17.2 ns and 216 → 152 B/op; `Prism.apply` chains `getOption` 13.9 → 10.3 ns
-  and 64 → 48 B/op, `modify` 23.9 → 16.6 ns and 168 → 152 B/op. Recompile to get it.
+- **`Prism ∘ Prism` no longer reads through `Option.flatMap` or an extra closure.** JMH, 4 forks, against 2.1.1, six prisms deep: `Prism.optional`
+  chains `getOption` 19.5 → 11.9 ns and 96 → 48 B/op, `modify` 29.0 → 21.0 ns and
+  216 → 152 B/op; `Prism.apply` chains `getOption` 16.6 → 11.5 ns and 64 → 48 B/op,
+  `modify` 23.9 → 18.4 ns and 168 → 152 B/op. Recompile to get it.
 
 ### Fixed
 
@@ -55,11 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Where a class has no generated `_N` (compiled by Scala 2, or declaring its own), an
   inaccessible field is an `edit:` error naming the class and the field.
 
-- **A composed optic no longer captures the class it is built in** when the optics
-  are fields of that class. `outer.andThen(inner)` kept a reference to the whole
-  host, so the composed optic failed to serialize when the host was not
-  `Serializable`. This held for every `inline` `andThen`: `Lens`, `Optional`,
-  `Prism`, `Iso`, `Review`, `AffineFold`, `Modify` and `Unfold`.
+- **`Lens ∘ Lens` and `Optional ∘ Optional` no longer capture the class they are
+  built in** when the optics are fields of that class. `outer.andThen(inner)` kept a
+  reference to the whole host, so the composed optic failed to serialize when the
+  host was not `Serializable`. The other `inline` `andThen`s (`Getter`, `Iso`,
+  `Review`, `Prism`, `AffineFold`, `Modify`, `Unfold`) still capture it.
 
 ## [2.1.1] - 2026-12-17
 

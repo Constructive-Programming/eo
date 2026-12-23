@@ -40,13 +40,10 @@ final class Review[T, B](@publicInBinary private[optics] val build: B => T)
 
   /** Fused `Review.andThen(Review)` — the build-direction mirror of [[Getter.andThen]]. `this`
     * builds `S` from `A`, `inner` builds `A` from `B`, so the composite builds `S` from `B`
-    * (`reverseGet ∘ inner.reverseGet`). `inline`, and over the two build functions rather than the
-    * reviews, for the reasons given on [[Getter.andThen]].
+    * (`reverseGet ∘ inner.reverseGet`). `inline` for the reasons given on [[Getter.andThen]].
     */
   inline def andThen[D](inner: Review[B, D]): Review[T, D] =
-    val outer = build
-    val next = inner.build
-    Review(d => outer(next(d)))
+    Review(d => build(inner.build(d)))
 
   /** Build-only outer ∘ ANY reversible inner — only the inner's build half is used (`reverseGet`,
     * available when `G` admits a `ReverseAccessor`: `Direct` for Iso, `Either` for Prism), so the
@@ -56,9 +53,7 @@ final class Review[T, B](@publicInBinary private[optics] val build: B => T)
   inline def andThen[G[_, _], D](inner: Optic[?, B, ?, D, G])(using
       ReverseAccessor[G]
   ): Review[T, D] =
-    val outer = build
-    val next = inner
-    Review(d => outer(next.reverseGet(d)))
+    Review(d => build(inner.reverseGet(d)))
 
   /** Fused `Review.andThen(Unfold)` — post-process the assembled whole. `inner` assembles `B` from
     * a layer `F[D]`; `this` builds `T` from that `B`, so the composite is an [[Unfold]] assembling

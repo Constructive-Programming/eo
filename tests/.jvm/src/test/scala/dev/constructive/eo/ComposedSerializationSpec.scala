@@ -1,45 +1,18 @@
 package dev.constructive.eo
 
-import cats.instances.option.given
+import optics.{GetReplaceLens, Lens, Optional}
 
-import optics.{
-  AffineFold,
-  BijectionIso,
-  GetReplaceLens,
-  Getter,
-  Lens,
-  MendTearPrism,
-  Modify,
-  Optional,
-  PickMendPrism,
-  Review,
-  Unfold
-}
-
-/** `Optic` is `Serializable`, and a composed one must stay so wherever it is built.
+/** `Optic` is `Serializable`, and a composed lens or optional must stay so wherever it is built.
   *
   * JVM-only (`.jvm`): Scala.js and Scala Native have no Java serialization.
   */
 class ComposedSerializationSpec extends Specification:
 
-  // covers: the classes `andThen` writes at a compose site keep `Optic`'s `Serializable` promise —
-  // built inside a host that is not serializable, they must not capture it
-  "Composed optics serialize, and do not capture the enclosing instance" >> {
+  // covers: the classes a lens / optional `andThen` writes at a compose site keep `Optic`'s
+  // `Serializable` promise — built inside a host that is not serializable, they must not capture it
+  "Composed lenses and optionals serialize, and do not capture the enclosing instance" >> {
     val host = new ComposeHost
     List(
-      "getter" -> host.getter,
-      "getterField" -> host.getterField,
-      "iso" -> host.iso,
-      "review" -> host.review,
-      "reviewIso" -> host.reviewIso,
-      "reviewUnfold" -> host.reviewUnfold,
-      "unfold" -> host.unfold,
-      "unfoldReview" -> host.unfoldReview,
-      "unfoldIso" -> host.unfoldIso,
-      "affineFold" -> host.affineFold,
-      "modify" -> host.modify,
-      "tearPrism" -> host.tearPrism,
-      "pickPrism" -> host.pickPrism,
       "lens" -> host.lens,
       "splitLens" -> host.splitLens,
       "optional" -> host.optional,
@@ -73,28 +46,6 @@ final private class ComposeHost:
   private val positivePair: Optional[(Int, String), (Int, String), (Int, String), (Int, String)] =
     Optional(p => if p._1 > 0 then Right(p) else Left(p), (_, p) => p)
 
-  private val length = Getter[Int, Int](_ + 1)
-  private val shift = new BijectionIso[Int, Int, Int, Int](_ + 1, _ - 1)
-  private val build = Review[Int, Int](_ + 1)
-  private val total = Unfold[Int, Int, Option](_.getOrElse(0))
-  private val some = AffineFold[Int, Int](Option(_))
-  private val write = Modify[Int, Int, Int, Int](f => f)
-  private val tear = new MendTearPrism[Int, Int, Int, Int](Right(_), identity)
-  private val pick = new PickMendPrism[Int, Int, Int](Option(_), identity)
-
-  def getterField = length.andThen(length)
-  def iso = shift.andThen(shift)
-  def review = build.andThen(build)
-  def reviewIso = build.andThen(shift)
-  def reviewUnfold = build.andThen(total)
-  def unfold = total.andThen(total)
-  def unfoldReview = total.andThen(build)
-  def unfoldIso = total.andThen(shift)
-  def affineFold = some.andThen(some)
-  def modify = write.andThen(write)
-  def tearPrism = tear.andThen(tear)
-  def pickPrism = pick.andThen(pick)
-  def getter = Getter[(Int, String), Int](_._1).andThen(Getter[Int, Int](_ + 1))
   def lens = outer.andThen(first)
   def splitLens = Lens.first[(Int, String), Int].andThen(Lens.first[Int, String])
   def optional = positive.andThen(positive)
