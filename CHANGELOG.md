@@ -14,6 +14,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   last must be a case class; past an `Option`, a collection or an enum, compose with `.andThen` as
   before.
 
+### Changed
+
+- **Fused compositions are classes of their own, not closures in a shared one.**
+  `Getter ∘ Getter`, `Lens ∘ Lens` (hand-written and macro-derived) and every
+  composition that lands in an `Optional` now override `get` / `modifyAt`
+  directly. Before, each level of a chain called its read through one shared,
+  megamorphic call site, and the closure layers of a composed `Optional` ran past
+  C2's inline depth, so temporaries reached the heap. JMH, 3 forks, against 2.1.1:
+  modifying through a composed lens 12.0 → 3.3 ns at depth 1 and 78.7 → 43.9 ns at
+  depth 6, same B/op; `OptionalBench.eoModify_firstQty` 19.9 → 8.9 ns and
+  160 → 104 B/op, what the hand-written version allocates. Building a composed
+  lens costs more, once: 72 → 80 B at depth 1, 352 → 480 B at depth 6. Each
+  `andThen` call site now compiles to a class. `Getter` is no longer `final`.
+  Recompile to get the lens, getter and `Optional ∘ Optional` part: those
+  `andThen`s are `inline`.
+
 ### Fixed
 
 - **`lens`, `plate`, `Basis.derived` and `Basis.traverse` take a case with more than one parameter
@@ -26,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `private` or `private[lib]` field is carried over as `copy` carries it.
   Where a class has no generated `_N` (compiled by Scala 2, or declaring its own), an
   inaccessible field is an `edit:` error naming the class and the field.
+
+- **A composed optic no longer captures the class it is built in** when the inner
+  optic is a field of that class. `outer.andThen(inner)` kept a reference to the
+  whole host, so the optic failed to serialize when the host was not
+  `Serializable`.
 
 ## [2.1.1] - 2026-12-17
 

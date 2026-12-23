@@ -1,6 +1,8 @@
 package dev.constructive.eo
 package optics
 
+import scala.annotation.nowarn
+
 import cats.Functor
 
 import data.{Affine, Conditional}
@@ -137,19 +139,22 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
     * resolution picks this when both sides are statically `GetReplaceLens`; for mixed-shape
     * composition the inherited generic `Optic.andThen` fires.
     *
-    * `inline` so each compose site splices its own `get` / `enplace` lambdas (distinct synthetic
-    * methods per level). A plain `def` shares one `andThen$$anonfun$*` across a depth-N chain, so
-    * C2 reads the `.get` / `.enplace` cascade as recursion and caps inlining at
-    * `MaxRecursiveInlineLevel`, leaving the deep tail as virtual `Function1.apply` — the same
-    * same-bytecode trap fixed on [[Getter.andThen]]. This is the recursive composer, so it's the
-    * one that matters for deep chains; the terminal mixed-carrier overloads below fire once and
-    * stay plain `def` to avoid duplicating their larger bodies.
+    * `inline`, and an anonymous subclass overriding [[get]] and [[modifyAt]], so each level of a
+    * deep chain has bodies of its own instead of sharing the base class's — see [[Getter.andThen]]
+    * for the C2 limits behind it. This is the recursive composer, so it's the one that matters for
+    * deep chains; the terminal mixed-carrier overloads below fire once and stay plain `def` to
+    * avoid duplicating their larger bodies.
     */
+  @nowarn("id=E197") // one class per compose site is the point
   inline def andThen[C, D](inner: PLens[A, B, C, D]): GetReplaceLens[S, T, C, D] =
-    new GetReplaceLens(
-      read = s => inner.get(get(s)),
-      enplace = (s, d) => enplace(s, inner.enplace(get(s), d)),
-    )
+    val outer = this
+    val next = inner
+    new GetReplaceLens[S, T, C, D](
+      read = s => next.get(outer.get(s)),
+      enplace = (s, d) => outer.enplace(s, next.enplace(outer.get(s), d)),
+    ):
+      override def get(s: S): C = next.get(outer.get(s))
+      override def modifyAt(s: S, f: C => D): T = outer.enplace(s, next.modifyAt(outer.get(s), f))
 
   /** Fused `Lens.andThen(Iso)` — collapses the iso into the lens's shape; skips the
     * `Composer[Direct, Tuple2]` hop.
@@ -164,11 +169,11 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
     * cross-carrier `Morph.bothViaAffine`.
     */
   def andThen[C, D](inner: MendTearPrism[A, B, C, D]): Optional[S, T, C, D] =
-    Optional.fused(
-      getOrModify = s => Optional.liftMiss(inner.tear(get(s)))(b => enplace(s, b)),
-      modify = (s, f) => enplace(s, inner.modify(f)(get(s))),
-      to = s => Optional.tearTo(inner.tear(get(s)))(enplace(s, _), s),
-      rebuild = (s, d) => enplace(s, inner.mend(d)),
+    Optional.composed(
+      read = s => Optional.liftMiss(inner.tear(get(s)))(b => enplace(s, b)),
+      write = (s, f) => enplace(s, inner.modify(f)(get(s))),
+      keep = s => Optional.tearTo(inner.tear(get(s)))(enplace(s, _), s),
+      restore = (s, d) => enplace(s, inner.mend(d)),
     )
 
   /** Fused `Lens.andThen(Prism)` — Option-fast-path inner (PickMend). Mono inner required for type
@@ -177,30 +182,30 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
   def andThen[C, D](inner: PickMendPrism[A, C, D])(using
       ev: A =:= B
   ): Optional[S, T, C, D] =
-    Optional.fused(
-      getOrModify = s =>
+    Optional.composed(
+      read = s =>
         val a = get(s)
         Optional.pickOr(inner.pick(a))(enplace(s, ev(a)))
       ,
-      modify = (s, f) =>
+      write = (s, f) =>
         val a = get(s)
         inner.pick(a) match
           case Some(c) => enplace(s, ev(inner.mend(f(c))))
           case None    => enplace(s, ev(a)),
-      to = s =>
+      keep = s =>
         val a = get(s)
         Optional.pickTo(inner.pick(a))(enplace(s, ev(a)), s)
       ,
-      rebuild = (s, d) => enplace(s, ev(inner.mend(d))),
+      restore = (s, d) => enplace(s, ev(inner.mend(d))),
     )
 
   /** Fused `Lens.andThen(Optional)` — outer always hits, inner may miss. Result is `Optional`. */
   def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, T, C, D] =
-    Optional.fused(
-      getOrModify = s => Optional.liftMiss(inner.getOrModify(get(s)))(b => enplace(s, b)),
-      modify = (s, f) => enplace(s, inner.modifyAt(get(s), f)),
-      to = s => Optional.liftTo(inner, get(s))(enplace(s, _), (s, _)),
-      rebuild = (m, d) => enplace(m._1, inner.rebuild(m._2, d)),
+    Optional.composed(
+      read = s => Optional.liftMiss(inner.getOrModify(get(s)))(b => enplace(s, b)),
+      write = (s, f) => enplace(s, inner.modifyAt(get(s), f)),
+      keep = s => Optional.liftTo(inner, get(s))(enplace(s, _), (s, _)),
+      restore = (m, d) => enplace(m._1, inner.rebuild(m._2, d)),
     )
 
   /** `.conditional[E]` implied (see [[SingleFocus]]): the fused `andThen(Optional)` above, on this
@@ -252,21 +257,28 @@ class SplitCombineLens[S, T, A, B, XA](
     * (`lens[Person](_.address).andThen(lens[Address](_.street))`) compose into another concrete
     * class: the composite keeps the fused read / write paths AND the capability mixins (CanGet /
     * CanModifyP / CanFold) that let it be passed as evidence directly. `inline` so each compose
-    * site splices distinct lambdas per level — the same C2 recursive-inline-cap dodge as
-    * [[GetReplaceLens.andThen]].
+    * site gets its own [[get]] and [[modifyAt]] bodies, as in [[Getter.andThen]]; the write hands
+    * the inner its half of the split directly, so it pairs no leftovers.
     */
+  @nowarn("id=E197") // one class per compose site is the point
   inline def andThen[C, D, XI](
       inner: SplitCombineLens[A, B, C, D, XI]
   ): SplitCombineLens[S, T, C, D, (XA, XI)] =
-    new SplitCombineLens(
-      read = s => inner.get(get(s)),
+    val outer = this
+    val next = inner
+    new SplitCombineLens[S, T, C, D, (XA, XI)](
+      read = s => next.get(outer.get(s)),
       split = s =>
-        val (xa, a) = split(s)
-        val (xi, c) = inner.split(a)
+        val (xa, a) = outer.split(s)
+        val (xi, c) = next.split(a)
         ((xa, xi), c)
       ,
-      combine = (x, d) => combine(x._1, inner.combine(x._2, d)),
-    )
+      combine = (x, d) => outer.combine(x._1, next.combine(x._2, d)),
+    ):
+      override def modifyAt(s: S, f: C => D): T =
+        val p = outer.split(s)
+        outer.combine(p._1, next.modifyAt(p._2, f))
+      override def get(s: S): C = next.get(outer.get(s))
 
 /** Monomorphic split-combine lens (`S = T`, `A = B`). The matched source / target lets the `to`
   * splitter double as the `T => (X, A)` evidence the mutation extensions need, so `place` /

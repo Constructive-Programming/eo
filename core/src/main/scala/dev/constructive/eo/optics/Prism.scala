@@ -253,20 +253,20 @@ final class MendTearPrism[S, T, A, B](
 
   /** Fused `Prism.andThen(Lens)` — prism may miss, lens focuses on hit. Result is `Optional`. */
   def andThen[C, D](inner: PLens[A, B, C, D]): Optional[S, T, C, D] =
-    Optional.fused(
-      getOrModify = s => tear(s).map(inner.get),
-      modify = modifyThrough(inner.modifyAt),
-      to = s => toTear(s)(a => new Affine.Hit(a, inner.get(a))),
-      rebuild = (a, d) => mend(inner.enplace(a, d)),
+    Optional.composed(
+      read = s => tear(s).map(inner.get),
+      write = modifyThrough(inner.modifyAt),
+      keep = s => toTear(s)(a => new Affine.Hit(a, inner.get(a))),
+      restore = (a, d) => mend(inner.enplace(a, d)),
     )
 
   /** Fused `Prism.andThen(Optional)` — nested partial focuses. */
   def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, T, C, D] =
-    Optional.fused(
-      getOrModify = s => readTear(s)(a => Optional.liftMiss(inner.getOrModify(a))(mend)),
-      modify = modifyThrough(inner.modifyAt),
-      to = s => toTear(s)(Optional.liftThrough(inner, _)(mend)),
-      rebuild = (mi, d) => mend(inner.rebuild(mi, d)),
+    Optional.composed(
+      read = s => readTear(s)(a => Optional.liftMiss(inner.getOrModify(a))(mend)),
+      write = modifyThrough(inner.modifyAt),
+      keep = s => toTear(s)(Optional.liftThrough(inner, _)(mend)),
+      restore = (mi, d) => mend(inner.rebuild(mi, d)),
     )
 
 /** Concrete Optic subclass for the `Option`-shaped Prism (`Prism.optional` / `Prism.pOptional`).
@@ -366,21 +366,21 @@ final class PickMendPrism[S, A, B](
   private inline def thenOptional[B2, T2 >: S, C, D](inner: Optional[A, B2, C, D])(
       inline back: B2 => T2
   ): Optional[S, T2, C, D] =
-    Optional.fused(
-      getOrModify =
+    Optional.composed(
+      read =
         s => onPick[Either[T2, C]](s)(Left(_))(a => Optional.liftMiss(inner.getOrModify(a))(back)),
-      modify = (s, f) => onPick[T2](s)(identity)(a => back(inner.modifyAt(a, f))),
-      to = s => toPick[T2, inner.M, C](s)(Optional.liftThrough(inner, _)(back)),
-      rebuild = (mi, d) => back(inner.rebuild(mi, d)),
+      write = (s, f) => onPick[T2](s)(identity)(a => back(inner.modifyAt(a, f))),
+      keep = s => toPick[T2, inner.M, C](s)(Optional.liftThrough(inner, _)(back)),
+      restore = (mi, d) => back(inner.rebuild(mi, d)),
     )
 
   /** Fused `PickMend.andThen(Lens)` — the `MendTearPrism.andThen(inner: PLens)` twin: the write
     * rebuilds from the picked `A` rather than picking again.
     */
   def andThen[C, D](inner: PLens[A, B, C, D]): Optional[S, S, C, D] =
-    Optional.fused(
-      getOrModify = s => onPick[Either[S, C]](s)(Left(_))(a => Right(inner.get(a))),
-      modify = (s, f) => onPick(s)(identity)(a => mend(inner.modifyAt(a, f))),
-      to = s => toPick[S, A, C](s)(a => new Affine.Hit(a, inner.get(a))),
-      rebuild = (a, d) => mend(inner.enplace(a, d)),
+    Optional.composed(
+      read = s => onPick[Either[S, C]](s)(Left(_))(a => Right(inner.get(a))),
+      write = (s, f) => onPick(s)(identity)(a => mend(inner.modifyAt(a, f))),
+      keep = s => toPick[S, A, C](s)(a => new Affine.Hit(a, inner.get(a))),
+      restore = (a, d) => mend(inner.enplace(a, d)),
     )
