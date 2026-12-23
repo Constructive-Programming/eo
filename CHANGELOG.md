@@ -36,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without composing them (the `_mixed` rows): 5.5 → 1.8, 5.2 → 3.0 and 8.1 → 5.1 ns.
   B/op is unchanged. Recompile to get it.
 
+- **`Prism ∘ Prism` holds the prisms' functions directly** and no longer goes
+  through `Option.flatMap`. JMH, 3 forks, against 2.1.1, six prisms deep:
+  `Prism.optional` chains `getOption` 20.4 → 10.3 ns and 96 → 48 B/op, `modify`
+  26.8 → 17.2 ns and 216 → 152 B/op; `Prism.apply` chains `getOption` 13.9 → 10.3 ns
+  and 64 → 48 B/op, `modify` 23.9 → 16.6 ns and 168 → 152 B/op. Recompile to get it.
+
 ### Fixed
 
 - **`lens`, `plate`, `Basis.derived` and `Basis.traverse` take a case with more than one parameter

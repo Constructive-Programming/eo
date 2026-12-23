@@ -104,6 +104,37 @@ class PrismBench extends JmhDefaults:
   @Benchmark def eoRightReverseGet: Either[String, Int] = eoRight.reverseGet(raw)
   @Benchmark def mRightReverseGet: Either[String, Int] = mRight.reverseGet(raw)
 
+  // ---- Composition depth: six prisms, both eo classes ---------------
+
+  import NestedOptics.*
+
+  private val hit6 = nested6(1)
+  private val miss6 = nested6(0)
+
+  private def nested6(value: Int): Nested6 =
+    Nested6(Nested5(Nested4(Nested3(Nested2(Nested1(leaf.copy(value = value)))))))
+
+  private val bump: Nested0 => Nested0 = n => n.copy(value = n.value + 1)
+
+  private val eoPick6 = eoP6.andThen(eoP5).andThen(eoP4).andThen(eoP3).andThen(eoP2).andThen(eoP1)
+  private val eoTear6 = eoT6.andThen(eoT5).andThen(eoT4).andThen(eoT3).andThen(eoT2).andThen(eoT1)
+  private val mPrism6 = mP6.andThen(mP5).andThen(mP4).andThen(mP3).andThen(mP2).andThen(mP1)
+
+  @Benchmark def eoGetOption_6: Option[Nested0] = eoPick6.getOption(hit6)
+  @Benchmark def eoGetOptionMiss_6: Option[Nested0] = eoPick6.getOption(miss6)
+  @Benchmark def eoModify_6: Nested6 = eoPick6.modify(bump)(hit6)
+  @Benchmark def eoReverseGet_6: Nested6 = eoPick6.reverseGet(leaf)
+
+  @Benchmark def eoTearGetOption_6: Option[Nested0] = eoTear6.getOption(hit6)
+  @Benchmark def eoTearGetOptionMiss_6: Option[Nested0] = eoTear6.getOption(miss6)
+  @Benchmark def eoTearModify_6: Nested6 = eoTear6.modify(bump)(hit6)
+  @Benchmark def eoTearReverseGet_6: Nested6 = eoTear6.reverseGet(leaf)
+
+  @Benchmark def mGetOption_6: Option[Nested0] = mPrism6.getOption(hit6)
+  @Benchmark def mGetOptionMiss_6: Option[Nested0] = mPrism6.getOption(miss6)
+  @Benchmark def mModify_6: Nested6 = mPrism6.modify(bump)(hit6)
+  @Benchmark def mReverseGet_6: Nested6 = mPrism6.reverseGet(leaf)
+
 /** Iso.get / Iso.reverseGet on `Address <-> (String, String, String, String)`.
   *
   * A product-to-product isomorphism over the canonical [[Address]] is a more honest benchmark than

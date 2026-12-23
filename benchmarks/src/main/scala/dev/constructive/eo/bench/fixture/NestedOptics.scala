@@ -2,7 +2,7 @@ package dev.constructive.eo
 package bench
 package fixture
 
-import monocle.Iso as MIso
+import monocle.{Iso as MIso, Prism as MPrism}
 
 import optics.{
   Getter as EoGetter,
@@ -10,6 +10,7 @@ import optics.{
   Lens as EoLens,
   Modify as EoModify,
   Optional as EoOptional,
+  Prism as EoPrism,
   Review as EoReview
 }
 
@@ -126,6 +127,33 @@ object NestedOptics:
   val mI4 = MIso[Nested4, Nested3](_.n)(Nested4(_))
   val mI5 = MIso[Nested5, Nested4](_.n)(Nested5(_))
   val mI6 = MIso[Nested6, Nested5](_.n)(Nested6(_))
+
+  // ---- Per-level Prisms, all hits but the innermost, which wants a positive leaf value
+  //
+  // `eoP*` read through an `Option` (`PickMendPrism`), `eoT*` through an `Either` (`MendTearPrism`).
+
+  private def positive(x: Nested1): Option[Nested0] = Option.when(x.n.value > 0)(x.n)
+
+  val eoP1 = EoPrism.optional[Nested1, Nested0](positive, Nested1(_))
+  val eoP2 = EoPrism.optional[Nested2, Nested1](x => Some(x.n), Nested2(_))
+  val eoP3 = EoPrism.optional[Nested3, Nested2](x => Some(x.n), Nested3(_))
+  val eoP4 = EoPrism.optional[Nested4, Nested3](x => Some(x.n), Nested4(_))
+  val eoP5 = EoPrism.optional[Nested5, Nested4](x => Some(x.n), Nested5(_))
+  val eoP6 = EoPrism.optional[Nested6, Nested5](x => Some(x.n), Nested6(_))
+
+  val eoT1 = EoPrism[Nested1, Nested0](x => positive(x).toRight(x), Nested1(_))
+  val eoT2 = EoPrism[Nested2, Nested1](x => Right(x.n), Nested2(_))
+  val eoT3 = EoPrism[Nested3, Nested2](x => Right(x.n), Nested3(_))
+  val eoT4 = EoPrism[Nested4, Nested3](x => Right(x.n), Nested4(_))
+  val eoT5 = EoPrism[Nested5, Nested4](x => Right(x.n), Nested5(_))
+  val eoT6 = EoPrism[Nested6, Nested5](x => Right(x.n), Nested6(_))
+
+  val mP1 = MPrism[Nested1, Nested0](positive)(Nested1(_))
+  val mP2 = MPrism[Nested2, Nested1](x => Some(x.n))(Nested2(_))
+  val mP3 = MPrism[Nested3, Nested2](x => Some(x.n))(Nested3(_))
+  val mP4 = MPrism[Nested4, Nested3](x => Some(x.n))(Nested4(_))
+  val mP5 = MPrism[Nested5, Nested4](x => Some(x.n))(Nested5(_))
+  val mP6 = MPrism[Nested6, Nested5](x => Some(x.n))(Nested6(_))
 
   // ---- Per-level EO Modify optics (ModifyF carrier) ---------------
 
