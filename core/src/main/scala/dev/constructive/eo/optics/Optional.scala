@@ -83,10 +83,7 @@ object Optional:
 
     def to(s: S): Affine[X, A] = o.to(s).asInstanceOf[Affine[X, A]]
 
-    def getOrModify(s: S): Either[Conditional[E, T], A] =
-      to(s) match
-        case h: Affine.Hit[X, A] => Right(h.b)
-        case m: Affine.Miss[X]   => Left(m.fst)
+    def getOrModify(s: S): Either[Conditional[E, T], A] = hitOrMiss(to(s))
 
     def rebuild(m: Any, b: Conditional[E, B]): Conditional[E, T] =
       Conditional.rebuildWith(b)(v => o.from(new Affine.Hit[o.X, B](m.asInstanceOf[Snd[o.X]], v)))
@@ -123,7 +120,6 @@ object Optional:
     */
   private[optics] def ofPrism[S, T, A, B](p: MendTearPrism[S, T, A, B]): Optional[S, T, A, B] =
     composed(
-      read = p.tear,
       write = (s, f) => p.modify(f)(s),
       keep = s => tearTo(p.tear(s))(identity, ()),
       restore = (_, b) => p.mend(b),
@@ -188,6 +184,12 @@ object Optional:
     def to(s: S): Affine[X, A] = keep(s)
     def rebuild(m: M0, b: B): T = restore(m, b)
     override def modifyAt(s: S, f: A => B): T = write(s, f)
+
+  /** A carrier read as a plain one: the hit's intermediate is dropped. */
+  private[optics] inline def hitOrMiss[T, M, A](read: Affine[(T, M), A]): Either[T, A] =
+    read match
+      case h: Affine.Hit[(T, M), A] => Right(h.b)
+      case m: Affine.Miss[(T, M)]   => Left(m.fst)
 
   /** An inner read's miss leftover `b`, lifted into the outer's `T` by `back`; a hit passes
     * through. The read side of every fused composition whose inner may miss. `inline` with an
@@ -263,30 +265,33 @@ object Optional:
       extends Optional[S, T, A, B]:
     type M = M0
 
-  /** Build a fused composition from its four single-tear operations, as a class of its own per
+  /** Build a fused composition from its three single-tear operations, as a class of its own per
     * composing overload: each lambda is `inline`, so it becomes the method's body. Holding them as
     * closures instead cost every level two or three more frames of C2's `MaxInlineLevel` (15); past
     * it the constructors stop inlining and the read's temporaries (`Right`, the closures) reach the
     * heap (`OptionalBench.eoModify_firstQty`: 160 B/op against 104 by hand).
+    *
+    * The read is `keep` without its intermediate, which the JIT removes: a read kernel of its own
+    * saves nothing (`OptionalBench.eoGetOption_chain`). `write` does pay for itself: derived from
+    * `keep` too, `eoModify_firstQty` allocates 128 B/op.
     */
   @nowarn("id=E197") // one class per composing overload is the point
   private[optics] inline def composed[S, T, A, B, M0](
-      inline read: S => Either[T, A],
       inline write: (S, A => B) => T,
       inline keep: S => Affine[(T, M0), A],
       inline restore: (M0, B) => T,
   ): Optional[S, T, A, B] =
     new Composed[S, T, A, B, M0]:
-      def getOrModify(s: S): Either[T, A] = read(s)
       def to(s: S): Affine[X, A] = keep(s)
       def rebuild(m: M0, b: B): T = restore(m, b)
+      def getOrModify(s: S): Either[T, A] = hitOrMiss(keep(s))
       override def modifyAt(s: S, f: A => B): T = write(s, f)
 
 /** The conditionally-present single-focus optic over the `Affine` carrier. Every operation tears
-  * the source ONCE: [[getOrModify]] / [[getOption]] / [[foldMap]] read without building anything a
-  * write would need, [[modify]] / `replace` tear once and rebuild from what they tore, and the
-  * carrier pair [[to]] / [[from]] keeps what the read computed — the existential intermediate [[M]]
-  * — so a generic write through `to` / `from` never tears `S` a second time either.
+  * the source ONCE: [[getOrModify]] / [[getOption]] / [[foldMap]] read and drop what only a write
+  * would need, [[modify]] / `replace` tear once and rebuild from what they tore, and the carrier
+  * pair [[to]] / [[from]] keeps what the read computed — the existential intermediate [[M]] — so a
+  * generic write through `to` / `from` never tears `S` a second time either.
   *
   * The implementations are all private, and each keeps that rule — no write re-reads `S`:
   *
@@ -375,10 +380,6 @@ sealed abstract class Optional[S, T, A, B]
       case m: Affine.Miss[X]   => miss(m.fst)
       case h: Affine.Hit[X, A] => hit(h.snd, h.b)
 
-  /** `foldHit` for the composite's read: a miss is its `Left`. */
-  private[optics] inline def readHit[C](s: S)(inline hit: (M, A) => Either[T, C]): Either[T, C] =
-    foldHit[Either[T, C]](s)(Left(_))(hit)
-
   /** `foldHit` for the composite's carrier read: a miss stays a miss. */
   private[optics] inline def toHit[M2, C](s: S)(
       inline hit: (M, A) => Affine[(T, M2), C]
@@ -403,8 +404,6 @@ sealed abstract class Optional[S, T, A, B]
     val outer = this
     val next = inner
     Optional.composed(
-      read = s =>
-        outer.readHit(s)((m, a) => Optional.liftMiss(next.getOrModify(a))(outer.rebuild(m, _))),
       write = (s, f) => outer.modifyAt(s, a => next.modifyAt(a, f)),
       keep = s => outer.toHit(s)((m, a) => Optional.liftTo(next, a)(outer.rebuild(m, _), (m, _))),
       restore = (m, d) => outer.rebuild(m._1, next.rebuild(m._2, d)),
@@ -415,7 +414,6 @@ sealed abstract class Optional[S, T, A, B]
     */
   def andThen[C, D](inner: PLens[A, B, C, D]): Optional[S, T, C, D] =
     Optional.composed(
-      read = s => getOrModify(s).map(inner.get),
       write = (s, f) => modifyAt(s, inner.modifyAt(_, f)),
       keep = s => toHit(s)((m, a) => new Affine.Hit((m, a), inner.get(a))),
       restore = (m, d) => rebuild(m._1, inner.enplace(m._2, d)),
@@ -426,7 +424,6 @@ sealed abstract class Optional[S, T, A, B]
     */
   def andThen[C, D](inner: MendTearPrism[A, B, C, D]): Optional[S, T, C, D] =
     Optional.composed(
-      read = s => readHit(s)((m, a) => Optional.liftMiss(inner.tear(a))(rebuild(m, _))),
       write = (s, f) => modifyAt(s, inner.modify(f)),
       keep = s => toHit(s)((m, a) => Optional.tearTo(inner.tear(a))(rebuild(m, _), m)),
       restore = (m, d) => rebuild(m, inner.mend(d)),
@@ -439,7 +436,6 @@ sealed abstract class Optional[S, T, A, B]
     */
   def andThen[C, D](inner: PickMendPrism[A, C, D])(using ev: A =:= B): Optional[S, T, C, D] =
     Optional.composed(
-      read = s => readHit(s)((m, a) => Optional.pickOr(inner.pick(a))(rebuild(m, ev(a)))),
       write = (s, f) =>
         modifyAt(
           s,
@@ -455,7 +451,6 @@ sealed abstract class Optional[S, T, A, B]
   /** Fused `Optional.andThen(Iso)` — iso is transparent; threads through the Optional's shape. */
   def andThen[C, D](inner: BijectionIso[A, B, C, D]): Optional[S, T, C, D] =
     Optional.composed(
-      read = s => getOrModify(s).map(inner.get),
       write = (s, f) => modifyAt(s, a => inner.reverseGet(f(inner.get(a)))),
       keep = s => toHit(s)((m, a) => new Affine.Hit(m, inner.get(a))),
       restore = (m, d) => rebuild(m, inner.reverseGet(d)),
@@ -467,10 +462,6 @@ sealed abstract class Optional[S, T, A, B]
     */
   private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
     Optional.composed(
-      read = s =>
-        foldHit[Either[Conditional[E, T], C]](s)(Left(_))((m, a) =>
-          Optional.liftMiss(inner.getOrModify(a))(Conditional.rebuildWith(_)(rebuild(m, _)))
-        ),
       write = (s, f) =>
         foldHit[Conditional[E, T]](s)(identity)((m, a) =>
           Conditional.rebuildWith(inner.modifyAt(a, f))(rebuild(m, _))

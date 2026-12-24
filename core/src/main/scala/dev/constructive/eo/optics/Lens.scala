@@ -170,7 +170,6 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
     */
   def andThen[C, D](inner: MendTearPrism[A, B, C, D]): Optional[S, T, C, D] =
     Optional.composed(
-      read = s => Optional.liftMiss(inner.tear(get(s)))(b => enplace(s, b)),
       write = (s, f) => enplace(s, inner.modify(f)(get(s))),
       keep = s => Optional.tearTo(inner.tear(get(s)))(enplace(s, _), s),
       restore = (s, d) => enplace(s, inner.mend(d)),
@@ -183,10 +182,6 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
       ev: A =:= B
   ): Optional[S, T, C, D] =
     Optional.composed(
-      read = s =>
-        val a = get(s)
-        Optional.pickOr(inner.pick(a))(enplace(s, ev(a)))
-      ,
       write = (s, f) =>
         val a = get(s)
         inner.pick(a) match
@@ -202,7 +197,6 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
   /** Fused `Lens.andThen(Optional)` — outer always hits, inner may miss. Result is `Optional`. */
   def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, T, C, D] =
     Optional.composed(
-      read = s => Optional.liftMiss(inner.getOrModify(get(s)))(b => enplace(s, b)),
       write = (s, f) => enplace(s, inner.modifyAt(get(s), f)),
       keep = s => Optional.liftTo(inner, get(s))(enplace(s, _), (s, _)),
       restore = (m, d) => enplace(m._1, inner.rebuild(m._2, d)),

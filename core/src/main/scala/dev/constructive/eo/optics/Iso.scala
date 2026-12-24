@@ -122,7 +122,6 @@ final class BijectionIso[S, T, A, B](
   /** Fused `Iso.andThen(Optional)` — iso is transparent; result is `Optional`. */
   def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, T, C, D] =
     Optional.composed(
-      read = s => Optional.liftMiss(inner.getOrModify(get(s)))(reverseGet),
       write = (s, f) => reverseGet(inner.modifyAt(get(s), f)),
       keep = s => Optional.liftThrough(inner, get(s))(reverseGet),
       restore = (mi, d) => reverseGet(inner.rebuild(mi, d)),
