@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`edit` compiles on a class with a field the call site cannot access** (#227). The fields an
+  edit does not change are read by the case class's own `_1`, `_2`, … instead of by name, so a
+  `private` or `private[lib]` field is carried over as `copy` carries it.
+
 ## [2.1.1] - 2026-12-17
 
 Adds the opt-in `eo-edit` module and fixes the pure heap engine's deep-run allocation/retention

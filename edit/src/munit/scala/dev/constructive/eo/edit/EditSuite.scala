@@ -95,6 +95,14 @@ class EditSuite extends munit.FunSuite:
     assertEquals(out, Shape.Circle(2.0))
   }
 
+  test("a field the call site cannot access is carried over") {
+    val s = Session.example
+    assertEquals(
+      s.edit(root => root.table.name := "x"),
+      s.copy(table = s.table.copy(name = "x")),
+    )
+  }
+
   test("one construction per update") {
     Rebuilds.count = 0
     val c = Counted("A", PostalAddress("s", ZipCode("z")))

@@ -18,6 +18,18 @@ package object samples:
   final case class Customer(name: String, age: Int, address: PostalAddress)
   final case class Boxed[A](value: A, tag: String)
 
+  /** Fields the suites cannot read (issue #227). */
+  final case class Table[A](
+      name: A,
+      private[samples] val index: Map[String, A],
+      private val at: Int
+  )
+
+  final case class Session(table: Table[String], step: Int)
+
+  object Session:
+    val example: Session = Session(Table("t", Map("a" -> "b"), 7), 1)
+
   final case class Counted(name: String, address: PostalAddress):
     Rebuilds.count += 1
 

@@ -381,14 +381,16 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
                     + s" ${tpe.show}."
                 ),
               )
-              val current = Select.unique(source, param.name)
               children.get(param.name) match
                 case Some(child) =>
+                  val current = Select.unique(source, param.name)
                   fieldExpr(
                     fieldTpe,
                     rebuild(owner, child, fieldTpe, current, prefix :+ param.name),
                   )
-                case None => fieldExpr(fieldTpe, current)
+                case None =>
+                  val field = untouched(tpe, fieldSyms.indexWhere(_.name == param.name), param.name)
+                  fieldExpr(fieldTpe, Select.unique(source, field))
             }
             constructed match
               case Some(expr) => expr.asTerm
@@ -396,6 +398,15 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
                 report.errorAndAbort(
                   s"edit: cannot call the primary constructor of ${tpe.show}."
                 )
+
+  /** The member an untouched field is read by: the case class's own `_1`, `_2`, …, which is public
+    * even where the field is not, so an edit compiles wherever `copy` does (issue #227). A case
+    * class compiled by Scala 2 has none, and one may declare a `_1` of its own: there, the name.
+    */
+  private def untouched(tpe: TypeRepr, index: Int, name: String): String =
+    val accessor = s"_${index + 1}"
+    if tpe.typeSymbol.methodMember(accessor).exists(_.flags.is(Flags.Synthetic)) then accessor
+    else name
 
   private def rebuildPick(
       owner: Symbol,
