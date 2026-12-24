@@ -8,7 +8,7 @@ import cats.data.{Chain, NonEmptyChain}
 import cats.{Applicative, Bitraverse, Eval, Monoid, MonoidK, Traverse}
 
 import compose.Composer
-import data.{Conditional, MultiFocus, MultiFocusK, PSVec}
+import data.{Conditional, DirectModify, MultiFocus, MultiFocusK, PSVec}
 
 /** Concrete family class for `Traversal` — the many-focus optic on the `MultiFocus[PSVec]` carrier.
   * Every constructor in the [[Traversal$]] companion (and [[Each]]) returns this type, so "a
@@ -18,19 +18,14 @@ import data.{Conditional, MultiFocus, MultiFocusK, PSVec}
   * extensions); capability evidence (`CanFold[S, A]`, `CanModify[S, A]`) is served by the derived
   * givens in each capability's companion.
   *
-  * '''Fused `modify` / `replace` / `foldMap`, by measurement''' (JMH `TraversalBench.eoModify`,
-  * size 64, `-prof gc`): the generic extensions summon the PARAMETERIZED `mfFunctor[F: Functor]` /
-  * `mfFold[F: Foldable]` givens — and a parameterized given instantiates per call — plus an extra
-  * capture in the spliced closure shape; together a fixed 40 B/op per operation (4 904 → 4 864 B/op
-  * measured, ±0.001). The members below splice the same logic with the CACHED `PSVec.pSVecFunctor`
-  * / `pSVecFoldable` instances instead. [[modify]] / [[replace]] are `inline` deliberately: each
-  * call site gets its own spliced body, so the `to` / `from` dispatch sites stay per-site
-  * monomorphic across the many subclasses (pEach / selfChildren / fixed-arity / the byte-carried
-  * integration traversals) — a plain `def` here would be ONE shared body accumulating every
-  * subclass's type profile, the megamorphic trap documented on [[Getter]] and [[PickFold]] (a
-  * plain-`def` variant was also measured: it recovers only 16 of the 40 B/op). [[foldMap]] is the
-  * deliberate exception — a virtual `def` the constructors override with STREAMING folds that skip
-  * `to(s)`'s focus-vector build entirely; see its scaladoc.
+  * '''Writes and folds do not touch the carrier.''' [[modify]] / [[replace]] go through
+  * [[modifyAt]] and [[foldMap]] is overridden by the leaf constructors: [[Traversal.pEach]] maps
+  * and folds its container directly, and a composition modifies through its outer optic's
+  * `modifyAt` with the inner's as the function, so no focus vector or reassembly context is built
+  * (`PowerSeriesNestedBench`, size 64: 7 608 B/op against 7 512 by hand, 14 569 through the
+  * carrier). `to` / `from` serve `modifyF`, composed folds and generic consumers. One shared class
+  * for every composition is enough: a class per `andThen` overload measured the same B/op and no
+  * better ns/op, also with four different inners in one method (`TraversalBench.eoModify_mixed`).
   *
   * Each instance keeps its own existential `X` (the reassembly context: the original container for
   * [[Traversal.pEach]], the node for [[Traversal.selfChildren]], `Unit` for the fixed-arity
@@ -40,20 +35,25 @@ import data.{Conditional, MultiFocus, MultiFocusK, PSVec}
   * eo-circe's `JsonTraversal` is NOT a subtype — its surface is a bespoke
   * `Ior[Chain[JsonFailure], _]`-accumulating one, not the `MultiFocus[PSVec]` carrier.
   */
-abstract class Traversal[S, T, A, B] extends Optic[S, T, A, B, MultiFocus[PSVec]]:
+abstract class Traversal[S, T, A, B]
+    extends Optic[S, T, A, B, MultiFocus[PSVec]],
+      CanModifyP[S, T, A, B],
+      DirectModify[S, T, A, B]:
 
-  /** Fused `modify` — same logic as the generic extension, with the cached `pSVecFunctor` in place
-    * of the per-call `mfFunctor[PSVec]` given instantiation (−40 B/op with [[replace]] /
-    * [[foldMap]]'s sibling savings; see the class scaladoc). `inline` so each call site splices its
-    * own copy — per-site monomorphic `to` / `from` dispatch.
+  /** Rewrite every focus. `inline`, like the other optics' `modify`: a full application
+    * `t.modify(f)(s)` is one [[modifyAt]] call and builds no `S => T`.
     */
-  inline def modify(f: A => B): S => T =
-    s =>
-      val mf = to(s)
-      from(MultiFocus(mf.context, PSVec.pSVecFunctor.map(mf.foci)(f)))
+  inline def modify(f: A => B): S => T = s => modifyAt(s, f)
+
+  /** The two-argument kernel of [[modify]]. This default goes through the carrier: collect the
+    * foci, map them, rebuild. A traversal that can rewrite its source in one pass overrides it.
+    */
+  def modifyAt(s: S, f: A => B): T =
+    val mf = to(s)
+    from(MultiFocus(mf.context, PSVec.pSVecFunctor.map(mf.foci)(f)))
 
   /** Fused `replace` — constant-function [[modify]]. */
-  inline def replace(b: B): S => T =
+  override inline def replace(b: B): S => T =
     modify(_ => b)
 
   /** Fused `foldMap` — the default folds the focus vector via the cached `pSVecFoldable`, skipping
@@ -160,6 +160,16 @@ abstract class Traversal[S, T, A, B] extends Optic[S, T, A, B, MultiFocus[PSVec]
   * [[Optional.selectReadOnly]]).
   */
 object Traversal:
+
+  /** `o`'s direct modify, or the carrier route for a carrier optic that has none (one lifted by a
+    * `Composer` defined outside eo). `inline`, so each use keeps its own call-site profile.
+    */
+  private[optics] inline def modifyDirect[S, T, A, B](
+      o: Optic[S, T, A, B, MultiFocus[PSVec]]
+  )(s: S, f: A => B): T =
+    o match
+      case d: DirectModify[S, T, A, B] @unchecked => d.modifyAt(s, f)
+      case _                                      => Optic.modify(o)(f)(s)
 
   /** Same-carrier composition into the concrete class — the exact anonymous-`Optic` shape the
     * generic `Optic.andThen` builds over the `mfAssocPSVec` kernel, re-homed under [[Traversal]] so
@@ -339,6 +349,9 @@ final private[optics] class ComposedTraversal[S, T, A, B, C, D, Xo, Xi](
   def to(s: S): MultiFocus[PSVec][X, C] = af.composeTo(s, outer, inner)
   def from(xd: MultiFocus[PSVec][X, D]): T = af.composeFrom(xd, inner, outer)
 
+  override def modifyAt(s: S, f: C => D): T =
+    Traversal.modifyDirect(outer)(s, a => Traversal.modifyDirect(inner)(a, f))
+
 /** The concrete class behind [[Traversal.each]] / [[Traversal.pEach]] — a Traversal over any
   * `Traverse[T]`, with the original container as the reassembly context.
   */
@@ -364,6 +377,19 @@ final private[optics] class TraverseTraversal[T[_]: Traverse, A, B]
           idx += 1
           b
         }
+
+  override def modifyAt(ta: T[A], f: A => B): T[B] =
+    ta match
+      case xs: ArraySeq[A] @unchecked =>
+        // A plain loop: `Traverse[ArraySeq].map` goes through `SeqOps`' megamorphic size call.
+        val out = new Array[AnyRef](xs.length)
+        @tailrec def loop(i: Int): Unit =
+          if i < out.length then
+            out(i) = f(xs(i)).asInstanceOf[AnyRef]
+            loop(i + 1)
+        loop(0)
+        ArraySeq.unsafeWrapArray(out).asInstanceOf[T[B]]
+      case _ => Traverse[T].map(ta)(f)
 
   // Streaming read path: fold the container directly — `to(ta)`'s focus vector (and for the
   // non-ArraySeq shapes, its collect array) exists only to serve `from`, which a fold never

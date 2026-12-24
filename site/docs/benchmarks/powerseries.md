@@ -49,6 +49,11 @@ miss branch carries inherent per-element plumbing). `monocle` is shown for
 reference: eo runs ~1.6–6× faster than it across these sizes, but its scaling on
 the shared runner is uneven (note the jump at 256) and not characterised here.
 
+These series were taken while `modify` still went through the carrier. It now maps the
+containers directly, which roughly halves the allocation: at 64 elements the nested tree takes
+7 608 B/op against 7 512 for the naive code (14 569 before), and the dense Lens chain 1 896
+against 1 848 (3 008 before). `modifyF` and composed folds still use the carrier described below.
+
 Under the hood the carrier pairs an existential leftover with a flat `PSVec`
 focus vector (`Array[AnyRef]` + an `(offset, length)` window), and two internal
 singleton markers (`MultiFocusSingleton` for always-hit Lens morphs,

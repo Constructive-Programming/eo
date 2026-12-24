@@ -7,7 +7,13 @@ import cats.instances.list.given
 import monocle.{Iso as MIso, Prism as MPrism}
 
 import fixture.*
-import optics.{Iso as EoIso, Lens as EoLens, Prism as EoPrism, Traversal as EoTraversal}
+import optics.{
+  Iso as EoIso,
+  Lens as EoLens,
+  Optional as EoOptional,
+  Prism as EoPrism,
+  Traversal as EoTraversal,
+}
 
 /** Lens.get / Lens.replace / Lens.modify on the canonical [[Order]], paired EO vs Monocle.
   *
@@ -167,6 +173,30 @@ class TraversalBench extends JmhDefaults:
 
   @Benchmark def eoModify: List[LineItem] = eoEach.modify(li => li.copy(qty = li.qty + 1))(lines)
   @Benchmark def mModify: List[LineItem] = mEach.modify(li => li.copy(qty = li.qty + 1))(lines)
+
+  // Four compositions with a different inner each (lens, optional, traversal, lens then traversal),
+  // written in one method: the inner `modify` is a megamorphic call unless the JIT gets a copy of it
+  // per composition, which a benchmark of one composition at a time cannot show.
+  private val eoQtys = eoEach.andThen(EoLens[LineItem, Int](_.qty, (l, q) => l.copy(qty = q)))
+
+  private val eoBigQtys = eoEach.andThen(
+    EoOptional[LineItem, LineItem, Int, Int](
+      l => Either.cond(l.qty > 2, l.qty, l),
+      { case (l, q) => l.copy(qty = q) },
+    )
+  )
+
+  private val eoTags = eoEach
+    .andThen(EoLens[LineItem, List[String]](_.tags, (l, t) => l.copy(tags = t)))
+    .andThen(EoTraversal.each[List, String])
+
+  @Benchmark def eoModify_mixed: Any =
+    (
+      eoQtys.modify(_ + 1)(lines),
+      eoBigQtys.modify(_ - 1)(lines),
+      eoTags.modify(_.trim)(lines),
+      eoNested.modify(li => li.copy(qty = li.qty + 1))(nested),
+    )
 
   // Traversal-as-fold: sum `price` through the SAME optic used for writes — the read-only
   // consumption path a user pays when holding one Traversal for both directions (the read-only
