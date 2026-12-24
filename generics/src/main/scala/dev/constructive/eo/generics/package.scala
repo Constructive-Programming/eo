@@ -27,11 +27,14 @@ package object generics:
     * Even at arity 1 the full-cover focus is a 1-field NamedTuple, so
     * `lens[Wrapper](_.value).get(w)` yields `(value = 42)`, not the bare `42`.
     *
-    * Monocle users: this is `GenLens[S](_.field)` / `Focus[S](_.field)`, except nested paths are
-    * compile errors (chain `.andThen`), full cover takes the `GenIso` role, and enum cases work.
+    * One nested path through case classes, `lens[Person](_.address.street)`, gives a
+    * `GetReplaceLens[S, S, A, A]` with a direct read and one constructor call per level on writes.
     *
-    * Selectors must be single-field accessors — nested paths (`_.a.b`), duplicates, and unknown
-    * fields are compile errors.
+    * Monocle users: this is `GenLens[S](_.field)` / `Focus[S](_.a.b)`, except that full cover takes
+    * the `GenIso` role, and enum cases work.
+    *
+    * Among several selectors each must be a single field; duplicates, unknown fields and steps
+    * through something other than a case class are compile errors.
     *
     * The declared `Optic[S, S, ?, ?, ?]` on `PartiallyAppliedLens.apply` is not the type you get:
     * `transparent inline` narrows the result to the concrete `SimpleLens` / `BijectionIso` at each

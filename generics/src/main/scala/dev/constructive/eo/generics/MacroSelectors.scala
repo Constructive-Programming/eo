@@ -83,18 +83,29 @@ object MacroSelectors:
     * `None` so each macro can produce its own "nested paths" message.
     */
   def extractSingleFieldName(using Quotes)(t: quotes.reflect.Term): Option[String] =
+    extractFieldPath(t).collect { case name :: Nil => name }
+
+  /** The selected names of a path `_.a.b.c`, outermost first; `None` when the body is anything but
+    * selections from the lambda parameter.
+    */
+  private[generics] def extractFieldPath(using
+      Quotes
+  )(t: quotes.reflect.Term): Option[List[String]] =
     import quotes.reflect.*
-    def oneHop(body: Term): Option[String] =
+    @tailrec def hops(body: Term, inner: List[String], root: String): Option[List[String]] =
       body match
-        case Inlined(_, _, inner)   => oneHop(inner)
-        case Typed(inner, _)        => oneHop(inner)
-        case Select(Ident(_), name) => Some(name)
-        case _                      => None
+        case Inlined(_, _, term) => hops(term, inner, root)
+        case Typed(term, _)      => hops(term, inner, root)
+        // `_.name.length`: a Java `()` method. Kept as a step, so the caller's error names it.
+        case Apply(term, Nil)                => hops(term, inner, root)
+        case Select(receiver, name)          => hops(receiver, name :: inner, root)
+        case Ident(`root`) if inner.nonEmpty => Some(inner)
+        case _                               => None
     t match
-      case Inlined(_, _, inner) => extractSingleFieldName(inner)
-      case Typed(inner, _)      => extractSingleFieldName(inner)
-      case Lambda(_, body)      => oneHop(body)
-      case _                    => None
+      case Inlined(_, _, inner)       => extractFieldPath(inner)
+      case Typed(inner, _)            => extractFieldPath(inner)
+      case Lambda(param :: Nil, body) => hops(body, Nil, param.name)
+      case _                          => None
 
   /** Reject duplicate field names; aborts on the first duplicate. The `who` tag prefixes the
     * message.

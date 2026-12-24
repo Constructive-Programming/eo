@@ -64,9 +64,11 @@ class MacroErrorSpec extends Specification:
         + " lens[Person](_.name.toUpperCase)"
     ).map(_.message)
     val nonFieldP0Ok =
-      anyMatches(nonFieldP0, "lens[dev.constructive.eo.generics.samples.Person]") &&
-        anyMatches(nonFieldP0, "selector at position 0 must be a single-field accessor") &&
-        anyMatches(nonFieldP0, "Nested paths")
+      anyMatches(
+        nonFieldP0,
+        "lens[dev.constructive.eo.generics.samples.Person](_.name.toUpperCase): cannot select" +
+          " 'toUpperCase'",
+      )
 
     val nonFieldP1 = typeCheckErrors(
       "import dev.constructive.eo.generics.lens; import dev.constructive.eo.generics.samples.Employee;"
@@ -98,19 +100,26 @@ class MacroErrorSpec extends Specification:
         anyMatches(dup2, "positions 0, 2") &&
         anyMatches(dup2, "Each field may appear at most once")
 
-    // `_.inner.count` is a two-step selector chain. `extractFieldName` requires the Select's
-    // receiver to be the lambda parameter (an `Ident`), so a nested chain falls through to the
-    // "single-field accessor" diagnostic that advertises nested-path support as a Future
-    // Considerations item.
+    // A nested path must run through case classes; `inner` is a plain class.
     val nested = typeCheckErrors(
       "import dev.constructive.eo.generics.lens; import dev.constructive.eo.generics.samples.NestedWrapper;"
         + " lens[NestedWrapper](_.inner.count)"
     ).map(_.message)
     val nestedOk =
-      anyMatches(nested, "lens[dev.constructive.eo.generics.samples.NestedWrapper]") &&
-        anyMatches(nested, "selector at position 0 must be a single-field accessor") &&
-        anyMatches(nested, "Nested paths") &&
-        anyMatches(nested, "`_.a.b`")
+      anyMatches(
+        nested,
+        "lens[dev.constructive.eo.generics.samples.NestedWrapper](_.inner.count)"
+      ) &&
+        anyMatches(nested, "NotACaseClass is not a case class") &&
+        anyMatches(nested, "`.andThen`")
+
+    // Selected from something other than the lambda's own parameter.
+    val otherRoot = typeCheckErrors(
+      "import dev.constructive.eo.generics.lens; import dev.constructive.eo.generics.samples.Person;"
+        + " val other = Person(\"o\", 1); lens[Person](_ => other.name)"
+    ).map(_.message)
+    val otherRootOk =
+      anyMatches(otherRoot, "selector at position 0 must be a single-field accessor")
 
     val dup3 = typeCheckErrors(
       "import dev.constructive.eo.generics.lens; import dev.constructive.eo.generics.samples.Employee;"
@@ -126,6 +135,7 @@ class MacroErrorSpec extends Specification:
       .and(unknownOk must beTrue)
       .and(dup2Ok must beTrue)
       .and(nestedOk must beTrue)
+      .and(otherRootOk must beTrue)
       .and(dup3Ok must beTrue)
   }
 
