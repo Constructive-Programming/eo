@@ -177,7 +177,8 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
     case Unapply(fun, Nil, pats)        =>
       val cls = fun.symbol.owner.companionClass
       if fc.singleton || cls != symbolOf(fc) then if known(cls) then Hit.Skip else Hit.Unread
-      else if pats.size != fc.fields.size then Hit.Unread
+      // a pattern has the first parameter list only, whose fields come first in `fc.fields`
+      else if pats.size != cls.caseFields.size then Hit.Unread
       else
         val fields = pats.zipWithIndex.map {
           case (Wildcard(), _)              => Some(Nil)
@@ -283,6 +284,9 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
         (sym.isClassConstructor && sym.owner == c.tpe.typeSymbol) ||
           (sym.name == "apply" && sym.owner == c.tpe.typeSymbol.companionModule.moduleClass)
       )
+    def args(e: Term): List[Term] = e match
+      case Apply(fn, as) => args(fn) ++ as
+      case _             => Nil
     def go(e: Term): Term = e match
       case Inlined(_, Nil, x) => go(x)
       case Inlined(_, bs, x)  => Block(bs, go(x))
@@ -290,9 +294,9 @@ final private class FuseMacro(q: Quotes) extends BasisMacro(q):
       case Block(stats, x)    => Block(stats, go(x))
       case If(c, a, b)        => If(c, go(a), go(b))
       case Match(sel, cds) => Match(sel, cds.map(cd => CaseDef(cd.pattern, cd.guard, go(cd.rhs))))
-      case _ if e.tpe <:< TypeRepr.of[Nothing]                                                  => e
-      case Apply(_, args) if cases.exists(c => ctor(c, e.symbol) && c.fields.size == args.size) =>
-        node(cases.find(ctor(_, e.symbol)).get, args)
+      case _ if e.tpe <:< TypeRepr.of[Nothing]                                               => e
+      case _: Apply if cases.exists(c => ctor(c, e.symbol) && c.fields.size == args(e).size) =>
+        node(cases.find(ctor(_, e.symbol)).get, args(e))
       case r: Ref if cases.exists(c => c.singleton && symbolOf(c) == r.symbol) =>
         node(cases.find(c => c.singleton && symbolOf(c) == r.symbol).get, Nil)
       case _ => cased(e, fA, cases, out)(node)

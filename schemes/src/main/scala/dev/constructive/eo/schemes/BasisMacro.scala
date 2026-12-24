@@ -110,9 +110,10 @@ private[schemes] class BasisMacro(q: Quotes) extends _root_.hearth.MacroCommonsS
   protected def fieldsOf(c0: TypeRepr, role: String): List[(String, TypeRepr)] =
     val c = c0.dealiasKeepOpaques
     val cls = c.typeSymbol
-    if cls.primaryConstructor.paramSymss.count(!_.exists(_.isTypeParam)) > 1 then
-      fail(s"${cls.name} in $role has more than one parameter list")
-    cls.caseFields.map(f => f.name -> c.memberType(f))
+    val fields = ConstructorFields.of(using quotes)(cls) { param =>
+      fail(s"parameter $param of ${cls.name} in $role is not a val, so it cannot be read")
+    }
+    fields.map(f => f.name -> c.memberType(f))
 
   /** Where a pattern-functor field holds the argument `A`. */
   enum Kind:

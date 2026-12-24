@@ -73,8 +73,7 @@ final private class HearthLensMacro(q: Quotes) extends HearthMacro(q):
         // `quotes.reflect`'s `caseFields` reads the class symbol directly; Hearth's
         // `cc.caseFields` enumerates members through `Type.companionObject`, which forces the
         // companion while a `val` in that companion is still having its type inferred (issue #171).
-        val knownFields: List[String] =
-          TypeRepr.of[S].dealiasKeepOpaques.typeSymbol.caseFields.map(_.name)
+        val knownFields: List[String] = fieldsOf[S].map(_.name)
 
         // Resolve every selector to a field name (position threaded through for error messages).
         val resolved: List[(Int, String)] =
@@ -106,13 +105,14 @@ final private class HearthLensMacro(q: Quotes) extends HearthMacro(q):
       fieldName: String,
   ): Expr[Optic[S, S, ?, ?, ?]] =
     val sTpe = TypeRepr.of[S].dealiasKeepOpaques
-    val focusSym = sTpe.typeSymbol.caseFields.find(_.name == fieldName).getOrElse {
+    val allFieldSyms = fieldsOf[S]
+    val focusSym = allFieldSyms.find(_.name == fieldName).getOrElse {
       report.errorAndAbort(
         s"lens[${Type.prettyPrint[S]}]: internal error -- field '$fieldName' not"
           + s" found on ${Type.prettyPrint[S]}."
       )
     }
-    val otherFieldSyms = sTpe.typeSymbol.caseFields.filter(_.name != fieldName)
+    val otherFieldSyms = allFieldSyms.filter(_.name != fieldName)
     val aTpe = sTpe.memberType(focusSym)
 
     aTpe.asType match
@@ -331,7 +331,7 @@ final private class HearthLensMacro(q: Quotes) extends HearthMacro(q):
       selectedNames: List[String]
   ): (TypeRepr, List[Symbol], List[Symbol], List[TypeRepr]) =
     val sTpe = TypeRepr.of[S].dealiasKeepOpaques
-    val allFieldSyms: List[Symbol] = sTpe.typeSymbol.caseFields
+    val allFieldSyms: List[Symbol] = fieldsOf[S]
     val syms: List[Symbol] = selectedNames.map { name =>
       allFieldSyms.find(_.name == name).getOrElse {
         report.errorAndAbort(
@@ -341,6 +341,10 @@ final private class HearthLensMacro(q: Quotes) extends HearthMacro(q):
       }
     }
     (sTpe, allFieldSyms, syms, syms.map(sym => sTpe.memberType(sym)))
+
+  /** Every constructor field of `S`, a type alias seen as the class it names. */
+  private def fieldsOf[S: Type]: List[Symbol] =
+    constructorFields(TypeRepr.of[S].dealiasKeepOpaques, s"lens[${Type.prettyPrint[S]}]")
 
   /** Read each `Select.unique(sourceTerm, sym.name)`. */
   private def tupleFieldReads(sourceTerm: Term, fieldSyms: List[Symbol]): List[Expr[Any]] =

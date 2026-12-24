@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`lens`, `plate`, `Basis.derived` and `Basis.traverse` take a case with more than one parameter
+  list** (#228), such as `case Node(kids: List[T])(using val info: Info)`. Every `val` of a later
+  list is carried over from the source: a `lens` keeps it in its complement (and can focus it), so
+  only a selector list that names it too is a full cover. A later parameter that is not a `val`
+  cannot be read back, and is a compile error that names the class and the parameter.
+
 ## [2.1.1] - 2026-12-17
 
 Adds the opt-in `eo-edit` module and fixes the pure heap engine's deep-run allocation/retention

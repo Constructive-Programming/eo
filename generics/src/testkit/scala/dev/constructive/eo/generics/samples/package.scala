@@ -189,6 +189,17 @@ package object samples:
           yield PlateBind(PlateBinding("x", v, alts.toVector), body),
         )
 
+  // Issue #228: a parameter list after the first.
+  final case class Info(note: String)
+  final case class Noted(a: Int, b: Int)(using val info: Info)
+
+  final case class Opaque(a: Int, next: Option[Opaque])(info: Info):
+    def note: String = info.note
+
+  enum NotedTree:
+    case Leaf(n: Int)
+    case Node(kids: List[NotedTree])(using val info: Info)
+
   // Issue #171: an inferred-type `val` in the case class's own companion. Compiling this is the
   // regression test (the macro used to force the companion and fail with a CyclicReference).
   final case class CompanionLens(a: Int, b: String)
