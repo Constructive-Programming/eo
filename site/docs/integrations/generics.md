@@ -76,11 +76,11 @@ direct `new S(…)` call through
 
 ### Composition
 
-Use `.andThen` to drill deeper:
+Select a nested field by its path. The lens reads straight down it, and a
+write calls each level's constructor once:
 
 ```scala mdoc:silent
-val streetL =
-  lens[Person](_.address).andThen(lens[Address](_.street))
+val streetL = lens[Person](_.address.street)
 ```
 
 ```scala mdoc
@@ -88,6 +88,11 @@ val bob = Person("Bob", Address("Elm St", Zip(54321, "0000")))
 streetL.get(bob)
 streetL.modify(_.toUpperCase)(bob)
 ```
+
+Every step before the last must be a case class. Past an `Option`, a
+collection or an enum, and to reuse a lens you already have, compose with
+`.andThen`: `lens[Person](_.address).andThen(lens[Address](_.street))` is
+the same lens.
 
 ### Type-level complement
 
@@ -238,10 +243,10 @@ prefixed `lens[S]:` for grep-ability:
 - **Non-case-class source** — `lens[SomeInterface](...)` → Hearth's
   `CaseClass.parse` diagnostic.
 - **Non-field selector** — `lens[Customer](_.name.toUpperCase)` →
-  "selector at position 0 must be a single-field accessor like
-  `_.fieldName`. Nested paths (e.g. `_.a.b`) are not yet supported —
-  chain two derivations instead:
-  `lens[S](_.a).andThen(lens[A](_.b))`."
+  "cannot select 'toUpperCase', because String is not a case class."
+- **Nested path among several selectors** —
+  `lens[Person](_.address.street, _.name)` → "selector at position 0
+  must be a single-field accessor". A nested path is a lens of its own.
 - **Unknown field** — `lens[Widget](_.bogus)` → "'bogus' is not a
   field of Widget. Known fields: name, size".
 - **Duplicate selectors** — `lens[OrderItem](_.sku, _.sku)` →
@@ -254,15 +259,10 @@ Duplicate rejection fires at compile time:
 val dup = lens[NameAgePair](_.name, _.name)
 ```
 
-Nested paths are rejected too — chain manually if you need them:
+A nested path cannot leave the case classes:
 
 ```scala mdoc:fail
-val nested = lens[Person](_.address.street)
-```
-
-```scala mdoc:silent
-// Fine — two independent Lens derivations composed:
-val ok = lens[Person](_.address).andThen(lens[Address](_.street))
+val nested = lens[Person](_.name.length)
 ```
 
 ## `prism[S, A]`
@@ -449,9 +449,8 @@ for a Multiplate over an existing carrier (`DataType | StructField`).
 All three macros fail at compile time with explicit errors when
 their input doesn't fit. Examples:
 
-- `lens[Person](_.address.street)` — nested paths not yet
-  supported in a single macro call; chain instead:
-  `lens[Person](_.address).andThen(lens[Address](_.street))`.
+- `lens[Person](_.name.length)` — every step of a nested path before
+  the last must be a case class.
 - `prism[Shape, OtherEnum.Foo]` — `A` must be a direct child of
   `S`; otherwise the macro aborts with "not a direct child of".
 - `lens[NonCaseClass](_.field)` — only works on case classes.

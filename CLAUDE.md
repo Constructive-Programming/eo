@@ -331,6 +331,9 @@ case class Person(name: String, age: Int)
 val ageL  = lens[Person](_.age)            // SimpleLens[Person, Int, <NamedTuple complement>]
 val nameL = lens[Person](_.name)
 
+// Nested path through case classes: one direct read, one constructor call per level.
+// val streetL = lens[Person](_.address.street)  // GetReplaceLens[Person, Person, String, String]
+
 // Varargs: multiple selectors in one call. Focus is a Scala 3
 // NamedTuple in SELECTOR order, complement in DECLARATION order
 // among non-focused fields. Partial cover → SimpleLens.

@@ -315,7 +315,7 @@ See the [cookbook recipe](navigating-structures.md#visit-across-whole-trees).
 | `PLens[S, T, A, B](get)(set)`                      | `Lens.pLens[S, T, A, B](get, enplace)` — every family has a polymorphic `pType` constructor |
 | `GenLens[S](_.field)`                              | `lens[S](_.field)` (from `dev.constructive.eo.generics`)             |
 | `GenLens[S](_.a).andThen(GenLens[S](_.b)).andThen(...)` — N hand-composed GenLenses | `lens[S](_.a, _.b, ...)` — one varargs call; full-cover upgrades to `BijectionIso` automatically |
-| `GenLens[S](_.a.b.c)` / `Focus[S](_.a.b.c)` — nested selector path | rejected by the `lens` macro — selectors are single-step; chain instead: `lens[S](_.a).andThen(lens[A](_.b))` |
+| `GenLens[S](_.a.b.c)` / `Focus[S](_.a.b.c)` — nested selector path | `lens[S](_.a.b.c)` — case-class steps only; past an `Option` or a collection, compose with `.andThen` |
 | `lens.some` (`monocle.std.option`)                 | no `.some` extension — compose the prism explicitly: `.andThen(Prism.optional[Option[A], A](identity, Some(_)))` |
 | `lens.each` (`monocle.function.Each`)              | `.andThen(Each[F, A])` — `Each` is a plain constructor object (≡ `Traversal.each[F, A]`), not a typeclass |
 | `.index(i)` / `.index(k)` (`Index`)                | `.andThen(Index[Vector, A](i))` / `.andThen(Index[K, V](k))` — an ordinary `Optional`; writes on an absent slot pass through (never inserts) |

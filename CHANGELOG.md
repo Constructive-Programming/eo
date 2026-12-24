@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`lens[Person](_.address.street)`**: the `lens` macro takes a nested path. It reads straight
+  down the path and rebuilds each level once, with no intermediate optics. Every step before the
+  last must be a case class; past an `Option`, a collection or an enum, compose with `.andThen` as
+  before.
+
 ## [2.1.1] - 2026-12-17
 
 Adds the opt-in `eo-edit` module and fixes the pure heap engine's deep-run allocation/retention
