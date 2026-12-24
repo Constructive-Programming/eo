@@ -94,6 +94,9 @@ package object generics:
     *   - '''Mutually recursive families''' (`type Lang = Stm | Expr | Var | Typ`, `plate[Lang]`):
     *     derives a multi-sorted plate (O'Connor 2011 §5) over the union's branches, descending into
     *     any field (or container field) whose element type is a subtype of `S`.
+    *   - '''Later parameter lists''' (`case Node(kids: List[S])(using val info: Info)`): their
+    *     `val`s are carried over as they are, never searched for children, so an `S` held there is
+    *     not transformed. (`Basis.derived` in `eo-schemes` does recurse into them.)
     *
     * @group Constructors
     *

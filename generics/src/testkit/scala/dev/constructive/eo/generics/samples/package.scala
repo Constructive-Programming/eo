@@ -196,6 +196,9 @@ package object samples:
   final case class Opaque(a: Int, next: Option[Opaque])(info: Info):
     def note: String = info.note
 
+  final case class Bounded[A: Ordering](a: A, b: Int):
+    def max(that: A): A = Ordering[A].max(a, that)
+
   enum NotedTree:
     case Leaf(n: Int)
     case Node(kids: List[NotedTree])(using val info: Info)

@@ -17,9 +17,6 @@ abstract private[eo] class HearthMacro(q: Quotes) extends _root_.hearth.MacroCom
     * compile error prefixed by `macroName`.
     */
   protected def constructorFields(tpe: TypeRepr, macroName: => String): List[Symbol] =
-    ConstructorFields.of(using quotes)(tpe.typeSymbol) { param =>
-      report.errorAndAbort(
-        s"$macroName: parameter '$param' of ${tpe.typeSymbol.name} is not a `val`, so a copy of a"
-          + " value cannot carry it over. Declare it as a `val`."
-      )
-    }
+    ConstructorFields.of(using quotes)(tpe.typeSymbol)(why =>
+      report.errorAndAbort(s"$macroName: $why")
+    )

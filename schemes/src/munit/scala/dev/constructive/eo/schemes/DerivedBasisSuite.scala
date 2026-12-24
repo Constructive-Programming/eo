@@ -123,8 +123,34 @@ class DerivedBasisSuite extends munit.FunSuite:
       case other              => fail(s"unexpected $other")
   }
 
+  test("a fused scheme builds no layer of a case with a later list (issue #228)") {
+    given Label = Label("x")
+    val alg = Schemes.cata[TallyF, Tally, Int](Unfold.algebra {
+      case TallyF.End(n)    => n
+      case TallyF.Two(l, r) => l + r
+    })
+    val build = Schemes.ana[TallyF, Int, Tally](Fold.coalgebra { n =>
+      if n == 0 then TallyF.End(1) else TallyF.Two(n - 1, n - 1)
+    })
+    val both = Schemes.hylo[TallyF, Int, Int](
+      Fold.coalgebra(n => if n == 0 then TallyF.End(1) else TallyF.Two(n - 1, n - 1)),
+      Unfold.algebra {
+        case TallyF.End(n)    => n
+        case TallyF.Two(l, r) => l + r
+      },
+    )
+    val before = TallyF.built
+    val tree = build.reverseGet(4)
+    assertEquals((alg.get(tree), both.get(4)), (16, 16))
+    assertEquals(TallyF.built - before, 0)
+    // the counter does count: a layer read through the basis is built
+    val _ = TallyF.basis.project.read(tree)
+    assertEquals(TallyF.built - before, 1)
+  }
+
   test("a later parameter that is not a val is a compile error naming it") {
-    assert(compileErrors("Basis.traverse[HiddenF]").contains("parameter tag of HiddenF"))
+    val errors = compileErrors("Basis.traverse[HiddenF]")
+    assert(errors.contains("parameter 'tag' of HiddenF is not a `val`"), errors)
   }
 
   test("a case of the type with no case in the functor is a compile error") {
@@ -156,6 +182,25 @@ enum DocF[+X]:
 object DocF:
   given Traverse[DocF] = Basis.traverse
   given basis: Basis[DocF, Doc] = Basis.derived
+
+enum Tally:
+  case End(n: Int)
+  case Two(l: Tally, r: Tally)(using val label: Label)
+
+/** A functor that counts the layers built of it. */
+sealed trait TallyF[+X]
+
+object TallyF:
+  var built: Int = 0
+
+  final case class End(n: Int) extends TallyF[Nothing]:
+    built += 1
+
+  final case class Two[+X](l: X, r: X)(using val label: Label) extends TallyF[X]:
+    built += 1
+
+  given Traverse[TallyF] = Basis.traverse
+  given basis: Basis[TallyF, Tally] = Basis.derived
 
 final case class HiddenF[A](a: A)(tag: String):
   def shown: String = tag

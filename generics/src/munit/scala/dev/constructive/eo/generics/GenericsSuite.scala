@@ -603,7 +603,6 @@ class GenericsSuite extends munit.DisciplineSuite:
     assert(view.toAnyArray ne first)
   }
 
-  // covers: issue #171 — a lens as an inferred-type val in the case class's own companion.
   // Issue #228: what a case class holds in a parameter list after the first is not part of its
   // equality, so each check reads `info` itself.
   test("lens carries the parameters of a later list over, and can focus them") {
@@ -636,8 +635,11 @@ class GenericsSuite extends munit.DisciplineSuite:
     val expected = "parameter 'info' of Opaque is not a `val`"
     assert(compileErrors("lens[samples.Opaque](_.a)").contains(expected))
     assert(compileErrors("plate[samples.Opaque]").contains(expected))
+    val bound = compileErrors("lens[samples.Bounded[Int]](_.b)")
+    assert(bound.contains("the context bound Ordering[A] of Bounded is not a `val`"), bound)
   }
 
+  // covers: issue #171 — a lens as an inferred-type val in the case class's own companion.
   test("lens derived in the companion with an inferred val type") {
     assertEquals(CompanionLens.a.get(CompanionLens(1, "x")), 1)
     assertEquals(CompanionLens.ab.get(CompanionLens(1, "x")), (a = 1, b = "x"))
