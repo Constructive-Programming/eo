@@ -47,13 +47,24 @@ opaque type MultiFocusK[F[_], X, A] = (X, F[A])
 /** Curried carrier view of [[MultiFocusK]] — the `F[_, _]` shape `Optic` expects. */
 type MultiFocus[F[_]] = [X, A] =>> MultiFocusK[F, X, A]
 
+/** A `MultiFocus[PSVec]` optic that can modify its foci in place of the carrier round trip: no
+  * focus vector, no reassembly context. [[optics.Traversal]] is one, and so are the bridges that
+  * lift a single-focus optic onto the carrier.
+  */
+private[eo] trait DirectModify[S, T, A, B]:
+  def modifyAt(s: S, f: A => B): T
+
 /** Singleton-classifier fast-path. Lets `mfAssoc` skip the `F.pure` wrap and the
   * `pickSingletonOrThrow` pull when the inner is known to produce singletons (sole shipped user:
   * the `tuple2multifocus` Lens → MultiFocus bridge).
   */
-private[eo] trait MultiFocusSingleton[S, T, A, B, X0]:
+private[eo] trait MultiFocusSingleton[S, T, A, B, X0] extends DirectModify[S, T, A, B]:
   def singletonTo(s: S): (X0, A)
   def singletonFrom(x: X0, b: B): T
+
+  def modifyAt(s: S, f: A => B): T =
+    val (x, a) = singletonTo(s)
+    singletonFrom(x, f(a))
 
   /** Tuple-free [[singletonTo]] for the PSVec fast path — appends the leftover to `ysBuf` and the
     * focus to `flatBuf` directly, exactly one element each; the caller pre-sizes both builders
@@ -133,7 +144,7 @@ private[eo] object MultiFocusFromList:
   * carrier-wide `MultiFocusSingleton`; this is the maybe-hit complement, scoped to PSVec because
   * its body writes directly into the `IntArrBuilder` / `ObjArrBuilder` that `mfAssocPSVec` uses.
   */
-private[eo] trait MultiFocusPSMaybeHit[S, T, A, B]:
+private[eo] trait MultiFocusPSMaybeHit[S, T, A, B] extends DirectModify[S, T, A, B]:
 
   def collectTo(
       s: S,
@@ -708,6 +719,7 @@ object MultiFocusK:
             def from(pair: (S, PSVec[B])): T = lens.enplace(pair._1, pair._2.head)
             def singletonTo(s: S): (S, A) = (s, lens.get(s))
             def singletonFrom(x: S, b: B): T = lens.enplace(x, b)
+            override def modifyAt(s: S, f: A => B): T = lens.modifyAt(s, f)
             override def collectSingletonTo(
                 s: S,
                 ysBuf: ObjArrBuilder,
@@ -764,6 +776,11 @@ object MultiFocusK:
           if len == 0 then o.from(Left(y.asInstanceOf[o.X]))
           else o.from(Right(vys(pos)))
 
+        def modifyAt(s: S, f: A => B): T =
+          o.to(s) match
+            case Left(x)  => o.from(Left(x))
+            case Right(a) => o.from(Right(f(a)))
+
   /** Optional → MultiFocus[PSVec]. Mixes in `MultiFocusPSMaybeHit` so [[mfAssocPSVec]] skips the
     * per-element `Affine[o.X, Unit]` wrapper the generic path would build.
     *
@@ -806,6 +823,14 @@ object MultiFocusK:
         def reconstructSingleton(y: Any, vys: PSVec[B], pos: Int, len: Int): T =
           if len == 0 then o.from(new Affine.Miss[o.X](y.asInstanceOf[Fst[o.X]]))
           else o.from(new Affine.Hit[o.X, B](y.asInstanceOf[Snd[o.X]], vys(pos)))
+
+        def modifyAt(s: S, f: A => B): T =
+          o match
+            case opt: optics.Optional[S, T, A, B] @unchecked => opt.modifyAt(s, f)
+            case _                                           =>
+              o.to(s) match
+                case m: Affine.Miss[o.X]   => o.from(m)
+                case h: Affine.Hit[o.X, A] => o.from(new Affine.Hit[o.X, B](h.snd, f(h.b)))
 
   /** MultiFocus[F] → ModifyF. Uniform Modify widening for any `Functor[F]`.
     *

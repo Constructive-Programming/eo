@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`Traversal.modify` / `replace` rewrite their source directly** instead of collecting the foci
+  into a vector and rebuilding from it. `each` maps its container, and a composition modifies
+  through its outer optic with the inner's `modify` as the function, so a chain costs about what the
+  hand-written nested `map`s cost. CI benchmarks, before → after (by hand), at 64 elements:
+  each ∘ lens 789 → 369 ns and 3 008 → 1 896 B/op (396 ns, 1 848 B),
+  lens ∘ each ∘ lens ∘ each ∘ lens 4.6 → 1.9 µs and 14 665 → 7 608 B/op (1.3 µs, 7 512 B); at 32
+  elements each ∘ prism 345 → 180 ns and 1 360 → 672 B/op (74 ns, 416 B). The two-argument
+  `Traversal.modifyAt(s, f)` is new, and the `CanModify` derived from a `Traversal` calls it, so
+  capability consumers get the same path. `modifyF` and composed folds still use the carrier.
+- **`each` over a `LazyList` is as lazy as the list's own `map`**: the function given to `modify`
+  runs when an element is forced, not during `modify`.
+
 ## [2.2.0] - 2026-12-30
 
 **Recompile against this release.** Binary-incompatible with 2.1.1 (MiMa-checked exclusions):
