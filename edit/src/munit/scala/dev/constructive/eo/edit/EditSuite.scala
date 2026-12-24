@@ -103,6 +103,13 @@ class EditSuite extends munit.FunSuite:
     )
   }
 
+  test("without a generated accessor, an inaccessible field is an edit error") {
+    assertEquals(Ledger.renamed(Ledger("a", 3), "b"), Ledger("b", 3))
+    val errors = compileErrors("""Ledger("a", 3).edit(r => r.name := "b")""")
+    assert(errors.contains("cannot carry over field 'rows'"), errors)
+    assert(!errors.contains("__eo$"), errors)
+  }
+
   test("one construction per update") {
     Rebuilds.count = 0
     val c = Counted("A", PostalAddress("s", ZipCode("z")))

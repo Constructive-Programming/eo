@@ -30,6 +30,14 @@ package object samples:
   object Session:
     val example: Session = Session(Table("t", Map("a" -> "b"), 7), 1)
 
+  /** Declares its own `_2`, so a field has no generated accessor to be read by (issue #227). */
+  final case class Ledger(name: String, private[samples] val rows: Int):
+    def _2: String = "own"
+
+  object Ledger:
+    /** Inside `samples`, where `rows` is accessible. */
+    def renamed(l: Ledger, name: String): Ledger = l.edit(_.name := name)
+
   final case class Counted(name: String, address: PostalAddress):
     Rebuilds.count += 1
 

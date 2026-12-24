@@ -257,7 +257,9 @@ new Person(
 
 A field the block does not mention is read by the case class's own `_1`, `_2`, …,
 which is public even where the field is `private` or `private[lib]`: an edit
-compiles wherever `copy` does.
+compiles wherever `copy` does. A class without a generated `_N` (compiled by
+Scala 2, or declaring its own) is read by name, and a field the call site cannot
+read there is an `edit:` error that says to use `copy` for that level.
 
 Values and functions are lifted to `val`s in written order. A container is
 rebuilt with its `Functor`:

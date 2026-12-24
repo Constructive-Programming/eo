@@ -389,7 +389,15 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
                     rebuild(owner, child, fieldTpe, current, prefix :+ param.name),
                   )
                 case None =>
-                  val field = untouched(tpe, fieldSyms.indexWhere(_.name == param.name), param.name)
+                  val index = fieldSyms.indexWhere(_.name == param.name)
+                  val field = untouched(tpe, index, param.name)
+                  if field == param.name && !accessible(fieldSyms(index)) then
+                    report.errorAndAbort(
+                      s"edit: cannot carry over field '${param.name}' of ${tpe.show}: it is not"
+                        + s" accessible here, and ${tpe.show} has no generated _${index + 1} to"
+                        + " read it by (a case class compiled by Scala 2, or one that declares"
+                        + " its own). Rebuild this level with copy instead."
+                    )
                   fieldExpr(fieldTpe, Select.unique(source, field))
             }
             constructed match
@@ -407,6 +415,19 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
     val accessor = s"_${index + 1}"
     if tpe.typeSymbol.methodMember(accessor).exists(_.flags.is(Flags.Synthetic)) then accessor
     else name
+
+  /** Whether the call site may read `field` by name: `private` reaches the class and its companion,
+    * `private[q]` everything inside `q`. Only consulted where no `_N` exists.
+    */
+  private def accessible(field: Symbol): Boolean =
+    val scopes = field.privateWithin match
+      case Some(q)                               => Set(q.typeSymbol)
+      case None if field.flags.is(Flags.Private) =>
+        Set(field.owner, field.owner.companionModule.moduleClass)
+      case None => Set.empty[Symbol]
+    @tailrec def within(s: Symbol): Boolean =
+      !s.isNoSymbol && (scopes.contains(s) || within(s.maybeOwner))
+    scopes.isEmpty || within(Symbol.spliceOwner)
 
   private def rebuildPick(
       owner: Symbol,
