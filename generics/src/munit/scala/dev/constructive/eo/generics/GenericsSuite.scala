@@ -16,6 +16,7 @@ import dev.constructive.eo.generics.samples.{
   Person,
   PersonAlias,
   Ping,
+  Place,
   PlateArr,
   PlateBind,
   PlateBinding,
@@ -30,13 +31,15 @@ import dev.constructive.eo.generics.samples.{
   PlateSel,
   PlateT,
   Pong,
+  Resident,
   Rose,
   RoseAlias,
   Shape,
   Stm,
   Tree,
   Typ,
-  Var
+  Var,
+  Zip
 }
 import dev.constructive.eo.laws.PlatedLaws
 import dev.constructive.eo.laws.discipline.PlatedTests
@@ -72,6 +75,33 @@ class GenericsSuite extends munit.DisciplineSuite:
       val transferCurried = ageL.transfer((x: Int) => x + 1)(p)(a) == ageL.place(a + 1)(p)
       getOk && setGet && getSet && setSet && modify && placeOk && transferToInt && transferCurried
     }
+  }
+
+  // ---------- Nested selector ----------
+
+  val residentStreet = lens[Resident](_.place.street)
+  val residentCode = lens[Resident](_.place.zip.code)
+
+  property("nested selector (Resident.place.zip.code): lens laws, same as the chain of lenses") {
+    val chain = lens[Resident](_.place)
+      .andThen(lens[Place[Zip]](_.zip))
+      .andThen(lens[Zip](_.code))
+    forAll { (r: Resident, a: Int, b: Int, street: String) =>
+      val getOk = residentCode.get(r) == r.place.zip.code
+      val setGet = residentCode.get(residentCode.replace(a)(r)) == a
+      val getSet = residentCode.replace(residentCode.get(r))(r) == r
+      val setSet =
+        residentCode.replace(b)(residentCode.replace(a)(r)) == residentCode.replace(b)(r)
+      val sameAsChain = residentCode.modify(_ + a)(r) == chain.modify(_ + a)(r)
+      val twoHops =
+        residentStreet.replace(street)(r) == r.copy(place = r.place.copy(street = street))
+      getOk && setGet && getSet && setSet && sameAsChain && twoHops
+    }
+  }
+
+  test("a nested selector shares the levels it does not rebuild") {
+    val r = Resident("a", Place("s", Zip(1, "x")), None)
+    assert(residentStreet.replace("t")(r).place.zip eq r.place.zip)
   }
 
   // ---------- N-field (>=3) Lens derivation ----------

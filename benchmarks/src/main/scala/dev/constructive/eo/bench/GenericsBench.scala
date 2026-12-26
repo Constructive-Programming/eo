@@ -35,6 +35,26 @@ class GenericsBench extends JmhDefaults:
   @Benchmark def handLensGet: Int = handAge.get(person)
   @Benchmark def rawLensGet: Int = person.age
 
+  // ---- Nested selector: Order.customer.address.street ----------------
+
+  private val order: Order = Domain.mkOrder(1)
+  private val genStreet = lens[Order](_.customer.address.street)
+
+  private val chainStreet =
+    lens[Order](_.customer).andThen(lens[Customer](_.address)).andThen(lens[Address](_.street))
+
+  @Benchmark def genNestedModify: Order = genStreet.modify(_.trim)(order)
+  @Benchmark def chainNestedModify: Order = chainStreet.modify(_.trim)(order)
+
+  @Benchmark def rawNestedModify: Order =
+    val customer = order.customer
+    val address = customer.address
+    order.copy(customer = customer.copy(address = address.copy(street = address.street.trim)))
+
+  @Benchmark def genNestedGet: String = genStreet.get(order)
+  @Benchmark def chainNestedGet: String = chainStreet.get(order)
+  @Benchmark def rawNestedGet: String = order.customer.address.street
+
   // ---- Two-selector Lens on GItem (quantity, price): a NamedTuple focus ----
 
   private val item: GItem = GItem("sku-1", 2, 9.5)

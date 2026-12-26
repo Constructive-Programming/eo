@@ -77,7 +77,9 @@ streetL.replace("Broadway")(alice)
 streetL.modify(emphasize)(alice)
 ```
 
-No `.copy` chains; the `lens` macro generates the setter for you.
+No `.copy` chains; the `lens` macro generates the setter for you. When the
+whole path runs through case classes, `lens[Person](_.address.street)` is the
+same lens in one step.
 
 ## Call
 

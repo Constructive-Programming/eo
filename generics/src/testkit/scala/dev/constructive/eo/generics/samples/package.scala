@@ -102,6 +102,24 @@ package object samples:
   // nested-path rejection: `_.inner.count` is a two-step selector.
   final case class NestedWrapper(inner: NotACaseClass)
 
+  // Three levels of case classes, one of them generic, for nested selectors.
+  final case class Zip(code: Int, area: String)
+  final case class Place[Z](street: String, zip: Z)
+  final case class Resident(name: String, place: Place[Zip], nickname: Option[Zip])
+
+  object Resident:
+
+    given Arbitrary[Zip] =
+      Arbitrary(Gen.zip(Gen.choose(0, 99999), Gen.alphaStr).map(Zip(_, _)))
+
+    given Arbitrary[Resident] =
+      Arbitrary(for
+        n <- Gen.alphaStr
+        s <- Gen.alphaStr
+        z <- Arbitrary.arbitrary[Zip]
+        o <- Gen.option(Arbitrary.arbitrary[Zip])
+      yield Resident(n, Place(s, z), o))
+
   // Container-children recursive ADT (Option + List + Vector) for `plate[Rose]`.
   final case class Rose(
       label: Int,
