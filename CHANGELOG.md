@@ -42,6 +42,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   216 → 152 B/op; `Prism.apply` chains `getOption` 64 → 48 B/op at about the same
   speed, `modify` 22.6 → 18.0 ns and 168 → 152 B/op. Recompile to get it.
 
+- **The generic `Optic.andThen` no longer runs every composition through one
+  shared body.** This is the route for optics typed as a plain `Optic[…]`, module
+  prisms and compositions across carriers; the concrete classes keep their own
+  overloads. The `Tuple2`, `Either`, `Affine` and `Direct` carriers now compose in
+  code written at the call site. JMH, 3 forks, a chain of seven optics typed as
+  plain `Optic`s: `getOption` 78 → 46 ns and 472 → 312 B/op on a hit, 80 → 41 ns
+  and 488 → 288 B/op on a miss, `modify` 157 → 91 ns and 928 → 568 B/op.
+  An instance for another carrier can opt in by extending
+  `AssociativeFunctor.Inlined`.
+  Recompile to get it.
+
 ### Fixed
 
 - **`lens`, `plate`, `Basis.derived` and `Basis.traverse` take a case with more than one parameter
@@ -60,6 +71,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host, so the composed optic failed to serialize when the host was not
   `Serializable`. This held for every `inline` `andThen`: `Lens`, `Optional`,
   `Getter`, `Prism`, `Iso`, `Review`, `AffineFold`, `Modify` and `Unfold`.
+
+- **An optic composed through the generic `andThen` serializes.** It kept its
+  `AssociativeFunctor`, which was not `Serializable`, and could capture the class
+  it was built in.
 
 ## [2.1.1] - 2026-12-17
 

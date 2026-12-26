@@ -221,7 +221,7 @@ final class MendTearPrism[S, T, A, B](
   // The fused `andThen` matrix: one overload per inner optic, each a carrier-specific kernel.
   // Measured against the generic `AssociativeFunctor` / `Morph` route (AndThenBench, see the 2.0
   // CHANGELOG): never more B/op per call, and only they keep a chain in concrete classes — the
-  // generic route allocates per level (lens∘lens depth 6: 528 vs 120 B/op).
+  // generic route allocates per level (lens∘lens depth 6: 360 vs 120 B/op).
   /** Fused `Prism.andThen(Prism)` — composed tear + `mend = outer.mend ∘ inner.mend`, no nested
     * Either wrappers. Picked when both sides are statically `MendTearPrism`. `inline` for the
     * reasons given on [[Getter.andThen]].
@@ -323,7 +323,7 @@ final class PickMendPrism[S, A, B](
   // The fused `andThen` matrix: one overload per inner optic, each a carrier-specific kernel.
   // Measured against the generic `AssociativeFunctor` / `Morph` route (AndThenBench, see the 2.0
   // CHANGELOG): never more B/op per call, and only they keep a chain in concrete classes — the
-  // generic route allocates per level (lens∘lens depth 6: 528 vs 120 B/op).
+  // generic route allocates per level (lens∘lens depth 6: 360 vs 120 B/op).
   /** Fused `PickMend.andThen(PickMend)` — outer mono in focus; preserves the Option-fast-path shape
     * rather than materialising an intermediate Either. `inline` for the reasons given on
     * [[Getter.andThen]]. A `match`, not `flatMap`: `Option.flatMap` is one body for the whole

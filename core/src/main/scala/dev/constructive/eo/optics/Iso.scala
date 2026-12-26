@@ -82,7 +82,7 @@ final class BijectionIso[S, T, A, B](
   // The fused `andThen` matrix: one overload per inner optic, each a carrier-specific kernel.
   // Measured against the generic `AssociativeFunctor` / `Morph` route (AndThenBench, see the 2.0
   // CHANGELOG): never more B/op per call, and only they keep a chain in concrete classes — the
-  // generic route allocates per level (lens∘lens depth 6: 528 vs 120 B/op).
+  // generic route allocates per level (lens∘lens depth 6: 360 vs 120 B/op).
   /** Fused `Iso.andThen(Iso)` — composes `get`s and `reverseGet`s directly. `inline` for the
     * reasons given on [[Getter.andThen]].
     */
