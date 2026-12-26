@@ -25,6 +25,9 @@ class GetterBench extends JmhDefaults:
     eoG6,
     eoGetValue,
     leaf,
+    mG1,
+    mG2,
+    mG3,
     mGet3,
     mGet6,
     mGetValue,
@@ -52,3 +55,9 @@ class GetterBench extends JmhDefaults:
 
   @Benchmark def eoGet_6: Int = eoGet6.get(d6)
   @Benchmark def mGet_6: Int = mGet6.get(d6)
+
+  // ---- Four different getters read directly, no composition --------
+  // Guards the `inline` on `Getter.get`: one shared body would make their reads megamorphic.
+
+  @Benchmark def eoGet_mixed: Int = eoGetValue.get(eoG1.get(eoG2.get(eoG3.get(d3))))
+  @Benchmark def mGet_mixed: Int = mGetValue.get(mG1.get(mG2.get(mG3.get(d3))))

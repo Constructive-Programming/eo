@@ -32,6 +32,11 @@ class ReviewBench extends JmhDefaults:
   @Benchmark def eoReverseGet_3: Nested3 = eoReview3.reverseGet(seed)
   @Benchmark def eoReverseGet_6: Nested6 = eoReview6.reverseGet(seed)
 
+  // Four different reviews used directly, no composition: guards the `inline` on `reverseGet`. Its
+  // floor is `naiveBuild_3`.
+  @Benchmark def eoReverseGet_mixed: Nested3 =
+    eoR3.reverseGet(eoR2.reverseGet(eoR1.reverseGet(eoRValue.reverseGet(seed))))
+
   // Floor: the same nodes built by hand, no optic.
   @Benchmark def naiveBuild_0: Nested0 = Nested0(seed, None, Nil)
 

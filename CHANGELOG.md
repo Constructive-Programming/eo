@@ -14,6 +14,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   last must be a case class; past an `Option`, a collection or an enum, compose with `.andThen` as
   before.
 
+### Changed
+
+- **Fused compositions are classes of their own, not closures in a shared one.**
+  `Lens ∘ Lens` (hand-written and macro-derived) and every composition that lands
+  in an `Optional` now override `get` / `modifyAt` directly. Before, each level of a chain called its read through one shared,
+  megamorphic call site, and the closure layers of a composed `Optional` ran past
+  C2's inline depth, so temporaries reached the heap. JMH, 3 forks, against 2.1.1:
+  modifying through a composed lens 12.0 → 3.3 ns at depth 1 and 78.7 → 43.9 ns at
+  depth 6, same B/op; `OptionalBench.eoModify_firstQty` 19.9 → 8.9 ns and
+  160 → 104 B/op, what the hand-written version allocates. Building a composed
+  lens costs more, once: 72 → 80 B at depth 1, 352 → 480 B at depth 6. Each
+  `andThen` call site now compiles to a class. Recompile to get the lens and
+  `Optional ∘ Optional` part: those `andThen`s are `inline`.
+
+- **`Getter.get`, `Iso.get` / `reverseGet` and `Review.reverseGet` are `inline`**,
+  so each caller has a call site of its own. JMH, 3 forks, against 2.1.1, at
+  composition depth 6: `Getter.get` 18.8 → 4.3 ns, `Iso.get` 18.8 → 4.8 ns,
+  `Iso.reverseGet` 17.7 → 7.0 ns, `Review.reverseGet` 20.0 → 10.5 ns. Using several
+  different optics in a row without composing them (the `_mixed` rows): 5.5 → 1.8,
+  5.2 → 3.0 and 8.1 → 5.1 ns.
+  B/op is unchanged. Recompile to get it.
+
+- **`Prism ∘ Prism` no longer reads through `Option.flatMap` or an extra
+  closure.** JMH, 3 forks, against 2.1.1, six prisms deep: `Prism.optional` chains
+  `getOption` 15.4 → 10.5 ns and 96 → 48 B/op, `modify` 26.1 → 16.9 ns and
+  216 → 152 B/op; `Prism.apply` chains `getOption` 64 → 48 B/op at about the same
+  speed, `modify` 22.6 → 18.0 ns and 168 → 152 B/op. Recompile to get it.
+
 ### Fixed
 
 - **`lens`, `plate`, `Basis.derived` and `Basis.traverse` take a case with more than one parameter
@@ -26,6 +54,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `private` or `private[lib]` field is carried over as `copy` carries it.
   Where a class has no generated `_N` (compiled by Scala 2, or declaring its own), an
   inaccessible field is an `edit:` error naming the class and the field.
+
+- **A composed optic no longer captures the class it is built in** when the optics
+  are fields of that class. `outer.andThen(inner)` kept a reference to the whole
+  host, so the composed optic failed to serialize when the host was not
+  `Serializable`. This held for every `inline` `andThen`: `Lens`, `Optional`,
+  `Getter`, `Prism`, `Iso`, `Review`, `AffineFold`, `Modify` and `Unfold`.
 
 ## [2.1.1] - 2026-12-17
 

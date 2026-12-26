@@ -54,6 +54,8 @@ class FusedAndThenSpec extends Specification:
       reverseGet = (i, n2) => i.copy(n = n2),
     )
 
+  private val adultInt = optionalFrom(18)
+
   // covers: BijectionIso.andThen(BijectionIso) fuses two isos,
   // BijectionIso.andThen(GetReplaceLens) produces a GetReplaceLens,
   // BijectionIso.andThen(MendTearPrism) produces a MendTearPrism,
@@ -366,6 +368,45 @@ class FusedAndThenSpec extends Specification:
     fusedOk.and(readOk)
   }
 
+  // covers: a composed Lens / Optional overrides the members its base class derives, so
+  // each override must agree with the carrier route (`to` / `from`), which still runs the lambdas
+  "Composed optics' own bodies agree with the carrier route" >> {
+    val hand = innerLens.andThen(new GetReplaceLens[Int, Int, Int, Int](_ + 1, (_, n) => n - 1))
+    val split = Lens.first[(Int, String), Int].andThen(Lens.first[Int, String])
+    val twoSplits = Lens.first[((Int, String), Int), Int].andThen(split)
+    val nested = adultOpt.andThen(adultInt).andThen(adultInt)
+
+    def agree[S, A, F[_, _]](o: Optic[S, S, A, A, F])(f: A => A)(using
+        forgetful.ForgetfulFunctor[F]
+    ): S => S = o.modify(f)
+
+    val lensOk = (hand.get(Inner(3, "a")) === hand.to(Inner(3, "a"))._2)
+      .and(hand.modify(_ * 2)(Inner(3, "a")) === agree(hand)(_ * 2)(Inner(3, "a")))
+      .and(hand.replace(9)(Inner(3, "a")) === Inner(8, "a"))
+    val s = (((3, "a"), 4), 5)
+    val splitOk = (twoSplits.get(s) === 3)
+      .and(twoSplits.get(s) === twoSplits.to(s)._2)
+      .and(twoSplits.modify(_ + 1)(s) === agree(twoSplits)(_ + 1)(s))
+      .and(twoSplits.replace(9)(s) === (((9, "a"), 4), 5))
+    val optionalOk = List(Inner(30, "a"), Inner(3, "a"))
+      .map(i => nested.modify(_ + 1)(i) === agree(nested)(_ + 1)(i))
+      .reduce(_ and _)
+
+    lensOk.and(splitOk).and(optionalOk)
+  }
+
+  // covers: SplitCombineLens ∘ SplitCombineLens writes with ONE split per level
+  "Composed split lenses split once per write" >> {
+    var splits = 0
+    def counted[A, B] = new SplitCombineLens[(A, B), (A, B), A, A, B](
+      _._1,
+      p => { splits += 1; p.swap },
+      (x, a) => (a, x),
+    )
+    val out = counted[(Int, Int), Int].andThen(counted[Int, Int]).modify(_ + 1)(((1, 2), 3))
+    (out === ((2, 2), 3)).and(splits === 2)
+  }
+
   // covers: every fused composition that lands in Optional tears its source ONCE per write —
   // member `modify` / `replace` AND the generic carrier route (`to` / `from` via the `Optic`
   // extension) — including a nested Optional chain, which re-tore once per level before.
@@ -423,3 +464,6 @@ class FusedAndThenSpec extends Specification:
     }
     counts must contain(allOf(counts.map((n, _) => n -> (1, 1, 1))*))
   }
+
+private[eo] def optionalFrom(min: Int): Optional[Int, Int, Int, Int] =
+  Optional(n => if n >= min then Right(n) else Left(n), (_, n) => n)

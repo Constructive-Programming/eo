@@ -15,25 +15,13 @@ import fixture.*
   * Both None and Some branches are represented at depth 0 (via `eoModify_0_empty` /
   * `mModify_0_empty`). The deeper benches exercise the Some branch only — the fixture's depth-3 /
   * -6 records preserve the populated leaf.
+  *
+  * The `_chain` rows alternate prisms, lenses and the leaf Optional, so every step composes two
+  * partial optics; they cover hit and miss.
   */
 class OptionalBench extends JmhDefaults:
 
-  import NestedOptics.{
-    d3,
-    d6,
-    eoFlag,
-    eoN1,
-    eoN2,
-    eoN3,
-    eoN4,
-    eoN5,
-    eoN6,
-    leaf,
-    leafEmpty,
-    mFlag,
-    mOpt3,
-    mOpt6,
-  }
+  import NestedOptics.*
   import DomainOptics.{eoLoyalty, mLoyalty, order, orderNoLoyalty}
 
   // ---- canonical focus: customer.loyaltyId (Option[String]) ---------
@@ -119,3 +107,22 @@ class OptionalBench extends JmhDefaults:
 
   @Benchmark def mModify_6: Nested6 =
     mOpt6.modify(_.toUpperCase)(d6)
+
+  // ---- Six compositions of partial optics ---------------------------
+
+  private val eoChain =
+    eoP6.andThen(eoN5).andThen(eoP4).andThen(eoN3).andThen(eoP2).andThen(eoN1).andThen(eoFlag)
+
+  private val mChain =
+    mP6.andThen(mN5).andThen(mP4).andThen(mN3).andThen(mP2).andThen(mN1).andThen(mFlag)
+
+  private val d6Empty = Nested6(Nested5(Nested4(Nested3(Nested2(Nested1(leafEmpty))))))
+
+  @Benchmark def eoGetOption_chain: Option[String] = eoChain.getOption(d6)
+  @Benchmark def mGetOption_chain: Option[String] = mChain.getOption(d6)
+
+  @Benchmark def eoGetOptionMiss_chain: Option[String] = eoChain.getOption(d6Empty)
+  @Benchmark def mGetOptionMiss_chain: Option[String] = mChain.getOption(d6Empty)
+
+  @Benchmark def eoModify_chain: Nested6 = eoChain.modify(_.toUpperCase)(d6)
+  @Benchmark def mModify_chain: Nested6 = mChain.modify(_.toUpperCase)(d6)

@@ -1,7 +1,7 @@
 package dev.constructive.eo
 package optics
 
-import scala.annotation.targetName
+import scala.annotation.{publicInBinary, targetName}
 
 import compose.*
 import data.Direct
@@ -12,34 +12,34 @@ import data.Direct
   * Implements [[CanGet]] and [[CanFold]] directly, so a `Getter` can be passed wherever a consuming
   * signature demands `CanGet[S, A]`.
   *
-  * Implementation notes: a `final class` storing `get` directly — NOT an abstract class with an
-  * abstract `get`: the CI A/B showed composed-getter dispatch through the abstract-class form costs
-  * ~1.8x (eoGet_3 5.1ns final vs 11.5ns abstract) even with a fused `andThen`, while every fused
-  * path that stayed a concrete class (`GetReplaceLens` lens-reuse) was flat. The hot path skips the
-  * `Accessor[Direct]` dispatch the generic extension would perform — the same shape as
-  * [[BijectionIso]] / [[GetReplaceLens]]. Returned by [[Getter.apply]] so hand-written getters pick
-  * up the fused path automatically.
+  * Implementation notes: [[get]] is `inline`, so `getter.get(s)` calls `read` right there. A shared
+  * `get` body would hold one `read.apply` site for every getter in the program; its type profile
+  * goes megamorphic and the read stays a virtual call (`GetterBench.eoGet_mixed`: 5.5 ns through
+  * the shared body, 1.8 ns inlined). The compiled `get` method remains for calls through
+  * [[CanGet]]. The hot path skips the `Accessor[Direct]` dispatch the generic extension would
+  * perform — the same shape as [[BijectionIso]] / [[GetReplaceLens]]. Returned by [[Getter.apply]]
+  * so hand-written getters pick up the fused path automatically.
   */
-final class Getter[S, A](read: S => A) extends Optic[S, Unit, A, Unit, Direct], CanGet[S, A]:
+final class Getter[S, A](@publicInBinary private[optics] val read: S => A)
+    extends Optic[S, Unit, A, Unit, Direct],
+      CanGet[S, A]:
   type X = Nothing
-
-  def get(s: S): A = read(s)
 
   def to(s: S): Direct[X, A] = Direct(read(s))
   def from(d: Direct[X, Unit]): Unit = ()
 
-  /** Fused `Getter.andThen(Getter)` — composes the read functions; the vestigial `Unit` write path
-    * needs no threading.
+  inline def get(s: S): A = read(s)
+
+  /** Fused `Getter.andThen(Getter)` — composes the reads; the vestigial `Unit` write path needs no
+    * threading.
     *
-    * `inline` so each composition call site splices its own copy of the `s => inner.get(get(s))`
-    * lambda, yielding a *distinct* synthetic method per level. A plain `def` compiles the lambda
-    * once (`andThen$$anonfun$1`), so a depth-N runtime chain reuses that one bytecode and C2 treats
-    * the `.get` cascade as recursion — capping inlining at `MaxRecursiveInlineLevel` and leaving
-    * the deep tail as virtual `Function1.apply`. Distinct per-level methods sidestep that cap with
-    * no JVM flag, the same way Monocle's per-compose anonymous classes do.
+    * `inline`, so every compose site gets a lambda body of its own. Two C2 limits make that matter
+    * in a depth-N chain: with one shared body, C2 takes the cascade for recursion and stops at
+    * `MaxRecursiveInlineLevel`, and the shared call site goes megamorphic, as in [[get]].
     */
   inline def andThen[B](inner: Getter[A, B]): Getter[S, B] =
-    new Getter(s => inner.get(get(s)))
+    new Getter(fuse(inner.read, read))
+  end andThen
 
   /** Read-only outer ∘ ANY inner — a `Getter` only reads, so the inner's write side is irrelevant
     * and the composite is the read-only join via [[compose.ReadCompose]] (`Getter` when the inner

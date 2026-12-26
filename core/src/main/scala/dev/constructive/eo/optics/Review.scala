@@ -1,6 +1,8 @@
 package dev.constructive.eo
 package optics
 
+import scala.annotation.publicInBinary
+
 import accessor.ReverseAccessor
 import data.Direct
 
@@ -15,7 +17,8 @@ import data.Direct
   * `Direct`-carrier optic surface.
   *
   * A `final class` storing `reverseGet` directly — NOT an abstract class with an abstract member —
-  * for the same composed-dispatch reason documented on [[Getter]].
+  * for the same composed-dispatch reason documented on [[Getter]]; `reverseGet` is `inline` for the
+  * reason given there too.
   *
   * To get the build direction out of an `Iso` or `Prism`, wrap its reverse directly —
   * `Review(iso.reverseGet)` / `Review(prism.mend)` — rather than via a bespoke factory: an
@@ -25,24 +28,22 @@ import data.Direct
   * Review builds from ONE focus; its many-rung sibling is [[Unfold]] (assemble a `T` from an
   * `F`-layer of parts), reachable by composition through the fused `andThen(Unfold)` below.
   */
-final class Review[T, B](build: B => T)
+final class Review[T, B](@publicInBinary private[optics] val build: B => T)
     extends Optic[Unit, T, Unit, B, Direct],
       CanReverseGet[T, B]:
   type X = Nothing
 
-  def reverseGet(b: B): T = build(b)
+  inline def reverseGet(b: B): T = build(b)
 
   def to(u: Unit): Direct[X, Unit] = Direct(u)
   def from(d: Direct[X, B]): T = build(d.value)
 
   /** Fused `Review.andThen(Review)` — the build-direction mirror of [[Getter.andThen]]. `this`
     * builds `S` from `A`, `inner` builds `A` from `B`, so the composite builds `S` from `B`
-    * (`reverseGet ∘ inner.reverseGet`). `inline` so each composition splices a distinct per-level
-    * lambda, sidestepping C2's recursive-inlining cap — the same reason [[Getter.andThen]] is
-    * inline.
+    * (`reverseGet ∘ inner.reverseGet`). `inline` for the reasons given on [[Getter.andThen]].
     */
   inline def andThen[D](inner: Review[B, D]): Review[T, D] =
-    Review(d => reverseGet(inner.reverseGet(d)))
+    Review(fuse(build, inner.build))
 
   /** Build-only outer ∘ ANY reversible inner — only the inner's build half is used (`reverseGet`,
     * available when `G` admits a `ReverseAccessor`: `Direct` for Iso, `Either` for Prism), so the
@@ -52,7 +53,7 @@ final class Review[T, B](build: B => T)
   inline def andThen[G[_, _], D](inner: Optic[?, B, ?, D, G])(using
       ReverseAccessor[G]
   ): Review[T, D] =
-    Review(d => reverseGet(inner.reverseGet(d)))
+    holding(build, inner) { (f, i) => Review(d => f(i.reverseGet(d))) }
 
   /** Fused `Review.andThen(Unfold)` — post-process the assembled whole. `inner` assembles `B` from
     * a layer `F[D]`; `this` builds `T` from that `B`, so the composite is an [[Unfold]] assembling
@@ -62,7 +63,7 @@ final class Review[T, B](build: B => T)
     * the same call through `Composer[Direct, Forget[F]]`'s singleton-pick.
     */
   inline def andThen[F[_], D](inner: Unfold[B, D, F]): Unfold[T, D, F] =
-    inner.into(reverseGet)
+    inner.into(build)
 
 /** Constructors for [[Review]]. */
 object Review:
