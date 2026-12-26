@@ -1,5 +1,6 @@
 package dev.constructive.eo
 
+import data.DirectModify
 import forgetful.ForgetfulFunctor
 import optics.Optic
 
@@ -30,12 +31,17 @@ type CanModify[S, A] = CanModifyP[S, S, A, A]
 object CanModifyP:
 
   /** Derive from any optic in scope whose carrier can map its focus. Optic before gate in the same
-    * using clause — see [[CanGet]] for the SIP-64 ordering rationale.
+    * using clause — see [[CanGet]] for the SIP-64 ordering rationale. A `Traversal` is served here,
+    * by its direct kernel, and is not a `CanModifyP` itself: next to a given `Lens` for the same
+    * pair it would make the summon ambiguous, where the lens has always won.
     */
   given [S, T, A, B, F[_, _]](using
       o: Optic[S, T, A, B, F],
       ff: ForgetfulFunctor[F],
-  ): CanModifyP[S, T, A, B] = o.modify
+  ): CanModifyP[S, T, A, B] =
+    o match
+      case d: DirectModify[S, T, A, B] @unchecked => f => s => d.modifyAt(s, f)
+      case _                                      => o.modify
 
 export optics.Optic.{modify, replace}
 

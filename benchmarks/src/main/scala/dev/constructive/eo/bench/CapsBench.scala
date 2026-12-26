@@ -72,8 +72,8 @@ class CapsBench extends JmhDefaults:
   // (traversal); effect `Option`
   val vec: Vector[Int] = Vector.range(0, 8)
 
-  val eoEach: Optic[Vector[Int], Vector[Int], Int, Int, MultiFocus[PSVec]] =
-    EoTraversal.each[Vector, Int]
+  val eachTraversal = EoTraversal.each[Vector, Int]
+  val eoEach: Optic[Vector[Int], Vector[Int], Int, Int, MultiFocus[PSVec]] = eachTraversal
 
   given eachGeneric: Optic[Vector[Int], Vector[Int], Int, Int, MultiFocus[PSVec]] = eoEach
   val idModifyFDerived: CanModifyF[Order, Long, Functor] = summon
@@ -110,6 +110,9 @@ class CapsBench extends JmhDefaults:
 
   @Benchmark def foldMapDerivedPerCall: Int =
     summon[CanFold[List[Int], Int]].foldMap(identity)(ints)
+
+  @Benchmark def modifyEachDirect: Vector[Int] = eachTraversal.modify(_ + 1)(vec)
+  @Benchmark def modifyEachExt: Vector[Int] = vec.modify[Int](_ + 1)
 
   // ---- modifyF (lens: Functor gate; traversal: Applicative gate) ------
 

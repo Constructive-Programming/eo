@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   last must be a case class; past an `Option`, a collection or an enum, compose with `.andThen` as
   before.
 
+### Changed
+
+- **`Traversal.modify` / `replace` rewrite their source directly** instead of collecting the foci
+  into a vector and rebuilding from it. `each` maps its container, and a composition modifies
+  through its outer optic with the inner's `modify` as the function, so a chain costs about what the
+  hand-written nested `map`s cost. JMH, size 64, B/op before → after (by hand): each ∘ lens
+  3 008 → 1 896 (1 848), lens ∘ each ∘ lens ∘ each ∘ lens 14 569 → 7 608 (7 512), each ∘ prism
+  2 488 → 1 312 (800). The two-argument `Traversal.modifyAt(s, f)` is new, and the `CanModify`
+  derived from a `Traversal` calls it, so capability consumers get the same path. `modifyF` and
+  composed folds still use the carrier. `each` over a `LazyList` is now as lazy as its `map`: the
+  function runs when an element is forced, not during `modify`.
+
 ### Fixed
 
 - **`lens`, `plate`, `Basis.derived` and `Basis.traverse` take a case with more than one parameter
