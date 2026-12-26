@@ -2,7 +2,7 @@ package dev.constructive.eo
 package optics
 
 import scala.annotation.{nowarn, targetName}
-import scala.compiletime.summonInline
+import scala.compiletime.{summonFrom, summonInline}
 
 import cats.arrow.Profunctor
 import cats.syntax.functor.*
@@ -80,14 +80,31 @@ trait Optic[S, T, A, B, F[_, _]] extends Serializable:
     *
     * val streetLens = lens[Person](_.address).andThen(lens[Address](_.street))
     *   }}}
+    *
+    * A carrier with an [[compose.AssociativeFunctor.Inlined]] instance gets bodies of its own at
+    * every call site. `summonFrom` keeps the instance's precise type, without which its `inline`
+    * members do not expand. The operands are bound first, so the composed optic does not capture
+    * the class it is built in.
     */
   @nowarn("id=E197")
   inline def andThen[C, D](o: Optic[A, B, C, D, F]): Optic[S, T, C, D, F] =
-    val af = summonInline[AssociativeFunctor[F, self.X, o.X]]
-    new Optic:
-      type X = af.Z
-      def to(s: S): F[X, C] = af.composeTo(s, self, o)
-      def from(xd: F[X, D]): T = af.composeFrom(xd, o, self)
+    val outer: Optic[S, T, A, B, F] { type X = self.X } = self
+    val next: Optic[A, B, C, D, F] { type X = o.X } = o
+    summonFrom {
+      case af: AssociativeFunctor.Inlined[F, self.X, o.X] =>
+        new Optic[S, T, C, D, F]:
+          type X = af.Z
+          // `X` is `af.Z`; inlined through the `Morph` overload, the compiler no longer sees it.
+          def to(s: S): F[X, C] = af.joinTo(outer.to(s))(next.to(_)).asInstanceOf[F[X, C]]
+          def from(xd: F[X, D]): T =
+            af.joinFrom(xd.asInstanceOf[F[af.Z, D]])(next.from(_), outer.from(_))
+      case _ =>
+        val af = summonInline[AssociativeFunctor[F, self.X, o.X]]
+        new Optic:
+          type X = af.Z
+          def to(s: S): F[X, C] = af.composeTo(s, outer, next)
+          def from(xd: F[X, D]): T = af.composeFrom(xd, next, outer)
+    }
 
   /** ANY outer ∘ read-only inner — the inner is honestly one-way (`T = Unit`: a Getter, AffineFold,
     * or Fold), so only the two READ sides matter and the composite collapses to the read-only join

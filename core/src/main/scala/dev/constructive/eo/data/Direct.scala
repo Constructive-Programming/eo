@@ -79,7 +79,7 @@ object Direct:
     *
     * @group Instances
     */
-  given assoc[Xo, Xi]: AssociativeFunctor[Direct, Xo, Xi] with
+  given assoc[Xo, Xi]: AssociativeFunctor.Inlined[Direct, Xo, Xi] with
     type Z = Nothing
 
     def composeTo[S, T, A, B, C, D](
@@ -93,3 +93,11 @@ object Direct:
         inner: Optic[A, B, C, D, Direct] { type X = Xi },
         outer: Optic[S, T, A, B, Direct] { type X = Xo },
     ): T = outer.from(inner.from(xd))
+
+    inline def joinTo[A, C](fa: Direct[Xo, A])(inner: A => Direct[Xi, C]): Direct[Z, C] =
+      Direct(inner(fa.value).value)
+
+    inline def joinFrom[T, B, D](
+        fd: Direct[Z, D]
+    )(inner: Direct[Xi, D] => B, outer: Direct[Xo, B] => T): T =
+      outer(Direct(inner(Direct(fd.value))))

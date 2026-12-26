@@ -177,10 +177,6 @@ trait IsoComposeLaws[S, A, B] extends ComposedGetLaws[S, A, B] with ComposedReve
   /** Inner optic. */
   def inner: Optic[A, A, B, B, Direct]
 
-  // Both `Direct.assoc` and `Affine.assoc` go by the bare name `assoc`; this alias pins the
-  // Direct instance for this trait's `andThen` calls.
-  private given forgetfulAssoc[X, Y]: AssociativeFunctor[Direct, X, Y] = Direct.assoc
-
   private def composedOptic: Optic[S, S, B, B, Direct] = outer.andThen(inner)
 
   final def getOuter: CanGet[S, A] = s => outer.get(s)
@@ -224,9 +220,6 @@ trait OptionalComposeLaws[S, A, B] extends ComposedGetOptionLaws[S, A, B]:
 
   /** Inner optic. */
   val inner: Optic[A, A, B, B, Affine] { type X <: Tuple }
-
-  // Disambiguate `Affine.assoc` from the ambient `Direct.assoc` wildcard import.
-  private given affineAssoc[X <: Tuple, Y <: Tuple]: AssociativeFunctor[Affine, X, Y] = Affine.assoc
 
   private def composedOptic: Optic[S, S, B, B, Affine] = outer.andThen(inner)
 

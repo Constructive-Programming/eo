@@ -133,7 +133,7 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
   // The fused `andThen` matrix: one overload per inner optic, each a carrier-specific kernel.
   // Measured against the generic `AssociativeFunctor` / `Morph` route (AndThenBench, see the 2.0
   // CHANGELOG): never more B/op per call, and only they keep a chain in concrete classes — the
-  // generic route allocates per level (lens∘lens depth 6: 528 vs 120 B/op).
+  // generic route allocates per level (lens∘lens depth 6: 360 vs 120 B/op).
   /** Fused `Lens.andThen(Lens)` — collapses into another `GetReplaceLens` directly on `get` /
     * `enplace`, skipping the generic `AssociativeFunctor[Tuple2]` round-trip. Scala's overload
     * resolution picks this when both sides are statically `GetReplaceLens`; for mixed-shape

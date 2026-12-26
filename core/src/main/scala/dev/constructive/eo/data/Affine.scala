@@ -137,7 +137,7 @@ object Affine:
     *
     * @group Instances
     */
-  given assoc[Xo, Xi]: AssociativeFunctor[Affine, Xo, Xi] with
+  given assoc[Xo, Xi]: AssociativeFunctor.Inlined[Affine, Xo, Xi] with
     // Miss discrimination: an untagged `Fst[Xo] | FstXi` union is NOT runtime-separable
     // (Fst[Xo] is abstract and may itself be a Tuple2), so the outer Miss object doubles
     // as the tag — it is already allocated, its B is phantom, and it can never be a Tuple2.
@@ -149,34 +149,35 @@ object Affine:
         s: S,
         outer: Optic[S, T, A, B, Affine] { type X = Xo },
         inner: Optic[A, B, C, D, Affine] { type X = Xi },
-    ): Affine[Z, C] = outer.to(s) match
-      case om: Miss[Xo] =>
-        new Miss[Z](om)
-      case oh: Hit[Xo, A] =>
-        inner.to(oh.b) match
-          case im: Miss[Xi] =>
-            new Miss[Z]((oh.snd, im.fst))
-          case ih: Hit[Xi, C] =>
-            new Hit[Z, C]((oh.snd, ih.snd), ih.b)
+    ): Affine[Z, C] =
+      joinTo(outer.to(s))(inner.to(_))
 
     def composeFrom[S, T, A, B, C, D](
         xd: Affine[Z, D],
         inner: Optic[A, B, C, D, Affine] { type X = Xi },
         outer: Optic[S, T, A, B, Affine] { type X = Xo },
-    ): T = xd match
-      case m: Miss[Z] =>
-        m.fst match
-          case om: Miss[Xo @unchecked] =>
-            outer.from(om)
-          case fstXi: FstXi @unchecked =>
-            val b: B = inner.from(new Miss[Xi](fstXi._2))
-            outer.from(new Hit[Xo, B](fstXi._1, b))
-      case h: Hit[Z, D] =>
-        val pair = h.snd
-        val xoSnd = pair._1
-        val xiSnd = pair._2
-        val b: B = inner.from(new Hit[Xi, D](xiSnd, h.b))
-        outer.from(new Hit[Xo, B](xoSnd, b))
+    ): T =
+      joinFrom(xd)(inner.from(_), outer.from(_))
+
+    inline def joinTo[A, C](fa: Affine[Xo, A])(inner: A => Affine[Xi, C]): Affine[Z, C] =
+      fa match
+        case om: Miss[Xo]   => new Miss[Z](om)
+        case oh: Hit[Xo, A] =>
+          inner(oh.b) match
+            case im: Miss[Xi]   => new Miss[Z]((oh.snd, im.fst))
+            case ih: Hit[Xi, C] => new Hit[Z, C]((oh.snd, ih.snd), ih.b)
+
+    inline def joinFrom[T, B, D](
+        fd: Affine[Z, D]
+    )(inner: Affine[Xi, D] => B, outer: Affine[Xo, B] => T): T =
+      fd match
+        case m: Miss[Z] =>
+          m.fst match
+            case om: Miss[Xo @unchecked] => outer(om)
+            case fstXi: FstXi @unchecked =>
+              outer(new Hit[Xo, B](fstXi._1, inner(new Miss[Xi](fstXi._2))))
+        case h: Hit[Z, D] =>
+          outer(new Hit[Xo, B](h.snd._1, inner(new Hit[Xi, D](h.snd._2, h.b))))
 
   /** Lens → Affine. Always-Hit at read; lets `lens.andThen(optional)` type-check via the
     * cross-carrier `Morph[Tuple2, Affine]` that picks up this composer.

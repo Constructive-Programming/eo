@@ -10,6 +10,7 @@ import optics.{
   Lens,
   MendTearPrism,
   Modify,
+  Optic,
   Optional,
   PickMendPrism,
   Review,
@@ -44,6 +45,10 @@ class ComposedSerializationSpec extends Specification:
       "splitLens" -> host.splitLens,
       "optional" -> host.optional,
       "optionalLens" -> host.optionalLens,
+      "genericLens" -> host.genericLens,
+      "genericPrism" -> host.genericPrism,
+      "genericOptional" -> host.genericOptional,
+      "genericIso" -> host.genericIso,
     )
       .filter((_, o) => scala.util.Try(roundTrip(o)).isFailure)
       .map(_._1) === Nil
@@ -99,3 +104,15 @@ final private class ComposeHost:
   def splitLens = Lens.first[(Int, String), Int].andThen(Lens.first[Int, String])
   def optional = positive.andThen(positive)
   def optionalLens = positivePair.andThen(first)
+
+  private type Plain[A, F[_, _]] = Optic[A, A, A, A, F]
+
+  private val plainLens: Plain[Int, Tuple2] = Lens[Int, Int](identity, (_, a) => a)
+  private val plainPrism: Plain[Int, Either] = tear
+  private val plainOptional: Plain[Int, data.Affine] = positive
+  private val plainIso: Plain[Int, data.Direct] = shift
+
+  def genericLens = plainLens.andThen(plainLens)
+  def genericPrism = plainPrism.andThen(plainPrism)
+  def genericOptional = plainOptional.andThen(plainOptional)
+  def genericIso = plainIso.andThen(plainIso)
