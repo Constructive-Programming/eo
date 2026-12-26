@@ -37,7 +37,6 @@ import data.{Conditional, DirectModify, MultiFocus, MultiFocusK, PSVec}
   */
 abstract class Traversal[S, T, A, B]
     extends Optic[S, T, A, B, MultiFocus[PSVec]],
-      CanModifyP[S, T, A, B],
       DirectModify[S, T, A, B]:
 
   /** Rewrite every focus. `inline`, like the other optics' `modify`: a full application
@@ -53,7 +52,7 @@ abstract class Traversal[S, T, A, B]
     from(MultiFocus(mf.context, PSVec.pSVecFunctor.map(mf.foci)(f)))
 
   /** Fused `replace` — constant-function [[modify]]. */
-  override inline def replace(b: B): S => T =
+  inline def replace(b: B): S => T =
     modify(_ => b)
 
   /** Fused `foldMap` — the default folds the focus vector via the cached `pSVecFoldable`, skipping

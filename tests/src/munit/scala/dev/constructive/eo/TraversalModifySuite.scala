@@ -2,6 +2,7 @@ package dev.constructive.eo
 
 import scala.collection.immutable.ArraySeq
 
+import cats.instances.lazyList.given
 import cats.instances.list.given
 import cats.instances.option.given
 import cats.instances.vector.given
@@ -9,7 +10,7 @@ import org.scalacheck.{Arbitrary, Cogen, Prop}
 
 import compose.Composer
 import data.{Conditional, MultiFocus, MultiFocusK, PSVec}
-import optics.{Iso, Lens, Optic, Optional, Prism, Traversal}
+import optics.{GetReplaceLens, Iso, Lens, Optic, Optional, Prism, Traversal}
 
 /** `Traversal.modify` rewrites its source directly, while `modifyF` and any generic consumer go
   * through the carrier's `to` / `from`. Both must give the same result, and visit the foci in the
@@ -40,6 +41,18 @@ class TraversalModifySuite extends munit.ScalaCheckSuite:
         assertEquals(direct.result(), routed.result())
         assertEquals(t.replace(7)(s), carrier.replace(7)(s))
       }
+
+  test("a given Traversal next to a given Lens leaves CanModify to the lens"):
+    given GetReplaceLens[(Int, Int), (Int, Int), Int, Int] = second
+    given both: Traversal[(Int, Int), (Int, Int), Int, Int] =
+      Traversal.two[(Int, Int), (Int, Int), Int, Int](_._1, _._2, (_, _))
+    assertEquals((1, 2).modify[Int](_ + 1), (1, 3))
+    assertEquals(both.modify(_ + 1)((1, 2)), (2, 3))
+
+  test("the CanModify derived from a Traversal takes the direct path"):
+    given Traversal[LazyList[Int], LazyList[Int], Int, Int] = Traversal.each[LazyList, Int]
+    // the carrier would force every element here
+    assertEquals(LazyList.from(1).modify[Int](_ * 2).take(3).toList, List(2, 4, 6))
 
   agrees("List", list)
   agrees("Vector", Traversal.each[Vector, Int])
