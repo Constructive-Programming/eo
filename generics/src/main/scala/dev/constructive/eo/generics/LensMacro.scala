@@ -3,7 +3,7 @@ package generics
 
 import scala.quoted.*
 
-import dev.constructive.eo.optics.{BijectionIso, Optic, SimpleLens}
+import dev.constructive.eo.optics.{BijectionIso, Lens, Optic, SimpleLens}
 
 /** Compile-time derivation of a `Lens` (or `Iso` on full coverage) from one or more case-class
   * accessors.
@@ -20,6 +20,8 @@ import dev.constructive.eo.optics.{BijectionIso, Optic, SimpleLens}
   *   - Multi-selector, partial cover → `SimpleLens` with NamedTuple focus (SELECTOR order) and
   *     NamedTuple complement (DECLARATION order among non-focused fields).
   *   - Full cover at any arity → `BijectionIso[S, S, NT, NT]`.
+  *   - One nested path (`_.address.street`) → `GetReplaceLens[S, S, A, A]`: one direct read, and
+  *     one rebuild of every level on the way.
   *
   * Constructor synthesis routes through Hearth's `CaseClass.parse[S]` + `construct[Id]`, so
   * parameterised / recursive types and Scala 3 enum cases (which lack `.copy`) work uniformly via
@@ -44,6 +46,7 @@ final private class HearthLensMacro(q: Quotes) extends HearthMacro(q):
   import quotes.reflect.*
 
   /** Recover selector exprs, validate arity / cover / duplicates, dispatch:
+    *   - 1 selector of two or more hops → [[deriveNested]] (`GetReplaceLens`).
     *   - 1 selector + partial cover → [[deriveSingle]] (`SimpleLens`).
     *   - N ≥ 2 selectors + partial cover → [[buildMultiLens]] (NT focus + complement).
     *   - full cover at any arity → [[buildMultiIso]] (`BijectionIso`).
@@ -66,6 +69,60 @@ final private class HearthLensMacro(q: Quotes) extends HearthMacro(q):
         s"lens[${Type.prettyPrint[S]}]: requires at least one field selector."
       )
 
+    selectors.map(sel => MacroSelectors.extractFieldPath(using quotes)(sel.asTerm)) match
+      case Some(path @ (_ :: _ :: _)) :: Nil => deriveNested[S](path)
+      case _                                 => deriveFlat[S](selectors)
+
+  /** `_.a.b.c`: reads straight down the path, and a write calls each level's constructor once,
+    * innermost first. Every step before the last must itself be a case class.
+    */
+  private def deriveNested[S: Type](path: List[String]): Expr[Optic[S, S, ?, ?, ?]] =
+    val who = s"lens[${Type.prettyPrint[S]}](_.${path.mkString(".")})"
+
+    def fieldType(parent: TypeRepr, name: String): TypeRepr =
+      val tpe = parent.dealiasKeepOpaques
+      val fields =
+        if tpe.typeSymbol.flags.is(Flags.Case) then constructorFields(tpe, who) else Nil
+      fields.find(_.name == name) match
+        case Some(field)            => parent.memberType(field).widen
+        case None if fields.isEmpty =>
+          report.errorAndAbort(
+            s"$who: cannot select '$name', because ${parent.show} is not a case class."
+              + " Reach a field behind an Option, a collection or an enum with `.andThen` instead."
+          )
+        case None =>
+          report.errorAndAbort(
+            s"$who: '$name' is not a field of ${parent.show}."
+              + s" Known fields: ${fields.map(_.name).mkString(", ")}."
+          )
+
+    def rebuild[P: Type](parent: Term, names: List[String], focus: Expr_??): Expr_?? =
+      names match
+        case Nil           => focus
+        case field :: rest =>
+          CaseClass.parse[P].toEither match
+            case Left(reason) => report.errorAndAbort(s"$who: $reason")
+            case Right(cc)    =>
+              Existential[Expr, P](constructOrAbort[P](cc) { (param: Parameter) =>
+                val read = Select.unique(parent, param.name)
+                fieldType(TypeRepr.of[P], param.name).asType match
+                  case '[t] =>
+                    if param.name == field then rebuild[t](read, rest, focus)
+                    else Existential[Expr, t](read.asExprOf[t])
+              })
+
+    path.foldLeft(TypeRepr.of[S])(fieldType).asType match
+      case '[a] =>
+        '{
+          Lens[S, a](
+            (s: S) => ${ path.foldLeft('{ s }.asTerm)(Select.unique(_, _)).asExprOf[a] },
+            (s: S, b: a) =>
+              ${ rebuild[S]('{ s }.asTerm, path, Existential[Expr, a]('{ b })).value.asExprOf[S] },
+          )
+        }
+
+  /** Single-step selectors: one field, several, or all of them. */
+  private def deriveFlat[S: Type](selectors: List[Expr[S => Any]]): Expr[Optic[S, S, ?, ?, ?]] =
     CaseClass.parse[S].toEither match
       case Left(reason) =>
         report.errorAndAbort(s"lens[${Type.prettyPrint[S]}]: $reason")
