@@ -68,6 +68,13 @@ direct `new S(…)` call through
 [hearth](https://github.com/MateuszKubuszok/hearth)'s
 `CaseClass.construct`, which works uniformly for both.
 
+The `val`s of a second parameter list, `case class Noted(a: Int)(using val info: Info)`,
+are fields too: every macro here carries them over from the source, and `lens`
+can focus them. A case class compares its first list only, so this shape suits data
+that travels with a value but is not part of its equality. `plate` does not look for
+children there, so an `S` held in a later list is left as it is. `Basis.derived` in
+`eo-schemes`, where the pattern functor marks the children, does recurse into it.
+
 > One surprise at arity 1: on a **1-field case class** the single
 > selector already covers every field, so `lens[Wrapper](_.value)`
 > returns a `BijectionIso` whose focus is a 1-field NamedTuple —
@@ -454,6 +461,10 @@ their input doesn't fit. Examples:
 - `prism[Shape, OtherEnum.Foo]` — `A` must be a direct child of
   `S`; otherwise the macro aborts with "not a direct child of".
 - `lens[NonCaseClass](_.field)` — only works on case classes.
+- `lens[S]` / `plate[S]` on a case class with a second parameter list —
+  each parameter there must be a `val`, or it cannot be read back from the
+  source. A context bound (`case class P[A: Ordering](…)`) is such a
+  parameter: write it as `(using val ord: Ordering[A])`.
 - `plate[NonAdt]` — `S` must be a case class, enum, sealed
   hierarchy, or a union with at least one such branch; otherwise
   the macro aborts with "expected a case class, enum, sealed

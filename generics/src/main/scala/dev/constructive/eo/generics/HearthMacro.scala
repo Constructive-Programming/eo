@@ -1,4 +1,5 @@
-package dev.constructive.eo.generics
+package dev.constructive.eo
+package generics
 
 import scala.quoted.Quotes
 
@@ -9,3 +10,13 @@ import scala.quoted.Quotes
 abstract private[eo] class HearthMacro(q: Quotes) extends _root_.hearth.MacroCommonsScala3(using q):
   export _root_.hearth.fp.Id
   export _root_.hearth.fp.instances.{*, given}
+
+  import quotes.reflect.*
+
+  /** The fields a value of the case class `tpe` is rebuilt from ([[ConstructorFields]]), or a
+    * compile error prefixed by `macroName`.
+    */
+  protected def constructorFields(tpe: TypeRepr, macroName: => String): List[Symbol] =
+    ConstructorFields.of(using quotes)(tpe.typeSymbol)(why =>
+      report.errorAndAbort(s"$macroName: $why")
+    )

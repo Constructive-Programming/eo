@@ -11,8 +11,12 @@ import dev.constructive.eo.generics.samples.{
   CompanionLens,
   Employee,
   Expr,
+  Info,
   LTree,
   Lang,
+  Noted,
+  NotedBox,
+  NotedTree,
   Person,
   PersonAlias,
   Ping,
@@ -628,6 +632,54 @@ class GenericsSuite extends munit.DisciplineSuite:
     first(0) = Tree.Leaf(9)
     assertEquals(view.toList, List[Tree[Int]](Tree.Leaf(1), Tree.Leaf(2)))
     assert(view.toAnyArray ne first)
+  }
+
+  test("a nested selector carries a later list over at every level (issue #228)") {
+    val box = NotedBox(Noted(1, 2)(using Info("in")), 3)(Info("out"))
+    val changed = lens[NotedBox](_.noted.a).replace(9)(box)
+    assertEquals(changed, NotedBox(Noted(9, 2)(using Info("in")), 3)(Info("out")))
+    assertEquals((changed.noted.info, changed.tag), (Info("in"), Info("out")))
+    // The path itself may run through later lists.
+    val note = lens[NotedBox](_.noted.info.note)
+    assertEquals(note.get(box), "in")
+    assertEquals(note.replace("new")(box).noted.info, Info("new"))
+    assertEquals(lens[NotedBox](_.tag.note).replace("new")(box).tag, Info("new"))
+  }
+
+  // Issue #228: what a case class holds in a parameter list after the first is not part of its
+  // equality, so each check reads `info` itself.
+  test("lens carries the parameters of a later list over, and can focus them") {
+    val p = Noted(1, 2)(using Info("kept"))
+    val a = lens[Noted](_.a).replace(9)(p)
+    assertEquals((a, a.info), (Noted(9, 2)(using p.info), p.info))
+    val both = lens[Noted](_.b, _.a).replace((b = 8, a = 7))(p)
+    assertEquals((both, both.info), (Noted(7, 8)(using p.info), p.info))
+    assertEquals(lens[Noted](_.info).replace(Info("new"))(p).info, Info("new"))
+    val all = lens[Noted](_.info, _.b, _.a)
+    assertEquals(all.reverseGet(all.get(p)).info, p.info)
+  }
+
+  test("plate carries the parameters of a later list over") {
+    import dev.constructive.eo.optics.Plated
+    import NotedTree.{Leaf, Node}
+    given Plated[NotedTree] = plate[NotedTree]
+    val tree = Node(List(Leaf(1), Node(List(Leaf(2)))(using Info("in"))))(using Info("out"))
+    val out = Plated.transform[NotedTree] {
+      case Leaf(n) => Leaf(n + 1)
+      case t       => t
+    }(tree)
+    out match
+      case top @ Node(List(Leaf(2), in @ Node(List(Leaf(3))))) =>
+        assertEquals((top.info.note, in.info.note), ("out", "in"))
+      case other => fail(s"unexpected $other")
+  }
+
+  test("a later parameter that is not a val is a compile error naming it") {
+    val expected = "parameter 'info' of Opaque is not a `val`"
+    assert(compileErrors("lens[samples.Opaque](_.a)").contains(expected))
+    assert(compileErrors("plate[samples.Opaque]").contains(expected))
+    val bound = compileErrors("lens[samples.Bounded[Int]](_.b)")
+    assert(bound.contains("the context bound Ordering[A] of Bounded is not a `val`"), bound)
   }
 
   // covers: issue #171 — a lens as an inferred-type val in the case class's own companion.

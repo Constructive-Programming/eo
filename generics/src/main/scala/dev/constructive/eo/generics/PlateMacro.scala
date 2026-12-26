@@ -505,10 +505,9 @@ final private class HearthPlateMacro(q: Quotes) extends HearthMacro(q):
   )(using Quotes): Expr[T] =
     val tTpe = TypeRepr.of[T]
     val fieldMap = fields.toMap
+    val constructorSyms = constructorFields(tTpe, s"plate[${Type.prettyPrint[T]}]")
     cc.construct[Id] { (param: Parameter) =>
-      val field = tTpe
-        .typeSymbol
-        .caseFields
+      val field = constructorSyms
         .find(_.name == param.name)
         .getOrElse(
           report.errorAndAbort(s"plate: internal error — unexpected parameter '${param.name}'.")

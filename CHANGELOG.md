@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`lens`, `plate`, `Basis.derived` and `Basis.traverse` take a case with more than one parameter
+  list** (#228), such as `case Node(kids: List[T])(using val info: Info)`. Every `val` of a later
+  list is carried over from the source: a `lens` keeps it in its complement (and can focus it), so
+  only a selector list that names it too is a full cover. A later parameter that is not a `val`
+  cannot be read back, and is a compile error that names the class and the parameter.
 - **`edit` compiles on a class with a field the call site cannot access** (#227). The fields an
   edit does not change are read by the case class's own `_1`, `_2`, … instead of by name, so a
   `private` or `private[lib]` field is carried over as `copy` carries it.

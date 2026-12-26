@@ -3,7 +3,7 @@ package schemes
 
 import cats.Traverse
 
-import optics.Unfold
+import optics.{Fold, Unfold}
 import samples.{Poly, PolyF, Tm, TmF}
 import samples.TmF.*
 
@@ -98,6 +98,61 @@ class DerivedBasisSuite extends munit.FunSuite:
     )
   }
 
+  test("a layer carries the parameters of a later list over (issue #228)") {
+    val doc = Doc.Sect(List(Doc.Text("a"), Doc.Text("b")))(using Label("top"))
+    val upper = Schemes.cata[DocF, Doc, Doc](Unfold.algebra {
+      case DocF.TextF(s)        => Doc.Text(s.toUpperCase)
+      case s @ DocF.SectF(docs) => Doc.Sect(docs)(using s.label)
+    })
+    DocF.basis.embed.embed(DocF.basis.project.read(doc)) match
+      case s: Doc.Sect => assertEquals(s.label, Label("top"))
+      case other       => fail(s"unexpected $other")
+    upper.get(doc) match
+      case s @ Doc.Sect(docs) =>
+        assertEquals((docs, s.label), (List(Doc.Text("A"), Doc.Text("B")), Label("top")))
+      case other => fail(s"unexpected $other")
+    val built = Schemes.ana[DocF, Int, Doc](Fold.coalgebra { n =>
+      if n == 0 then DocF.TextF("z") else DocF.SectF(List(n - 1))(using Label(s"$n"))
+    })
+    built.reverseGet(2) match
+      case s @ Doc.Sect(List(t @ Doc.Sect(List(Doc.Text("z"))))) =>
+        assertEquals((s.label, t.label), (Label("2"), Label("1")))
+      case other => fail(s"unexpected $other")
+    Traverse[DocF].map(DocF.SectF(List(1, 2))(using Label("top")))(_ + 1) match
+      case s @ DocF.SectF(ns) => assertEquals((ns, s.label), (List(2, 3), Label("top")))
+      case other              => fail(s"unexpected $other")
+  }
+
+  test("a fused scheme builds no layer of a case with a later list (issue #228)") {
+    given Label = Label("x")
+    val alg = Schemes.cata[TallyF, Tally, Int](Unfold.algebra {
+      case TallyF.End(n)    => n
+      case TallyF.Two(l, r) => l + r
+    })
+    val build = Schemes.ana[TallyF, Int, Tally](Fold.coalgebra { n =>
+      if n == 0 then TallyF.End(1) else TallyF.Two(n - 1, n - 1)
+    })
+    val both = Schemes.hylo[TallyF, Int, Int](
+      Fold.coalgebra(n => if n == 0 then TallyF.End(1) else TallyF.Two(n - 1, n - 1)),
+      Unfold.algebra {
+        case TallyF.End(n)    => n
+        case TallyF.Two(l, r) => l + r
+      },
+    )
+    val before = TallyF.built
+    val tree = build.reverseGet(4)
+    assertEquals((alg.get(tree), both.get(4)), (16, 16))
+    assertEquals(TallyF.built - before, 0)
+    // the counter does count: a layer read through the basis is built
+    val _ = TallyF.basis.project.read(tree)
+    assertEquals(TallyF.built - before, 1)
+  }
+
+  test("a later parameter that is not a val is a compile error naming it") {
+    val errors = compileErrors("Basis.traverse[HiddenF]")
+    assert(errors.contains("parameter 'tag' of HiddenF is not a `val`"), errors)
+  }
+
   test("a case of the type with no case in the functor is a compile error") {
     val errors = compileErrors("Basis.derived[MissingF, Missing]")
     assert(errors.contains("Missing's case B has no case BF (or B)"), errors)
@@ -113,6 +168,42 @@ class DerivedBasisSuite extends munit.FunSuite:
     assert(compileErrors("Basis.traverse[SetF]").contains("no Traverse["))
     assert(compileErrors("Basis.traverse[BothF]").contains("a field must be A"))
   }
+
+final case class Label(name: String)
+
+enum Doc:
+  case Text(s: String)
+  case Sect(docs: List[Doc])(using val label: Label)
+
+enum DocF[+X]:
+  case TextF(s: String) extends DocF[Nothing]
+  case SectF(docs: List[X])(using val label: Label)
+
+object DocF:
+  given Traverse[DocF] = Basis.traverse
+  given basis: Basis[DocF, Doc] = Basis.derived
+
+enum Tally:
+  case End(n: Int)
+  case Two(l: Tally, r: Tally)(using val label: Label)
+
+/** A functor that counts the layers built of it. */
+sealed trait TallyF[+X]
+
+object TallyF:
+  var built: Int = 0
+
+  final case class End(n: Int) extends TallyF[Nothing]:
+    built += 1
+
+  final case class Two[+X](l: X, r: X)(using val label: Label) extends TallyF[X]:
+    built += 1
+
+  given Traverse[TallyF] = Basis.traverse
+  given basis: Basis[TallyF, Tally] = Basis.derived
+
+final case class HiddenF[A](a: A)(tag: String):
+  def shown: String = tag
 
 enum Missing:
   case A(n: Int)
