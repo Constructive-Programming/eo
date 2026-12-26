@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   last must be a case class; past an `Option`, a collection or an enum, compose with `.andThen` as
   before.
 
+### Fixed
+
+- **`edit` compiles on a class with a field the call site cannot access** (#227). The fields an
+  edit does not change are read by the case class's own `_1`, `_2`, … instead of by name, so a
+  `private` or `private[lib]` field is carried over as `copy` carries it.
+  Where a class has no generated `_N` (compiled by Scala 2, or declaring its own), an
+  inaccessible field is an `edit:` error naming the class and the field.
+
 ## [2.1.1] - 2026-12-17
 
 Adds the opt-in `eo-edit` module and fixes the pure heap engine's deep-run allocation/retention

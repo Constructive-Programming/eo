@@ -18,6 +18,41 @@ package object samples:
   final case class Customer(name: String, age: Int, address: PostalAddress)
   final case class Boxed[A](value: A, tag: String)
 
+  /** Fields the suites cannot read (issue #227). */
+  final case class Table[A](
+      name: A,
+      private[samples] val index: Map[String, A],
+      private val at: Int
+  )
+
+  final case class Session(table: Table[String], step: Int)
+
+  object Session:
+    val example: Session = Session(Table("t", Map("a" -> "b"), 7), 1)
+
+  /** Declares its own `_2`, so a field has no generated accessor to be read by (issue #227). */
+  final case class Ledger(name: String, private[samples] val rows: Int):
+    def _2: String = "own"
+
+  object Ledger:
+    /** Inside `samples`, where `rows` is accessible. */
+    def renamed(l: Ledger, name: String): Ledger = l.edit(_.name := name)
+
+  /** As [[Ledger]], with a plain `private` field: readable in the class and its companion only. */
+  final case class Vault(name: String, private val key: Int):
+    def _2: String = "own"
+    def renamed(name: String): Vault = this.edit(_.name := name)
+
+  object Vault:
+    def renamed(v: Vault, name: String): Vault = v.edit(_.name := name)
+
+  /** As [[Vault]], with a `protected` field. */
+  case class Guarded(name: String, protected val key: Int):
+    def _2: String = "own"
+
+  object Guarded:
+    def renamed(g: Guarded, name: String): Guarded = g.edit(_.name := name)
+
   final case class Counted(name: String, address: PostalAddress):
     Rebuilds.count += 1
 

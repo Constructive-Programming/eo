@@ -95,6 +95,30 @@ class EditSuite extends munit.FunSuite:
     assertEquals(out, Shape.Circle(2.0))
   }
 
+  test("a field the call site cannot access is carried over") {
+    val s = Session.example
+    assertEquals(
+      s.edit(root => root.table.name := "x"),
+      s.copy(table = s.table.copy(name = "x")),
+    )
+  }
+
+  test("without a generated accessor, an inaccessible field is an edit error") {
+    assertEquals(Ledger.renamed(Ledger("a", 3), "b"), Ledger("b", 3))
+    val errors = compileErrors("""Ledger("a", 3).edit(r => r.name := "b")""")
+    assert(errors.contains("cannot carry over field 'rows'"), errors)
+    assert(!errors.contains("__eo$"), errors)
+  }
+
+  test("a private or protected field is carried over in its class and companion only") {
+    assertEquals(Vault("a", 3).renamed("b"), Vault("b", 3))
+    assertEquals(Vault.renamed(Vault("a", 3), "b"), Vault("b", 3))
+    assertEquals(Guarded.renamed(Guarded("a", 3), "b"), Guarded("b", 3))
+    val errors = compileErrors("""Vault("a", 3).edit(r => r.name := "b")""") +
+      compileErrors("""Guarded("a", 3).edit(r => r.name := "b")""")
+    assertEquals("cannot carry over field 'key'".r.findAllIn(errors).size, 2, errors)
+  }
+
   test("one construction per update") {
     Rebuilds.count = 0
     val c = Counted("A", PostalAddress("s", ZipCode("z")))
