@@ -110,6 +110,15 @@ class EditSuite extends munit.FunSuite:
     assert(!errors.contains("__eo$"), errors)
   }
 
+  test("a private or protected field is carried over in its class and companion only") {
+    assertEquals(Vault("a", 3).renamed("b"), Vault("b", 3))
+    assertEquals(Vault.renamed(Vault("a", 3), "b"), Vault("b", 3))
+    assertEquals(Guarded.renamed(Guarded("a", 3), "b"), Guarded("b", 3))
+    val errors = compileErrors("""Vault("a", 3).edit(r => r.name := "b")""") +
+      compileErrors("""Guarded("a", 3).edit(r => r.name := "b")""")
+    assertEquals("cannot carry over field 'key'".r.findAllIn(errors).size, 2, errors)
+  }
+
   test("one construction per update") {
     Rebuilds.count = 0
     val c = Counted("A", PostalAddress("s", ZipCode("z")))

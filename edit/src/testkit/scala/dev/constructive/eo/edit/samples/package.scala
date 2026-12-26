@@ -38,6 +38,21 @@ package object samples:
     /** Inside `samples`, where `rows` is accessible. */
     def renamed(l: Ledger, name: String): Ledger = l.edit(_.name := name)
 
+  /** As [[Ledger]], with a plain `private` field: readable in the class and its companion only. */
+  final case class Vault(name: String, private val key: Int):
+    def _2: String = "own"
+    def renamed(name: String): Vault = this.edit(_.name := name)
+
+  object Vault:
+    def renamed(v: Vault, name: String): Vault = v.edit(_.name := name)
+
+  /** As [[Vault]], with a `protected` field. */
+  case class Guarded(name: String, protected val key: Int):
+    def _2: String = "own"
+
+  object Guarded:
+    def renamed(g: Guarded, name: String): Guarded = g.edit(_.name := name)
+
   final case class Counted(name: String, address: PostalAddress):
     Rebuilds.count += 1
 

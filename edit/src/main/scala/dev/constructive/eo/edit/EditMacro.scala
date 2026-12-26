@@ -417,12 +417,14 @@ final private class HearthEditMacro(q: Quotes) extends _root_.hearth.MacroCommon
     else name
 
   /** Whether the call site may read `field` by name: `private` reaches the class and its companion,
-    * `private[q]` everything inside `q`. Only consulted where no `_N` exists.
+    * `private[q]` / `protected[q]` everything inside `q`. Plain `protected` reaches no further than
+    * `private` here: a subclass may read it only through a prefix of its own type, and the source
+    * is of the field's class. Only consulted where no `_N` exists.
     */
   private def accessible(field: Symbol): Boolean =
     val scopes = field.privateWithin match
-      case Some(q)                               => Set(q.typeSymbol)
-      case None if field.flags.is(Flags.Private) =>
+      case Some(q) => Set(q.typeSymbol)
+      case None if field.flags.is(Flags.Private) || field.flags.is(Flags.Protected) =>
         Set(field.owner, field.owner.companionModule.moduleClass)
       case None => Set.empty[Symbol]
     @tailrec def within(s: Symbol): Boolean =
