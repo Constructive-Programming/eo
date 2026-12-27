@@ -2,6 +2,7 @@ package dev.constructive.eo
 package optics
 
 import scala.annotation.targetName
+import scala.compiletime.summonFrom
 
 import compose.Composer
 import data.{Affine, Conditional, MultiFocus, PSVec}
@@ -13,6 +14,87 @@ import data.{Affine, Conditional, MultiFocus, PSVec}
 trait SingleFocus[S, T, A, B, F[_, _], -C[_[_]]]
     extends Optic[S, T, A, B, F],
       Writes[S, T, A, B, C]:
+
+  /** What a hit keeps for the write. */
+  type Kept
+
+  /** One read: a hit with what the write needs, or the miss's `T`. */
+  private[optics] inline def foldHit[R](s: S)(inline miss: T => R)(inline hit: (Kept, A) => R): R
+
+  /** One read that nothing will write back: what [[foldHit]] keeps is never built. */
+  private[optics] inline def peek(s: S): Option[A]
+
+  /** Write `b` back from what a hit kept. */
+  private[optics] inline def close(kept: Kept, b: B): T
+
+  /** One read and one write. */
+  private[optics] inline def writeAt(s: S)(inline f: A => B): T
+
+  /** The one body behind every fused `andThen` that lands in an [[Optional]]. `inline`, on `inline`
+    * members of both operands, so each overload expands to what one would write by hand for its
+    * pair, in a class of its own.
+    */
+  private[optics] inline def via[C, D](
+      inner: SingleFocus[A, B, C, D, ?, ?]
+  ): Optional[S, T, C, D] =
+    joinWith[T, B, C, D](inner)((s, f) => writeAt(s)(inner.writeAt(_)(f)), close(_, _))
+
+  /** [[via]] for the prism whose result is its own source type. */
+  @targetName("viaPick")
+  private[optics] inline def via[C, D](inner: PickMendPrism[A, C, D])(using ev: A =:= B) =
+    joinWith[T, A, C, D](inner)(
+      (s, f) => writeAt(s)(a => ev(inner.writeAt(a)(f))),
+      (k, a) => close(k, ev(a)),
+    )
+
+  /** [[via]] a fallible inner: a rejection is returned as is, unwritten. */
+  @targetName("viaFallible")
+  private[optics] inline def via[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
+    joinWith[Conditional[E, T], Conditional[E, B], C, D](inner)(
+      (s, f) =>
+        foldHit[Conditional[E, T]](s)(identity)((k, a) =>
+          Conditional.rebuildWith(inner.writeAt(a)(f))(close(k, _))
+        ),
+      (k, b) => Conditional.rebuildWith(b)(close(k, _)),
+    )
+
+  /** What a hit keeps is both operands' leftovers, or the only one there is: an iso or a prism
+    * keeps nothing (`Unit`), and a pair with `()` would cost every level of a chain 24 B.
+    */
+  private[optics] inline def joinWith[T2 >: T, B0, C, D](inner: SingleFocus[A, B0, C, D, ?, ?])(
+      inline write: (S, C => D) => T2,
+      inline back: (Kept, B0) => T2,
+  ): Optional[S, T2, C, D] =
+    summonFrom {
+      case o: (Unit =:= Kept) =>
+        joinAs[T2, B0, C, D, inner.Kept](back, inner, (_, l) => l, _ => o(()), identity)(write)
+      case i: (Unit =:= inner.Kept) =>
+        joinAs[T2, B0, C, D, Kept](back, inner, (k, _) => k, identity, _ => i(()))(write)
+      case _ =>
+        joinAs[T2, B0, C, D, (Kept, inner.Kept)](back, inner, (_, _), _._1, _._2)(write)
+    }
+
+  private[optics] inline def joinAs[T2 >: T, B0, C, D, M](
+      inline back: (Kept, B0) => T2,
+      inner: SingleFocus[A, B0, C, D, ?, ?],
+      inline pack: (Kept, inner.Kept) => M,
+      inline ofOuter: M => Kept,
+      inline ofInner: M => inner.Kept,
+  )(inline write: (S, C => D) => T2): Optional[S, T2, C, D] =
+    Optional.composed[S, T2, C, D, M](
+      look = s =>
+        peek(s) match
+          case Some(a) => inner.peek(a)
+          case None    => None,
+      write = write,
+      keep = s =>
+        foldHit[Affine[(T2, M), C]](s)(new Affine.Miss(_))((k, a) =>
+          inner.foldHit[Affine[(T2, M), C]](a)(b => new Affine.Miss(back(k, b)))((l, c) =>
+            new Affine.Hit(pack(k, l), c)
+          )
+        ),
+      restore = (m, d) => back(ofOuter(m), inner.close(ofInner(m), d)),
+    )
 
   /** Fused `andThen(Traversal)`: this optic lifted once onto `MultiFocus[PSVec]` through its
     * carrier's `Composer` and composed with the traversal, returning the concrete [[Traversal]] —
@@ -45,7 +127,7 @@ trait SingleFocus[S, T, A, B, F[_, _], -C[_[_]]]
 
   /** This optic composed with a fallible `Optional` inner, `.conditional[E]` implied. */
   private[optics] def fallibleThen[C, D, E](
-      inner: Optional[A, Conditional[E, B], C, D]
+      o: Optional[A, Conditional[E, B], C, D]
   ): Optional[S, Conditional[E, T], C, D]
 
   /** `andThen` a [[ConditionalOptional]]: the fallible composite, no `.conditional`. */

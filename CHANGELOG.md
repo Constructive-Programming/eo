@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   216 → 152 B/op; `Prism.apply` chains `getOption` 64 → 48 B/op at about the same
   speed, `modify` 22.6 → 18.0 ns and 168 → 152 B/op. Recompile to get it.
 
+- **`getOption` on a composed `Optional` builds nothing a write would need.** Every
+  composition that lands in an `Optional` now reads through a path of its own, not through
+  the one that keeps what `modify` writes back. JMH, 3 forks, a chain of seven optics: a hit
+  15.1 → 10.6 ns and 80 → 32 B/op, a miss 29.3 → 13.1 ns and about 190 → 16 B/op. `modify` is
+  unchanged. Recompile to get the `Optional ∘ Optional` part.
+
 ### Fixed
 
 - **`lens`, `plate`, `Basis.derived` and `Basis.traverse` take a case with more than one parameter

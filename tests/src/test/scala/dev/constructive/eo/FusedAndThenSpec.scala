@@ -56,6 +56,10 @@ class FusedAndThenSpec extends Specification:
 
   private val adultInt = optionalFrom(18)
 
+  private val idIso = new BijectionIso[Int, Int, Int, Int](identity, identity)
+
+  private val idLens = new GetReplaceLens[Int, Int, Int, Int](identity, (_, n) => n)
+
   // covers: BijectionIso.andThen(BijectionIso) fuses two isos,
   // BijectionIso.andThen(GetReplaceLens) produces a GetReplaceLens,
   // BijectionIso.andThen(MendTearPrism) produces a MendTearPrism,
@@ -395,6 +399,35 @@ class FusedAndThenSpec extends Specification:
     lensOk.and(splitOk).and(optionalOk)
   }
 
+  // covers: `getOption` of a composition that lands in Optional has a body of its own, which
+  // builds no leftover, so it must agree with `getOrModify` on a hit, an outer and an inner miss
+  "Composed Optionals read alike through getOption and getOrModify" >> {
+    val fallible = adultInt.conditional[String]
+    val composed: List[Optional[Int, ?, Int, ?]] = List(
+      idIso.andThen(adultInt),
+      idLens.andThen(evenMtPrism),
+      idLens.andThen(evenPmPrism),
+      idLens.andThen(adultInt),
+      evenMtPrism.andThen(idLens),
+      evenMtPrism.andThen(adultInt),
+      evenPmPrism.andThen(idLens),
+      evenPmPrism.andThen(adultInt),
+      adultInt.andThen(adultInt),
+      adultInt.andThen(idLens),
+      adultInt.andThen(idIso),
+      adultInt.andThen(evenMtPrism),
+      adultInt.andThen(evenPmPrism),
+      idIso.andThen(fallible),
+      idLens.andThen(fallible),
+      evenMtPrism.andThen(fallible),
+      evenPmPrism.andThen(fallible),
+      adultInt.andThen(fallible),
+    )
+    val sources = List(3, 12, 25, 40)
+    composed.map(o => sources.map(o.getOption)) ===
+      composed.map(o => sources.map(o.getOrModify(_).toOption))
+  }
+
   // covers: SplitCombineLens ∘ SplitCombineLens writes with ONE split per level
   "Composed split lenses split once per write" >> {
     var splits = 0
@@ -432,10 +465,8 @@ class FusedAndThenSpec extends Specification:
       new PickMendPrism[Int, Int, Int](n => c.tick(Option.when(n >= 0)(n)), identity)
     def opt(c: Counter): Optional[Int, Int, Int, Int] =
       Optional[Int, Int, Int, Int](n => c.tick(if n >= 0 then Right(n) else Left(n)), (_, n) => n)
-    val idLens = new GetReplaceLens[Int, Int, Int, Int](identity, (_, n) => n)
     val pairLens = Lens.first[Int, Unit]
     val intPair = new BijectionIso[Int, Int, (Int, Unit), (Int, Unit)]((_, ()), _._1)
-    val idIso = new BijectionIso[Int, Int, Int, Int](identity, identity)
 
     val builds: List[(String, Counter => Optic[Int, Int, Int, Int, data.Affine])] = List(
       "MendTear ∘ GetReplaceLens" -> (c => mt(c).andThen(idLens)),
