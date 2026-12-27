@@ -89,7 +89,9 @@ sbt-typelevel aggregates are `rootJVM` / `rootJS` / `rootNative` (`sbt rootJS/te
   (published as `cats-eo*`) is not a goal. sbt-typelevel's default baseline takes same-major tags
   only, so it is EMPTY for every module until a 2.x release; no module carries a hand-written
   baseline. JS / Native artifacts first shipped in 1.3.0 (`newPlatform` sets
-  `tlVersionIntroduced := Map("3" -> "1.3.0")`).
+  `tlVersionIntroduced := Map("3" -> "1.3.0")`). Never keep a method, class or
+  constructor only for code compiled against an older release: delete it and list the exclusion in
+  `mima.sbt`.
 - **JVM-only modules and why.** `avro` (Apache Avro is a Java library: reflection / `IndexedRecord`
   / `GenericData`, plus the Optional vulcan / jsoniter / circe bridges), `spark` (Spark has no
   Scala.js / Native build and the specs need a Connect server JVM), `benchmarks` / `sparkBench` /

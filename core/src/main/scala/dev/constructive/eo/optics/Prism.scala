@@ -182,27 +182,6 @@ final class MendTearPrism[S, T, A, B](
   private[optics] inline def writeAt(s: S)(inline f: A => B): T =
     foldHit[T](s)(identity)((_, a) => mend(f(a)))
 
-  /** One `tear` for a composed prism's read: a miss re-uses the outer's own `Left`, allocating
-    * none.
-    */
-  private[optics] inline def readTear[C](s: S)(inline hit: A => Either[T, C]): Either[T, C] =
-    tear(s) match
-      case l @ Left(_) => l.widenRight[C]
-      case Right(a)    => hit(a)
-
-  /** Shared kernel for `MendTearPrism` ∘ Either-carrier composition. Outer-miss short-circuits;
-    * outer-hit threads through `innerTear` (read) and `innerMend` (write). `inline` so the call
-    * site allocates the same single `MendTearPrism` a hand-fused compose would.
-    */
-  private inline def fuseToMendTear[C, D](
-      innerTear: A => Either[T, C],
-      innerMend: D => B,
-  ): MendTearPrism[S, T, C, D] =
-    new MendTearPrism(
-      tear = s => readTear(s)(innerTear),
-      mend = d => mend(innerMend(d)),
-    )
-
 /** Concrete Optic subclass for the `Option`-shaped Prism (`Prism.optional` / `Prism.pOptional`).
   * Stores `pick` and `mend` directly; the fused extensions pattern-match on `Option` so the hot
   * path never builds the intermediate `Either[S, A]` the generic `MendTearPrism` would.

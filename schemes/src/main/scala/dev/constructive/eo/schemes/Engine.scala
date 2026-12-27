@@ -179,9 +179,6 @@ private[schemes] object Engine:
   final private class OnStack[M[_], F[_], N, R](walk: Walk[M, F, N, R], trampolined: Boolean)
       extends Stacks[N, R]:
 
-    /** The 2.0 constructor, kept for binaries compiled against it: not trampolined (safe). */
-    // Kept for the 2.0 internal descriptor (MiMa). TODO(3.0): drop with the 2.x window.
-    def this(walk: Walk[M, F, N, R]) = this(walk, false)
     import walk.{alg, step, F, M}
 
     /** An open node: its layer, where its children sit on `waiting` and its children's results on

@@ -20,10 +20,12 @@ class ReadComposeBench extends JmhDefaults:
   private val leaves: List[Nested0] = List.tabulate(64)(i => d3.n.n.n.copy(value = i))
   private val boxed = Boxed(Bin.Node(Bin.Node(Bin.Leaf(1), Bin.Leaf(2)), Bin.Leaf(3)))
 
-  private val getterLens = Getter[Nested3, Nested2](_.n).andThen(eoN2).andThen(eoN1).andThen(eoGetValue)
+  private val getterLens =
+    Getter[Nested3, Nested2](_.n).andThen(eoN2).andThen(eoN1).andThen(eoGetValue)
 
   private val affine =
     AffineFold[Nested3, Nested2](n => Some(n.n)).andThen(eoN2).andThen(eoN1).andThen(eoFlag)
+
   private val foldLens = Fold[List, Nested0].andThen(eoGetValue)
   private val eachGetter = Traversal.each[List, Nested0].andThen(eoGetValue)
 
@@ -34,7 +36,8 @@ class ReadComposeBench extends JmhDefaults:
     Fold[Option, List[Nested0]].andThen(Traversal.each[List, Nested0]).andThen(eoGetValue)
 
   private val lensCata =
-    EoLens[Boxed, Bin](_.tree, (_, t) => Boxed(t)).andThen(Schemes.cata[BinD, Bin, Int](derivedSumInPlace))
+    EoLens[Boxed, Bin](_.tree, (_, t) => Boxed(t))
+      .andThen(Schemes.cata[BinD, Bin, Int](derivedSumInPlace))
 
   @Benchmark def eoGetterLens: Int = getterLens.get(d3)
   @Benchmark def handGetterLens: Int = d3.n.n.n.value
