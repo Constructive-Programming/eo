@@ -50,8 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plain `Optic`s: `getOption` 73 → 36 ns and 472 → 224–288 B/op on a hit, 70 → 38 ns
   and 488 → 264 B/op on a miss, `modify` 153 → 78 ns and 928 → 496 B/op.
   An `AssociativeFunctor` instance for another carrier gets the same by making its
-  `composeTo` / `composeFrom` `inline`; in these four instances the two methods are
-  `final` now. Recompile to get it.
+  `composeTo` / `composeFrom` `inline`. Recompile to get it.
 
 ### Fixed
 

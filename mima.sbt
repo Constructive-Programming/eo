@@ -1,6 +1,5 @@
 import com.typesafe.tools.mima.core.{
   DirectMissingMethodProblem,
-  FinalMethodProblem,
   IncompatibleMethTypeProblem,
   ProblemFilters,
 }
@@ -153,21 +152,4 @@ ThisBuild / mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.anaM"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.futuM"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.apoM"),
-)
-
-// Deliberate exception, after 2.1.1 (#234): four carriers' `AssociativeFunctor` instances implement
-// `composeTo` / `composeFrom` as `inline`, which makes the methods `final`. Their descriptors stay, so
-// compiled callers keep working; only a subclass of one of these `given` classes that overrides
-// either method would break.
-ThisBuild / mimaBinaryIssueFilters ++= Seq(
-  ProblemFilters.exclude[FinalMethodProblem](
-    "dev.constructive.eo.compose.AssociativeFunctor#tupleAssocF.compose*"
-  ),
-  ProblemFilters.exclude[FinalMethodProblem](
-    "dev.constructive.eo.compose.AssociativeFunctor#eitherAssocF.compose*"
-  ),
-  ProblemFilters.exclude[FinalMethodProblem]("dev.constructive.eo.data.Affine#assoc.compose*"),
-  ProblemFilters.exclude[FinalMethodProblem](
-    "dev.constructive.eo.data.Direct#package#Direct#assoc.compose*"
-  ),
 )
