@@ -166,7 +166,9 @@ object Cpd {
           .zipWithIndex
           .drop(o.begin - 1)
           .collect {
-            case (l, i) if !isCommentLine(l) => if (i == o.begin - 1) l.drop(o.column - 1) else l
+            // a run that starts after `def name`, as two signatures' names differ, keeps its line
+            case (l, i) if !isCommentLine(l) =>
+              if (i == o.begin - 1 && Signature.findFirstIn(l).isEmpty) l.drop(o.column - 1) else l
           }
           .mkString("\n")
         val signature = LeadingClosers.replaceFirstIn(text, "")

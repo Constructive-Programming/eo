@@ -178,7 +178,11 @@ The structure of the voids is the taxonomy speaking:
   exposes no readable focus, so only build halves (Iso / Prism via
   `ReverseAccessor`, Review, Unfold) compose in.
 
-Four mechanisms produce the inhabited cells, all resolved at compile
+One method, `.andThen`, produces the inhabited cells. When both classes
+are known it writes the composition out from their own `get` /
+`getOption` / `reverseGet` (see
+[What `.andThen` writes](../decisions/composition.md#what-andthen-writes)).
+Otherwise one of four mechanisms applies, all resolved at compile
 time: same-carrier `AssociativeFunctor`, cross-carrier
 `Morph`/`Composer` bridges, the `ReadCompose` read-collapse (any pair
 with a read-only side), and the `ReverseAccessor`-gated build-collapse
@@ -255,8 +259,8 @@ read-write inner, push it under the traversal instead:
 a per-call natural transformation). The read-collapse covers the
 composition anyway: any fold ∘ fold pair lands a List-backed `Fold`
 via `ReadCompose`'s many-fold join, and the *same-F* pair takes the
-fused `ForgetFold.andThen` fast path (`read(s).flatMap(inner.read)`,
-requires `FlatMap[F]`). If you need the result in a specific `G`
+container's own `flatMap` (`read(s).flatMap(inner.read)`,
+when `F` has a `FlatMap`). If you need the result in a specific `G`
 (e.g. streaming via `LazyList`), apply your own `F ~> G` to the fold's
 output rather than composing carriers.
 

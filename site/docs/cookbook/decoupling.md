@@ -130,7 +130,7 @@ around the record you actually care about.
 
 One caveat: `dimap` returns an anonymous `Optic`, so the generic
 capability surface (`.modify`, `.foldMap`, …) applies but
-concrete-class fused overloads are erased. When the concrete optic
+the concrete class, and with it the direct `.andThen`, is lost. When the concrete optic
 ships its own input-side mapping — `Prism.tearFrom` / `mendFrom` —
 prefer that form on hot paths.
 

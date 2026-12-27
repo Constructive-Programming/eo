@@ -14,7 +14,7 @@ import data.{ModifyF, ModifyFOptic}
   * `Modify.modify` and `Setter.set` ↦ `Modify.replace` — do not look for a `Setter` type here.
   *
   * [[Modify.apply]] returns a concrete [[Modify]], so a Modify composes with another Modify through
-  * the ordinary `andThen` (the fused [[Modify.andThen]]) — `s1.andThen(s2).modify(f) ==
+  * the ordinary `andThen` (see [[Optic.andThen]]) — `s1.andThen(s2).modify(f) ==
   * s1.modify(s2.modify(f))` — exactly as `Iso` / `Lens` / `Getter` compose via their own fused
   * subclasses, bypassing the generic `AssociativeFunctor[ModifyF]` round-trip.
   */
@@ -70,15 +70,3 @@ final class Modify[S, T, A, B](val modifyFn: (A => B) => S => T)
     */
   def modifyF[G[_]](f: A => G[B])(using G: Distributive[G] & Functor[G]): S => G[T] =
     s => G.map(G.distribute[[x] =>> A => x, A, B](identity)(f))(g => modifyFn(g)(s))
-
-  /** Fused `Modify.andThen(…)` for any inner that can modify — another `Modify`, a lens, iso, prism
-    * or optional: the composite writer is `modifyFn(inner.modify(g))`, again a `Modify`, with no
-    * `ModifyF` carrier round-trip (`Plated.everywhere[Expr].andThen(varPrism)` is "every variable,
-    * rewritten"). Scala's overload resolution picks this whenever the inner is a `CanModifyP`; any
-    * other inner falls back to the generic `Optic.andThen`.
-    *
-    * `inline` so a deep `modify.andThen(modify)…` chain splices distinct writer lambdas per level,
-    * staying under C2's recursive-inline cap (see [[Getter.andThen]]).
-    */
-  inline def andThen[C, D](inner: CanModifyP[A, B, C, D]): Modify[S, T, C, D] =
-    holding(modifyFn, inner) { (f, i) => new Modify(g => f(i.modify(g))) }

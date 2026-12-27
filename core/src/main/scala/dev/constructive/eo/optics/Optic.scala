@@ -2,7 +2,6 @@ package dev.constructive.eo
 package optics
 
 import scala.annotation.targetName
-import scala.compiletime.summonInline
 
 import cats.arrow.Profunctor
 import cats.syntax.functor.*
@@ -69,45 +68,6 @@ trait Optic[S, T, A, B, F[_, _]] extends Serializable:
     */
   def from(b: F[X, B]): T
 
-  /** Compose with another optic under the shared carrier `F`. Requires `AssociativeFunctor[F]`.
-    * Cross-carrier composition (Lens → Optional, Lens → Traversal, …) goes through the
-    * `Morph`-summoning overload of this same method.
-    *
-    * @example
-    *   {{{
-    * case class Address(street: String)
-    * case class Person(address: Address)
-    *
-    * val streetLens = lens[Person](_.address).andThen(lens[Address](_.street))
-    *   }}}
-    *
-    * An [[compose.AssociativeFunctor]] with `inline` members gets bodies of its own at every call
-    * site (see `associate` in `Fuse.scala`).
-    */
-  inline def andThen[C, D](o: Optic[A, B, C, D, F]): Optic[S, T, C, D, F] =
-    associate(self, o)(summonInline[AssociativeFunctor[F, self.X, o.X]])
-
-  /** ANY outer ∘ read-only inner — the inner is honestly one-way (`T = Unit`: a Getter, AffineFold,
-    * or Fold), so only the two READ sides matter and the composite collapses to the read-only join
-    * of their strengths via [[compose.ReadCompose]] (`Getter` / `PickFold` / `ForgetFold`).
-    *
-    * A trait *member* (not an extension in the companion) deliberately: once a receiver is
-    * statically one of the fused concrete classes, its `andThen` member overloads enter resolution
-    * and Scala 3 never falls back to extension methods when they all fail — the collapse must be in
-    * the member overload set to be reachable without an expected-type ascription.
-    *
-    * Only the inner's `T` is pinned to `Unit`; its `B` stays free (`IB`) even though read-only
-    * inners always have `B = Unit`. That keeps this overload strictly LESS specific than the
-    * same-carrier `andThen` above (which accepts every argument this one does whenever `B = Unit`
-    * at the receiver), so a same-carrier read-only ∘ read-only call resolves unambiguously to the
-    * `AssociativeFunctor` path and this one fires exactly on the cross-seam cells the generic
-    * member cannot type.
-    */
-  def andThen[C, IB, G[_, _]](inner: Optic[A, Unit, C, IB, G])(using
-      rc: ReadCompose[F, G]
-  ): rc.Out[S, C] =
-    rc.compose(self, inner)
-
   /** Build-then-observe across the *build-output ⇄ read-input* seam, **preserving structure**, on a
     * **shared carrier** `F`. Flip `self` (it must be reversible — `Accessor[F]` *and*
     * `ReverseAccessor[F]`, i.e. an `Iso` or `Review` over `Direct`) so it reads `T` from `B`, then
@@ -127,31 +87,30 @@ trait Optic[S, T, A, B, F[_, _]] extends Serializable:
   inline def cross[C, D](
       o: Optic[T, S, C, D, F]
   )(using Accessor[F], ReverseAccessor[F]): Optic[B, A, C, D, F] =
-    self.reverse.andThen(o)
+    Compose.associated[B, A, T, S, C, D, F](self.reverse, o)
 
 /** Companion for [[Optic]]. Hosts the profunctor instances and the capability-gated extension
   * catalogue — `.get`, `.modify`, `.replace`, `.foldMap`, `.all`, `.modifyF`, `.reverseGet`,
-  * `.getOption`, `.put`, `.transform`, `.place`, `.transfer`, `.andThen` (carrier-morphing plus the
-  * read-only / AffineFold / Modify / Review / Unfold collapses), `.readOnly`, `.cross`, `.morph`,
+  * `.getOption`, `.put`, `.transform`, `.place`, `.transfer`, `.readOnly`, `.cross`, `.morph`,
   * `.headOption`, `.length`, `.exists`. Adding a new carrier means supplying the typeclass
   * instances of the operations it should support.
   *
   * '''What composes.''' Of the 121 (outer family ∘ inner family) pairs across the 11 optic
-  * families, 87 compose import-free and without a type ascription — same-carrier pairs via
-  * [[compose.AssociativeFunctor]], cross-carrier pairs via a summoned [[compose.Morph]] (e.g. Lens
-  * ∘ Prism auto-morphs to Optional), and read-side collapses via [[compose.ReadCompose]]. The
-  * remaining 34 cells are void by design and do not compile: building through a non-invertible
-  * optic, writing through a read-only one, reading through a write-only one (plus the mirror
-  * cells). So an `.andThen` that fails to compile outside those cells is a typing problem at the
-  * call site — most often an `Optic[…]` ascription that dropped the concrete class's fused
-  * overloads, or a `Morph`-ambiguous chain needing the explicit [[Optic.morph]] form — never a
-  * missing feature. `CompositionMatrixSpec` pins the full matrix.
+  * families, 87 compose import-free and without a type ascription — pairs of concrete classes by a
+  * body written for the pair (Lens ∘ Prism is an Optional), others via
+  * [[compose.AssociativeFunctor]] on a shared carrier, a summoned [[compose.Morph]] across
+  * carriers, and [[compose.ReadCompose]] for a read-only side. The remaining 34 cells are void by
+  * design and do not compile: building through a non-invertible optic, writing through a read-only
+  * one, reading through a write-only one (plus the mirror cells). So an `.andThen` that fails to
+  * compile outside those cells is a typing problem at the call site — most often an `Optic[…]`
+  * ascription that dropped the concrete class, or a `Morph`-ambiguous chain needing the explicit
+  * [[Optic.morph]] form — never a missing feature. `CompositionMatrixSpec` pins the full matrix.
   */
 object Optic:
 
   /** The identity optic — `S` is its own focus and modification has no effect. Carrier is
     * [[data.Direct]] (no leftover). Returns the concrete [[BijectionIso]] (not an anonymous
-    * `Optic`) so `id.andThen(x)` picks up the fused compose members like any other Iso.
+    * `Optic`) so `id.andThen(x)` composes like any other Iso.
     *
     * @group Constructors
     */
@@ -166,8 +125,9 @@ object Optic:
     * across representations" recipe.
     *
     * The `dimap` result is an anonymous `Optic`: the generic capability surface (`.modify`,
-    * `.foldMap`, …) still applies, but concrete-class fused overloads are erased — when a concrete
-    * optic ships its own input-side mapping (e.g. `Prism.tearFrom` / `mendFrom`), prefer that.
+    * `.foldMap`, …) still applies, but the concrete class, and its direct `andThen`, is lost — when
+    * a concrete optic ships its own input-side mapping (e.g. `Prism.tearFrom` / `mendFrom`), prefer
+    * that.
     *
     * @group Instances
     */
@@ -203,26 +163,30 @@ object Optic:
         def to(s: S): F[X, C] = F.map(o.to(s), g)
         def from(xd: F[X, D]): T = o.from(F.map(xd, f))
 
-  /** Cross-carrier `.andThen` — picks the direction via a summoned [[compose.Morph]] when the two
-    * optics' carriers differ. With one exception (`forget2multifocus` / `multifocus2forget`), eo
-    * ships no bidirectional Composer pairs, so at most one Morph applies per carrier pair. That one
-    * pair can make a `Forget[F]` ⇄ `MultiFocus[F]` chain ambiguous; it's resolved via the explicit
-    * `Composer[..].to(o)` form (see `multifocus2forget`).
-    *
-    * @example
-    *   {{{
-    * lens[Person](_.phones)
-    *   .andThen(Traversal.each[ArraySeq, Phone])
-    *   .andThen(lens[Phone](_.isMobile))
-    *   }}}
-    */
   extension [S, T, A, B, F[_, _]](self: Optic[S, T, A, B, F])
 
-    @targetName("andThenMorphed")
-    inline def andThen[G[_, _], C, D](o: Optic[A, B, C, D, G])(using
-        m: Morph[F, G]
-    ): Optic[S, T, C, D, m.Out] =
-      m.morphSelf(self).andThen(m.morphO(o))
+    /** Compose with an optic whose source is this one's focus. The pair decides what comes back, as
+      * a concrete class whenever both operands are: iso ∘ lens is a lens, lens ∘ prism an
+      * [[Optional]], anything ∘ traversal a [[Traversal]], anything read-only a [[Getter]] /
+      * [[AffineFold]] / [[Fold]], anything build-only a [[Review]] / [[Unfold]]. Operands typed as
+      * a plain `Optic` compose through their carriers ([[compose.AssociativeFunctor]],
+      * [[compose.Morph]]). A pair that cannot compose does not compile. The table is in
+      * `Compose.scala`.
+      *
+      * An extension, not a member: on a member, the inliner names the types of an optic declared
+      * beside an `opaque type` through a proxy, and they no longer match the inner's.
+      *
+      * @example
+      *   {{{
+      * case class Address(street: String)
+      * case class Person(address: Address)
+      *
+      * val streetLens = lens[Person](_.address).andThen(lens[Address](_.street))
+      *   }}}
+      */
+    transparent inline def andThen[IS, IT, C, D, G[_, _]](
+        inner: Optic[IS, IT, C, D, G]
+    ): Optic[?, ?, ?, ?, ?] = Compose(self, inner)
 
     /** Re-express this optic over a different carrier `G` via the summoned `Composer[F, G]`.
       * Ordinary code composes cross-carrier through [[andThen]] above (which morphs implicitly);
@@ -297,22 +261,6 @@ object Optic:
   )(using ra: ReverseAccessor[F])
     inline def reverseGet(b: B): T = self.from(ra.reverseGet(b))
 
-    /** ANY reversible outer ∘ build-only inner — only the two BUILD sides matter, so the composite
-      * collapses to a [[Review]] (`reverseGet ∘ reverseGet`), the build-direction mirror of the
-      * read-only `andThen` collapse.
-      */
-    inline def andThen[D](o: Review[B, D]): Review[T, D] =
-      Review(d => reverseGet(o.reverseGet(d)))
-
-    /** ANY reversible outer ∘ build-only-many inner — the inner [[Unfold]] assembles the focus `B`
-      * from a layer `F[D]`, and this optic's build half re-homes it to `T`, so the composite is an
-      * `Unfold[T, D, F]` (`reverseGet ∘ embed`). The many-rung mirror of the `andThen(Review)`
-      * overload above; fires for Iso / Prism outers (`Review` outers resolve to the fused
-      * [[Review.andThen]] member first).
-      */
-    inline def andThen[G[_], D](o: Unfold[B, D, G]): Unfold[T, D, G] =
-      o.into(b => reverseGet(b))
-
     /** The build half alone as a concrete [[Review]] — the write-direction dual of [[readOnly]]. */
     inline def writeOnly: Review[T, B] =
       Review(reverseGet)
@@ -326,17 +274,17 @@ object Optic:
       self: Optic[S, T, A, B, F]
   )(using A: Accessor[F], RA: ReverseAccessor[F])
 
+    @targetName("crossMorphed")
+    inline def cross[G[_, _], C, D](o: Optic[T, S, C, D, G])(using
+        m: Morph[F, G]
+    ): Optic[B, A, C, D, m.Out] =
+      Compose.associated[B, A, T, S, C, D, m.Out](m.morphSelf(reverse), m.morphO(o))
+
     def reverse: Optic[B, A, T, S, F] =
       new Optic[B, A, T, S, F]:
         type X = self.X
         def to(b: B): F[X, T] = RA.reverseGet(self.from(RA.reverseGet(b)))
         def from(fs: F[X, S]): A = A.get(self.to(A.get(fs)))
-
-    @targetName("crossMorphed")
-    inline def cross[G[_, _], C, D](o: Optic[T, S, C, D, G])(using
-        m: Morph[F, G]
-    ): Optic[B, A, C, D, m.Out] =
-      m.morphSelf(reverse).andThen(m.morphO(o))
 
   /** Modify (`A => B`) or replace (by constant `B`) the focus in-place. Available for every carrier
     * with a `ForgetfulFunctor[F]` instance — i.e. every current optic family.
@@ -352,12 +300,6 @@ object Optic:
 
     inline def replace(b: B): S => T =
       s => self.from(FF.map(self.to(s), _ => b))
-
-    /** ANY writable outer ∘ write-only inner — the inner cannot be read, so the composite is
-      * write-only too: a [[Modify]] running `modify(o.modify(f))`.
-      */
-    inline def andThen[C, D](o: Modify[A, B, C, D]): Modify[S, T, C, D] =
-      Modify(f => modify(o.modify(f)))
 
   /** Overwrite a `T`-shaped value at the focus — available when the carrier can witness `T => F[X,
     * B]` (e.g. `Direct`, where `F[X, B] = B`). [[transfer]] lifts a `C => B` into this same shape

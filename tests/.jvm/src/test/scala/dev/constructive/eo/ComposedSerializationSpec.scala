@@ -1,10 +1,12 @@
 package dev.constructive.eo
 
+import cats.instances.list.given
 import cats.instances.option.given
 
 import optics.{
   AffineFold,
   BijectionIso,
+  Fold,
   GetReplaceLens,
   Getter,
   Lens,
@@ -14,6 +16,7 @@ import optics.{
   Optional,
   PickMendPrism,
   Review,
+  Traversal,
   Unfold
 }
 
@@ -45,6 +48,14 @@ class ComposedSerializationSpec extends Specification:
       "splitLens" -> host.splitLens,
       "optional" -> host.optional,
       "optionalLens" -> host.optionalLens,
+      "getterLens" -> host.getterLens,
+      "affineLens" -> host.affineLens,
+      "foldFold" -> host.foldFold,
+      "eachGetter" -> host.eachGetter,
+      "eachLens" -> host.eachLens,
+      "prismEach" -> host.prismEach,
+      "lensModify" -> host.lensModify,
+      "fallible" -> host.fallible,
       "genericLens" -> host.genericLens,
       "genericPrism" -> host.genericPrism,
       "genericOptional" -> host.genericOptional,
@@ -104,6 +115,20 @@ final private class ComposeHost:
   def splitLens = Lens.first[(Int, String), Int].andThen(Lens.first[Int, String])
   def optional = positive.andThen(positive)
   def optionalLens = positivePair.andThen(first)
+
+  private val refusing = Optional.conditional[Int, String, Int](Right(_), (_, n) => n)
+  private val list = Fold[List, List[Int]]
+  private val each = Traversal.each[List, (Int, String)]
+  private val whole = new PickMendPrism[List[Int], List[Int], List[Int]](Option(_), identity)
+
+  def getterLens = Getter[((Int, String), Int), (Int, String)](_._1).andThen(first)
+  def affineLens = AffineFold[((Int, String), Int), (Int, String)](p => Some(p._1)).andThen(first)
+  def foldFold = list.andThen(Fold[List, Int])
+  def eachGetter = each.andThen(Getter[(Int, String), Int](_._1))
+  def eachLens = each.andThen(first)
+  def prismEach = whole.andThen(Traversal.each[List, Int])
+  def lensModify = first.andThen(write)
+  def fallible = first.andThen(refusing)
 
   private type Plain[A, F[_, _]] = Optic[A, A, A, A, F]
 

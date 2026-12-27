@@ -1,8 +1,4 @@
-import com.typesafe.tools.mima.core.{
-  DirectMissingMethodProblem,
-  IncompatibleMethTypeProblem,
-  ProblemFilters,
-}
+import com.typesafe.tools.mima.core._
 
 // MiMa setup — binary-compatibility checking, wired transitively
 // through sbt-typelevel-ci-release.
@@ -152,4 +148,24 @@ ThisBuild / mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.anaM"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.futuM"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.apoM"),
+)
+
+// Deliberate exception, 2.2.0: every optic's `andThen` overloads are removed for one inline
+// `Optic.andThen`. Source-compatible, unless a subclass overrides `andThen`; binary-incompatible: a
+// client compiled against 2.0.x / 2.1.x must recompile. `Optional.fused` / `refusing`, which only
+// code inlined from those releases calls, go with them. `ReadCompose.Out` is now bounded by
+// `Optic`, which changes the erased result of `compose`.
+ThisBuild / mimaBinaryIssueFilters ++= Seq(
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.*andThen*"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.optics.Optional*.fused"),
+  ProblemFilters.exclude[DirectMissingMethodProblem](
+    "dev.constructive.eo.optics.Optional*.refusing"
+  ),
+  ProblemFilters.exclude[MissingClassProblem]("dev.constructive.eo.optics.Optional$Fused"),
+  ProblemFilters.exclude[IncompatibleResultTypeProblem](
+    "dev.constructive.eo.compose.ReadCompose*.compose"
+  ),
+  ProblemFilters.exclude[ReversedMissingMethodProblem](
+    "dev.constructive.eo.compose.ReadCompose.compose"
+  ),
 )

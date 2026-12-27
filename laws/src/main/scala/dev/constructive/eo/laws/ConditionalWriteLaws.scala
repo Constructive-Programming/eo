@@ -235,6 +235,6 @@ trait WriteComposeLaws[S, E, A, C]:
     lens.conditional[E].andThen(inner).replace(c)(s) ==
       inner.replace(c)(lens.get(s)).map(lens.replace(_)(s))
 
-  /** The same equation through `lens.andThen(inner)`, whose overload implies `.conditional[E]`. */
+  /** The same equation through `lens.andThen(inner)`, which implies `.conditional[E]`. */
   def impliedComposeReplace(s: S, c: C): Boolean =
     lens.andThen(inner).replace(c)(s) == inner.replace(c)(lens.get(s)).map(lens.replace(_)(s))

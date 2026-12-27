@@ -54,8 +54,10 @@ Each instance unlocks a fixed set of extension methods on
 | `ReadCompose[F, G]`                  | `.andThen(inner)` into a read-only inner (`T = Unit`): the result is the read-only family the two reads join to (`Getter`, `AffineFold` or `Fold`) |
 
 The concrete classes add fused members on top (`Optional`'s
-`modifyAt`, the fused `andThen` overloads, `.conditional[E]` on the
-single-focus optics and `Traversal`); this table is what any
+`modifyAt`, `.conditional[E]` on the single-focus optics and
+`Traversal`), and `.andThen` between two of them needs none of these
+instances: it [writes the composition out](composition.md#what-andthen-writes)
+at the call site; this table is what any
 `Optic` with the carrier gets.
 
 One optic trait, one instance per operation per carrier. Adding

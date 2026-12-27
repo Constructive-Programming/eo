@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Recompile against this release.** Binary-incompatible with 2.1.1 (MiMa-checked exclusions):
+every optic's `andThen` overloads became one inline method. Upgrade all eo-* modules together: most
+2.1.1 modules call a method that is gone.
+
 ### Added
 
 - **`lens[Person](_.address.street)`**: the `lens` macro takes a nested path. It reads straight
@@ -15,6 +19,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before.
 
 ### Changed
+
+- **One `andThen` for every optic family (2.2.0).** The overloads of each class and the ones for
+  other carriers are gone. `Optic.andThen` is one `inline` method that looks the two static types up
+  in a table and writes the body for that pair at the call site: lens, prism, iso and `Optional`,
+  `Traversal`, the read-only optics (so `lens.andThen(cata(…))` is a `Getter` that calls the lens
+  and the fold directly), the build-only ones (`ana`, algebras), `Modify`, and fallible inners. The
+  results keep their concrete types. Source-compatible, except that a subclass overriding `andThen`
+  no longer compiles, but **binary-incompatible**: a client compiled against 2.0.x or 2.1.x must
+  recompile, or it fails with `NoSuchMethodError`; `mima.sbt` lists the deliberate exclusions.
+
+- **Read-only compositions read through the two optics, not their carriers.** JMH, before and
+  after: `lens.andThen(affineFold)` `getOption` 10.4 → 4.0 ns and 32 → 16 B/op,
+  `getter.andThen(lens)` `get` 8.0 → 2.8 ns, at 0 B/op. A traversal or fold of many foci into a
+  read-only inner collects its foci once, where it used to append lists, quadratically: over 64
+  elements `each.andThen(getter)` 11.9 → 0.44 µs and 50 960 → 2 576 B/op, `fold.andThen(each)`
+  10.4 → 1.3 µs and 52 520 → 8 248 B/op.
+
+- **`getOption` on a composed `Optional` builds nothing a write would need.**
+  `OptionalBench.eoGetOption_chain` allocates 48 B/op instead of 80, and a miss 32
+  instead of 184.
 
 - **Fused compositions are classes of their own, not closures in a shared one.**
   `Lens ∘ Lens` (hand-written and macro-derived) and every composition that lands
@@ -44,8 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The generic `Optic.andThen` no longer runs every composition through one
   shared body.** This is the route for optics typed as a plain `Optic[…]`, module
-  prisms and compositions across carriers; the concrete classes keep their own
-  overloads. The `Tuple2`, `Either`, `Affine` and `Direct` carriers now compose in
+  prisms and compositions across carriers. The `Tuple2`, `Either`, `Affine` and `Direct` carriers now compose in
   code written at the call site. JMH, 3 forks, a chain of seven optics typed as
   plain `Optic`s: `getOption` 73 → 36 ns and 472 → 224–288 B/op on a hit, 70 → 38 ns
   and 488 → 264 B/op on a miss, `modify` 153 → 78 ns and 928 → 496 B/op.

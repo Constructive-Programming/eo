@@ -46,6 +46,17 @@ class CompositionBench extends JmhDefaults:
   @Benchmark def reuseLens3: Nested3 = lens3.modify(_ + 1)(d3)
   @Benchmark def reuseLens6: Nested6 = lens6.modify(_ + 1)(d6)
 
+  // Split-combine lenses, the class the `lens` macro derives, and the same chain typed as plain
+  // `Optic`s.
+  import SplitChain.*
+
+  @Benchmark def splitGet5: Int = split5.get(pairs5)
+  @Benchmark def splitModify5: P5 = split5.modify(_ + 1)(pairs5)
+  @Benchmark def plainGet5: Int = plain5.get(pairs5)
+  @Benchmark def plainModify5: P5 = plain5.modify(_ + 1)(pairs5)
+  @Benchmark def buildSplit5: Any = f5.andThen(f4).andThen(f3).andThen(f2).andThen(f1)
+  @Benchmark def reuseLensGet6: Int = lens6.get(d6)
+
   // ---- cross-carrier Lens…andThen(Optional) (Tuple2 → Affine) -------
 
   @Benchmark def buildLensOptional3: Any =
@@ -117,6 +128,31 @@ class CompositionBench extends JmhDefaults:
 
   @Benchmark def condOptLifted: data.Conditional[String, Nested1] =
     valueLifted.modify(_ + 1)(Nested.Default1)
+
+/** Five nested pairs, focused on the innermost first element. */
+object SplitChain:
+  type P1 = (Int, String)
+  type P2 = (P1, String)
+  type P3 = (P2, String)
+  type P4 = (P3, String)
+  type P5 = (P4, String)
+
+  val f1 = EoLens.first[Int, String]
+  val f2 = EoLens.first[P1, String]
+  val f3 = EoLens.first[P2, String]
+  val f4 = EoLens.first[P3, String]
+  val f5 = EoLens.first[P4, String]
+  val split5 = f5.andThen(f4).andThen(f3).andThen(f2).andThen(f1)
+
+  private type Plain[S, A] = optics.Optic[S, S, A, A, Tuple2]
+
+  val plain5 = (f5: Plain[P5, P4])
+    .andThen(f4: Plain[P4, P3])
+    .andThen(f3: Plain[P3, P2])
+    .andThen(f2: Plain[P2, P1])
+    .andThen(f1: Plain[P1, Int])
+
+  val pairs5: P5 = ((((1, "a"), "b"), "c"), "d") -> "e"
 
 /** A minimal untyped tree, shaped like the zio-json / kyo / spark-variant kits' values. */
 object KitTree:

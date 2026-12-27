@@ -51,8 +51,8 @@ one-liner, and eo provides no `Getter.fromLens` /
 `Fold.fromTraversal` for the same reason.)
 
 **Composition note.** `lens.andThen(affineFold)` composes
-directly — the read-only-inner `andThen` overload routes it
-through `ReadCompose`, landing an `AffineFold` (see the
+directly and gives an `AffineFold`, which reads through the
+lens's own `get` (see the
 [composition matrix](README.md#composition-matrix)). The same holds with
 the AffineFold on the outside: `affineFold.andThen(lens)` →
 AffineFold.

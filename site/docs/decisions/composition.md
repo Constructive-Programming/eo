@@ -49,10 +49,10 @@ val mainOnly = Optional[Maybe, Maybe, String, String](
 val wrappedMaybe =
   Lens[Wrapped, Maybe](_.maybe, (w, m) => w.copy(maybe = m))
 
-// The Lens (Tuple2) and the Optional (Affine) compose directly;
-// cross-carrier `.andThen` summons `Morph[Tuple2, Affine]`, which
-// in turn picks up `Composer[Tuple2, Affine]` and lifts the Lens
-// into the Affine carrier so the result is an `Optic[..., Affine]`.
+// The Lens (Tuple2) and the Optional (Affine) compose directly.
+// Typed as plain `Optic`s they would meet through
+// `Morph[Tuple2, Affine]`, which picks up `Composer[Tuple2, Affine]`
+// and lifts the Lens, so the result is an `Optic[..., Affine]`.
 val mainStreet = wrappedMaybe.andThen(mainOnly)
 ```
 
@@ -85,6 +85,34 @@ no change to call sites. That is the whole payoff of treating
 composition as a bridge problem (consequence 3 of the
 [existential encoding](encoding.md)): the
 ergonomics of one carrier, extended across all of them.
+
+## What `.andThen` writes
+
+There is one `.andThen`, for every `Optic`, and it is `inline`. It looks the
+two operands' static types up in a table and writes the body for that
+pair at the call site, so the result has the most precise class and
+calls the two optics directly:
+
+| Outer ∘ inner | Result | Body |
+|---------------|--------|------|
+| Iso ∘ Iso | `BijectionIso` | both directions composed |
+| Lens / Iso ∘ Lens / Iso | `Lens` | one read, one rebuild per level |
+| Prism / Iso ∘ Prism / Iso | `Prism` | one match per level |
+| any other pair with one focus at most | `Optional` | one read, then one write from what the read kept |
+| one focus or many ∘ Traversal, Traversal ∘ any of these | `Traversal` | the two traversals on `MultiFocus[PSVec]` |
+| anything ∘ Getter / AffineFold / Fold, and the reverse | `Getter`, `AffineFold` or `Fold` | the optics' own reads; nothing is kept for a write |
+| anything ∘ Modify, and the reverse | `Modify` | the two `modify`s, nested |
+| Review / Unfold ∘ a build side, a build side ∘ Unfold | `Review` or `Unfold` | the two builds composed |
+| single focus or Traversal ∘ a fallible inner | the same with `Conditional[E, T]` | a rejection is returned unwritten |
+
+The recursion schemes are ordinary rows of it: `cata` is a `Getter`,
+`ana` a `Review`, an algebra an `Unfold` and a coalgebra a `Fold`, so
+`lens.andThen(cata)` is a `Getter` and `iso.andThen(ana)` a `Review`.
+
+A pair whose classes are not known, because an operand is typed as a
+plain `Optic[…]` or comes from another module, goes through the
+carriers as described above. A pair that reads or builds different
+types is a compile error.
 
 ## Composition lattice
 

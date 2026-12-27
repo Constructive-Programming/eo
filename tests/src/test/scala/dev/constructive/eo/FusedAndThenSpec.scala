@@ -7,15 +7,20 @@ import cats.instances.list.given
 import cats.instances.vector.given
 
 import data.PSVec
-import optics.{BijectionIso, GetReplaceLens, MendTearPrism, PickMendPrism, SplitCombineLens}
+import optics.{
+  AffineFold,
+  BijectionIso,
+  Fold,
+  GetReplaceLens,
+  Getter,
+  MendTearPrism,
+  PickMendPrism,
+  SplitCombineLens,
+  Traversal
+}
 
-/** Dedicated coverage for the 21 fused `.andThen` overloads on the concrete optic subclasses
-  * (`BijectionIso`, `MendTearPrism`, `PickMendPrism`, `GetReplaceLens`, `Optional`).
-  *
-  * '''2026-04-25 consolidation.''' 17 → 5 named blocks, one per outer-class group. Each block
-  * exercises every fused overload of that outer (eg BijectionIso.andThen(BijectionIso/GRL/MTP/Opt)
-  * collapsed into one BijectionIso group). Per-overload semantics asserted in a single composite
-  * Result.
+/** Dedicated coverage for the pairs of concrete classes `Optic.andThen` writes a body for: one
+  * block per outer class, each checking the result's class and its semantics for every inner.
   */
 class FusedAndThenSpec extends Specification:
 
@@ -56,11 +61,15 @@ class FusedAndThenSpec extends Specification:
 
   private val adultInt = optionalFrom(18)
 
+  private val idIso = new BijectionIso[Int, Int, Int, Int](identity, identity)
+
+  private val idLens = new GetReplaceLens[Int, Int, Int, Int](identity, (_, n) => n)
+
   // covers: BijectionIso.andThen(BijectionIso) fuses two isos,
   // BijectionIso.andThen(GetReplaceLens) produces a GetReplaceLens,
   // BijectionIso.andThen(MendTearPrism) produces a MendTearPrism,
   // BijectionIso.andThen(Optional) produces an Optional
-  "BijectionIso.andThen — 4 fused overloads (Iso/Lens/Prism/Optional)" >> {
+  "BijectionIso.andThen — 4 inner classes (Iso/Lens/Prism/Optional)" >> {
     val isoChain = wrapperIso.andThen(innerIso)
     val isoOk = (isoChain.get(Wrapper(Inner(5, "x"))) === ((5, "x")))
       .and(isoChain.reverseGet((10, "y")) === Wrapper(Inner(10, "y")))
@@ -89,7 +98,7 @@ class FusedAndThenSpec extends Specification:
   // MendTearPrism.andThen(PickMendPrism) fuses when A = B,
   // MendTearPrism.andThen(GetReplaceLens) produces an Optional,
   // MendTearPrism.andThen(Optional) produces an Optional
-  "MendTearPrism.andThen — 5 fused overloads (Prism/Iso/PMPrism/Lens/Optional)" >> {
+  "MendTearPrism.andThen — 5 inner classes (Prism/Iso/PMPrism/Lens/Optional)" >> {
     val mtChain: MendTearPrism[Int, Int, Int, Int] = evenMtPrism.andThen(evenMtPrism)
     val mtOk = (mtChain.tear(12) === Right(3))
       .and(mtChain.tear(10) === Left(10))
@@ -134,7 +143,7 @@ class FusedAndThenSpec extends Specification:
   //   GetReplaceLens.andThen(MendTearPrism) produces an Optional (hit / miss),
   //   GetReplaceLens.andThen(PickMendPrism) produces an Optional (A = B requirement),
   //   GetReplaceLens.andThen(Optional) produces an Optional (hit / miss / reverseGet)
-  "PickMendPrism + GetReplaceLens .andThen — 8 fused overloads" >> {
+  "PickMendPrism + GetReplaceLens .andThen — 8 inner classes" >> {
     // ---- PickMendPrism group ----
     val pmChain: PickMendPrism[Int, Int, Int] = evenPmPrism.andThen(evenPmPrism)
     val pmOk = (pmChain.pick(16) === Some(4))
@@ -242,7 +251,7 @@ class FusedAndThenSpec extends Specification:
     optPmOk.and(isoPmOk).and(pmOptOk)
   }
 
-  // covers: the 5 Traversal-producing fused overloads (Traversal.andThen(Traversal /
+  // covers: the 5 Traversal-producing pairs (Traversal.andThen(Traversal /
   //   GetReplaceLens / SplitCombineLens), GetReplaceLens.andThen(Traversal),
   //   SplitCombineLens.andThen(Traversal)) — the `: Traversal[…]` ascriptions are the compile-time
   //   pin that the fused member fired (the generic member returns a bare `Optic`, which would not
@@ -395,6 +404,49 @@ class FusedAndThenSpec extends Specification:
     lensOk.and(splitOk).and(optionalOk)
   }
 
+  // covers: `getOption` of a composition that lands in Optional has a body of its own, which
+  // builds no leftover, so it must agree with `getOrModify` on a hit, an outer and an inner miss
+  "Composed Optionals read alike through getOption and getOrModify" >> {
+    val fallible = adultInt.conditional[String]
+    val composed: List[Optional[Int, ?, Int, ?]] = List(
+      idIso.andThen(adultInt),
+      idLens.andThen(evenMtPrism),
+      idLens.andThen(evenPmPrism),
+      idLens.andThen(adultInt),
+      evenMtPrism.andThen(idLens),
+      evenMtPrism.andThen(adultInt),
+      evenPmPrism.andThen(idLens),
+      evenPmPrism.andThen(adultInt),
+      adultInt.andThen(adultInt),
+      adultInt.andThen(idLens),
+      adultInt.andThen(idIso),
+      adultInt.andThen(evenMtPrism),
+      adultInt.andThen(evenPmPrism),
+      idIso.andThen(fallible),
+      idLens.andThen(fallible),
+      evenMtPrism.andThen(fallible),
+      evenPmPrism.andThen(fallible),
+      adultInt.andThen(fallible),
+    )
+    val sources = List(3, 12, 25, 40)
+    composed.map(o => sources.map(o.getOption)) ===
+      composed.map(o => sources.map(o.getOrModify(_).toOption))
+  }
+
+  // covers: operands typed only as `SingleFocus` have no concrete class at the call site, so
+  //   `andThen` composes them through their carriers, the same one or two different ones
+  "SingleFocus-typed operands compose through their carriers" >> {
+    type Pair = (Int, String)
+    val outer: optics.SingleFocus[(Pair, Int), (Pair, Int), Pair, Pair, Tuple2, cats.Functor] =
+      Lens.first[Pair, Int]
+    val inner: optics.SingleFocus[Pair, Pair, Int, Int, Tuple2, cats.Functor] =
+      Lens.first[Int, String]
+    val prism = new MendTearPrism[Pair, Pair, Int, Int](p => Right(p._1), (_, "new"))
+    val source = ((1, "a"), 2)
+    (outer.andThen(inner).modify(_ + 1)(source) === ((2, "a"), 2))
+      .and(outer.andThen(prism).modify(_ + 1)(source) === ((2, "new"), 2))
+  }
+
   // covers: SplitCombineLens ∘ SplitCombineLens writes with ONE split per level
   "Composed split lenses split once per write" >> {
     var splits = 0
@@ -432,10 +484,8 @@ class FusedAndThenSpec extends Specification:
       new PickMendPrism[Int, Int, Int](n => c.tick(Option.when(n >= 0)(n)), identity)
     def opt(c: Counter): Optional[Int, Int, Int, Int] =
       Optional[Int, Int, Int, Int](n => c.tick(if n >= 0 then Right(n) else Left(n)), (_, n) => n)
-    val idLens = new GetReplaceLens[Int, Int, Int, Int](identity, (_, n) => n)
     val pairLens = Lens.first[Int, Unit]
     val intPair = new BijectionIso[Int, Int, (Int, Unit), (Int, Unit)]((_, ()), _._1)
-    val idIso = new BijectionIso[Int, Int, Int, Int](identity, identity)
 
     val builds: List[(String, Counter => Optic[Int, Int, Int, Int, data.Affine])] = List(
       "MendTear ∘ GetReplaceLens" -> (c => mt(c).andThen(idLens)),
@@ -464,6 +514,38 @@ class FusedAndThenSpec extends Specification:
     }
     counts must contain(allOf(counts.map((n, _) => n -> (1, 1, 1))*))
   }
+
+  // covers: a read-only side reads what the two reads in a row do, keeps focus order, skips misses
+  "Reads compose across the families" >> {
+    val pairs = List(1 -> List(2, 3), 4 -> Nil, 5 -> List(6))
+    val each = Traversal.each[List, (Int, List[Int])]
+    val key = Getter[(Int, List[Int]), Int](_._1)
+    val head = AffineFold[(Int, List[Int]), Int](_._2.headOption)
+    val foci = Lens[(Int, List[Int]), List[Int]](_._2, (p, v) => p._1 -> v)
+    val wrapped = Iso[List[(Int, List[Int])], List[(Int, List[Int])], Wrapped, Wrapped](
+      Wrapped(_),
+      _.pairs,
+    )
+    val unwrap = Getter[Wrapped, List[(Int, List[Int])]](_.pairs)
+
+    (each.andThen(key).foldMap(List(_))(pairs) === List(1, 4, 5))
+      .and(each.andThen(head).foldMap(List(_))(pairs) === List(2, 6))
+      .and(each.andThen(foci).andThen(Fold[List, Int]).foldMap(List(_))(pairs) === List(2, 3, 6))
+      .and(unwrap.andThen(each).andThen(key).foldMap(List(_))(Wrapped(pairs)) === List(1, 4, 5))
+      .and(wrapped.andThen(unwrap).get(pairs) === pairs)
+      .and(
+        pairs.map(foci.andThen(AffineFold[List[Int], Int](_.lift(1))).getOption) ===
+          List(Some(3), None, None)
+      )
+      .and(
+        pairs.map(
+          head.andThen(Prism.optional[Int, Int](n => Option.when(n > 2)(n), identity)).getOption
+        ) === List(None, None, Some(6))
+      )
+      .and(each.andThen(key).foldMap(List(_))(Nil) === Nil)
+  }
+
+private[eo] case class Wrapped(pairs: List[(Int, List[Int])])
 
 private[eo] def optionalFrom(min: Int): Optional[Int, Int, Int, Int] =
   Optional(n => if n >= min then Right(n) else Left(n), (_, n) => n)

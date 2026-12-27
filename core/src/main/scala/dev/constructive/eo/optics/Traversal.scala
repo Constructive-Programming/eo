@@ -1,13 +1,12 @@
 package dev.constructive.eo
 package optics
 
-import scala.annotation.{tailrec, targetName}
+import scala.annotation.{publicInBinary, tailrec}
 import scala.collection.immutable.ArraySeq
 
 import cats.data.{Chain, NonEmptyChain}
 import cats.{Applicative, Bitraverse, Eval, Monoid, MonoidK, Traverse}
 
-import compose.Composer
 import data.{Conditional, MultiFocus, MultiFocusK, PSVec}
 
 /** Concrete family class for `Traversal` — the many-focus optic on the `MultiFocus[PSVec]` carrier.
@@ -96,43 +95,6 @@ abstract class Traversal[S, T, A, B] extends Optic[S, T, A, B, MultiFocus[PSVec]
   def conditional[E]: Traversal[S, Conditional[E, T], A, Conditional[E, B]] =
     new ConditionalTraversal[S, T, E, A, B](this)
 
-  /** Fused same-carrier `Traversal.andThen(Traversal)` — same composition as the generic
-    * `Optic.andThen` (the `mfAssocPSVec` kernel), re-homed under the concrete [[Traversal]] class
-    * through a shared internal composition helper. The generic member returns an anonymous `Optic`,
-    * so a composed chain's `.modify` / `.foldMap` resolve to the generic extensions — which
-    * re-instantiate the parameterized `mfFunctor[PSVec]` / `mfFold[PSVec]` givens per call (the
-    * measured 40 B/op of the class scaladoc) and share one megamorphic body. Returning
-    * [[Traversal]] keeps the fused inline members (and per-site monomorphic `to` / `from` dispatch)
-    * on every chain.
-    */
-  def andThen[C, D](inner: Traversal[A, B, C, D]): Traversal[S, T, C, D] =
-    Traversal.composed(this, inner)
-
-  /** Fused `Traversal.andThen(…)` for any inner optic whose carrier bridges into the traversal's
-    * `MultiFocus[PSVec]` (a given `Composer[G, MultiFocus[PSVec]]`) — a lens, iso, prism or
-    * optional: the inner is lifted once (through the same bridge the `Morph`-routed generic
-    * extension uses) and composed on the shared carrier. A prism or optional inner is the FILTERING
-    * composition: each visited focus that misses contributes none and its element is rebuilt
-    * untouched from the inner's leftover (`traversal.andThen(circlePrism)` is "every element that
-    * is a Circle"). See the `andThen(inner: Traversal)` overload for why the concrete return type
-    * matters.
-    */
-  def andThen[C, D, G[_, _]](inner: Optic[A, B, C, D, G] & CanFold[A, C])(using
-      br: Composer[G, MultiFocus[PSVec]]
-  ): Traversal[S, T, C, D] =
-    Traversal.composed(this, br.to(inner))
-
-  /** `andThen` a fallible inner — a [[ConditionalOptional]], a [[ConditionalPrism]] or a module
-    * prism, any carrier that bridges into `MultiFocus[PSVec]`: `.conditional[E]` implied, so the
-    * composite is the all-or-nothing fallible traversal `conditional[E].andThen(inner)` — every
-    * visited focus that the inner refuses (or strictly misses) refuses the whole write.
-    */
-  @targetName("andThenConditional")
-  def andThen[E, C, D, G[_, _]](inner: Optic[A, Conditional[E, B], C, D, G])(using
-      br: Composer[G, MultiFocus[PSVec]]
-  ): Traversal[S, Conditional[E, T], C, D] =
-    Traversal.composed(conditional[E], br.to(inner))
-
 /** Constructors for [[Traversal]]. Every constructor here — [[each]] / [[pEach]] / [[selfChildren]]
   * and the [[two]] / [[three]] / [[four]] fixed-arity variants — rides the `MultiFocus[PSVec]`
   * carrier, so they all compose through the standard `.andThen` in both directions (past a Lens, a
@@ -164,8 +126,9 @@ object Traversal:
   /** Same-carrier composition into the concrete class — the exact anonymous-`Optic` shape the
     * generic `Optic.andThen` builds over the `mfAssocPSVec` kernel, re-homed under [[Traversal]] so
     * the fused inline `modify` / `replace` / `foldMap` members survive composition. Shared by the
-    * class-level fused `andThen` overloads here and on the Lens family.
+    * fused `andThen` of a traversal with a traversal or a single focus.
     */
+  @publicInBinary
   private[optics] def composed[S, T, A, B, C, D](
       outer: Optic[S, T, A, B, MultiFocus[PSVec]],
       inner: Optic[A, B, C, D, MultiFocus[PSVec]],

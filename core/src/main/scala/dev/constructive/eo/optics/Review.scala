@@ -3,7 +3,6 @@ package optics
 
 import scala.annotation.publicInBinary
 
-import accessor.ReverseAccessor
 import data.Direct
 
 /** Reverse-only counterpart to [[Getter]] — wraps `reverseGet: A => S` and is the exact **mirror of
@@ -26,7 +25,7 @@ import data.Direct
   * redundant (eo has no `Prism.fromIso` etc. for the same reason).
   *
   * Review builds from ONE focus; its many-rung sibling is [[Unfold]] (assemble a `T` from an
-  * `F`-layer of parts), reachable by composition through the fused `andThen(Unfold)` below.
+  * `F`-layer of parts), reachable by composition with an [[Unfold]].
   */
 final class Review[T, B](@publicInBinary private[optics] val build: B => T)
     extends Optic[Unit, T, Unit, B, Direct],
@@ -37,33 +36,6 @@ final class Review[T, B](@publicInBinary private[optics] val build: B => T)
 
   def to(u: Unit): Direct[X, Unit] = Direct(u)
   def from(d: Direct[X, B]): T = build(d.value)
-
-  /** Fused `Review.andThen(Review)` — the build-direction mirror of [[Getter.andThen]]. `this`
-    * builds `S` from `A`, `inner` builds `A` from `B`, so the composite builds `S` from `B`
-    * (`reverseGet ∘ inner.reverseGet`). `inline` for the reasons given on [[Getter.andThen]].
-    */
-  inline def andThen[D](inner: Review[B, D]): Review[T, D] =
-    Review(fuse(build, inner.build))
-
-  /** Build-only outer ∘ ANY reversible inner — only the inner's build half is used (`reverseGet`,
-    * available when `G` admits a `ReverseAccessor`: `Direct` for Iso, `Either` for Prism), so the
-    * composite stays a build-only [[Review]]. The single-focus mirror of [[Unfold]]'s
-    * `andThenBuildAny`.
-    */
-  inline def andThen[G[_, _], D](inner: Optic[?, B, ?, D, G])(using
-      ReverseAccessor[G]
-  ): Review[T, D] =
-    holding(build, inner) { (f, i) => Review(d => f(i.reverseGet(d))) }
-
-  /** Fused `Review.andThen(Unfold)` — post-process the assembled whole. `inner` assembles `B` from
-    * a layer `F[D]`; `this` builds `T` from that `B`, so the composite is an [[Unfold]] assembling
-    * `T` from `F[D]` (`reverseGet ∘ inner.embed`). No constraint on `F` — the seam threads a single
-    * `B`, never an `F`-layer, so pattern-functor algebras compose freely. A member (not an
-    * extension) so it out-prioritises the `Morph`-summoning generic `andThen`, which would route
-    * the same call through `Composer[Direct, Forget[F]]`'s singleton-pick.
-    */
-  inline def andThen[F[_], D](inner: Unfold[B, D, F]): Unfold[T, D, F] =
-    inner.into(build)
 
 /** Constructors for [[Review]]. */
 object Review:

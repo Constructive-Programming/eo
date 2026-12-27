@@ -1,13 +1,11 @@
 package dev.constructive.eo
 package optics
 
-import scala.annotation.targetName
+import scala.annotation.publicInBinary
 
 import cats.instances.option.given
 import cats.{FlatMap, Foldable, Monoid}
 import dev.constructive.eo.data.Forget
-
-import compose.*
 
 /** Constructors for `Fold` — read-only multi-focus optic, backed by `Forget[F]` (`Forget[F][X, A] =
   * F[A]`). `T = Unit` rules out the write path; `.foldMap` is the consumption surface.
@@ -25,9 +23,11 @@ object Fold:
     *
     * @example
     *   {{{
+    *  import scala.annotation.publicInBinary
+    *
     * import cats.instances.list.given
-    * val listFold = Fold[List, Int]
-    * listFold.foldMap(identity[Int])(List(1, 2, 3))   // 6
+    *  val listFold = Fold[List, Int]
+    *  listFold.foldMap(identity[Int])(List(1, 2, 3))   // 6
     *   }}}
     */
   def apply[F[_], A](using Foldable[F]): ForgetFold[F[A], F, A] =
@@ -71,30 +71,11 @@ final class ForgetFold[S, F[_], A](
   def foldMap[M](f: A => M)(s: S)(using Monoid[M]): M =
     FF.foldMap(read(s))(f)
 
-  /** Fused `Fold.andThen(Fold)` — same-carrier flatMap (`read(s).flatMap(inner.read)`); the
-    * read-only-triple join cell for the *many* rung. Being the most specific overload, it resolves
-    * the otherwise-ambiguous `fold ∘ fold` (a read-only outer where the structure-preserving and
-    * read-collapse trait members both match a read-only inner). Requires `FlatMap[F]`, exactly as
-    * the generic `assocForgetMonad` path did.
+  /** Fold ∘ fold over one container: `read(s).flatMap(inner.read)`, where any other pair of folds
+    * lands in a `List`.
     */
-  def andThen[C](inner: ForgetFold[A, F, C])(using FM: FlatMap[F]): ForgetFold[S, F, C] =
+  @publicInBinary
+  private[optics] def flatMapped[C](inner: ForgetFold[A, F, C])(using
+      FM: FlatMap[F]
+  ): ForgetFold[S, F, C] =
     new ForgetFold[S, F, C](s => FM.flatMap(read(s))(inner.read))
-
-  /** Read-only outer ∘ ANY inner — a `Fold` only reads (many), so the inner's write side is
-    * irrelevant and the composite is always a `ForgetFold` (many ∘ anything = many) via
-    * [[compose.ReadCompose]]. Covers the writable inners (`fold ∘ lens / prism / optional /
-    * traversal`); the fused same-`F` `andThen` above stays as the more-specific fast path.
-    */
-  @targetName("andThenReadAny")
-  def andThen[C, IT, IB, FI[_, _]](inner: Optic[A, IT, C, IB, FI])(using
-      rc: ReadCompose[Forget[F], FI]
-  ): rc.Out[S, C] =
-    rc.compose(this, inner)
-
-  /** Override of the trait's read-only-inner overload, re-homed here so it shares an owner with
-    * `andThenReadAny` above — see [[Getter]]'s twin override for the ambiguity rationale.
-    */
-  override def andThen[C, IB, G[_, _]](inner: Optic[A, Unit, C, IB, G])(using
-      rc: ReadCompose[Forget[F], G]
-  ): rc.Out[S, C] =
-    rc.compose(this, inner)

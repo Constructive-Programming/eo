@@ -146,6 +146,23 @@ class SchemesSuite extends munit.ScalaCheckSuite:
     )
   }
 
+  test("a fold is a Getter and a build a Review in any chain, at their own classes") {
+    val total = cata[BinF, Bin, Int](binSum)
+    val grow = ana[BinF, Int, Bin](binSpine)
+    val second = optics.Lens[(String, Bin), Bin](_._2, (p, b) => (p._1, b))
+    val some = optics.Prism.optional[Option[Bin], Bin](identity, Some(_))
+    val each = optics.Traversal.each[List, Bin]
+    val throughLens: optics.Getter[(String, Bin), Int] = second.andThen(total)
+    val throughPrism: optics.PickFold[Option[Bin], Int] = some.andThen(total)
+    val throughEach: optics.ForgetFold[List[Bin], List, Int] = each.andThen(total)
+    val grown: optics.Review[Option[Bin], Int] = some.andThen(grow)
+    assertEquals(throughLens.get(("a", tree)), 6)
+    assertEquals(throughPrism.getOption(Some(tree)), Some(6))
+    assertEquals(throughPrism.getOption(None), Option.empty[Int])
+    assertEquals(throughEach.read(List(tree, Bin.Leaf(4))), List(6, 4))
+    assertEquals(grown.reverseGet(3), Some(grow.reverseGet(3)))
+  }
+
   test("Basis.plated: the derived Plated drives the untyped schemes and core's combinators") {
     given Plated[Bin] = Basis.plated[BinF, Bin]
     val untyped = Schemes
