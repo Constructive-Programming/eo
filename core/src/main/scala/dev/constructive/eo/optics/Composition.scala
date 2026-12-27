@@ -25,3 +25,12 @@ object Composition extends UnfoldShape:
     * that class expand.
     */
   final class Exact[O, I, +R](join: (O, I) => R) extends Composition[O, I, R](join)
+
+  /** `outer ∘ inner`, in a lambda of its own that holds the two functions. Rules pass the function
+    * an optic stores, not the optic: in a chain that is one field less to load per level
+    * (`GetterBench.eoGet_6`, `ReviewBench.eoReverseGet_6`).
+    */
+  private[optics] inline def fuse[A, B, C](outer: B => C, inner: A => B): A => C =
+    val f = outer
+    val g = inner
+    a => f(g(a))

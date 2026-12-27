@@ -1,6 +1,8 @@
 package dev.constructive.eo
 package optics
 
+import scala.annotation.publicInBinary
+
 import cats.{Applicative, Functor}
 
 import data.Conditional
@@ -39,6 +41,13 @@ type ConditionalPrism[S, E, A] = MendTearPrism[S, Conditional[E, S], A, Conditio
   * matters, probe with `.getOption` first.
   */
 object Prism:
+
+  /** The read of an optic whose miss is its source, as a function: the one it stores, when it does.
+    */
+  private[optics] inline def picker[S, A](o: AtMostOne[S, A]): S => Option[A] =
+    inline o match
+      case x: PickMendPrism[S, A, ?] => x.pick
+      case _                         => s => o.peek(s)
 
   /** Construct a fallible prism ([[ConditionalPrism]]): `getOrModify` reads (`Left` = what a write
     * returns when there is no focus: the source itself, or a rejection saying why it did not read)
@@ -174,6 +183,8 @@ final class MendTearPrism[S, T, A, B](
       case Right(a) => hit((), a)
       case Left(t)  => miss(t)
 
+  @publicInBinary private[optics] def build: B => T = mend
+
   type Kept = Unit
   private[optics] inline def close(u: Unit, b: B): T = mend(b)
 
@@ -201,6 +212,8 @@ final class PickMendPrism[S, A, B](
 
   private[optics] inline def foldHit[R](s: S)(inline miss: S => R)(inline hit: (Unit, A) => R): R =
     onPick[R](s)(miss)(a => hit((), a))
+
+  @publicInBinary private[optics] def build: B => S = mend
 
   type Kept = Unit
   private[optics] inline def close(u: Unit, b: B): S = mend(b)
@@ -233,7 +246,15 @@ trait PickPrismShape extends TearPrismShape:
       : [S, A, B, C, D, O <: Picks[S, S, A, B, ?, ?], I <: Picks[A, B, C, D, ?, ?]]
         => Composition[O, I, PickMendPrism[S, C, D]] =
     new Composition((o, i) =>
-      new PickMendPrism(s => o.peekThen(i)(s), d => o.reverseGet(i.reverseGet(d)))
+      val pick = Prism.picker(o)
+      val thenPick = Prism.picker(i)
+      new PickMendPrism(
+        pick = s =>
+          pick(s) match
+            case Some(a) => thenPick(a)
+            case None    => None,
+        mend = Composition.fuse(o.build, i.build),
+      )
     )
 
 /** A [[MendTearPrism]] from any other two of iso and prism. */
@@ -248,6 +269,6 @@ trait TearPrismShape extends OptionalShape:
           o.foldHit[Either[T, C]](s)(Left(_))((_, a) =>
             i.foldHit[Either[T, C]](a)(b => Left(o.reverseGet(b)))((_, c) => Right(c))
           ),
-        mend = d => o.reverseGet(i.reverseGet(d)),
+        mend = Composition.fuse(o.build, i.build),
       )
     )

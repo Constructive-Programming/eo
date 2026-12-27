@@ -53,6 +53,12 @@ object Getter:
   def apply[S, A](get: S => A): Getter[S, A] =
     new Getter(get)
 
+  /** The read of an optic, as a function: the one it stores, when it does. */
+  private[optics] inline def reader[S, A](o: CanGet[S, A]): S => A =
+    inline o match
+      case x: Getter[S, A] => x.read
+      case _               => s => o.get(s)
+
   /** One of the two only reads. */
   final class OneReads[O, I]
 
@@ -67,4 +73,4 @@ trait GetterShape extends PickFoldShape:
 
   inline given getter: [S, A, C, O <: CanGet[S, A], I <: CanGet[A, C]] => Getter.OneReads[O, I]
     => Composition.Exact[O, I, Getter[S, C]] =
-    new Composition.Exact((o, i) => Getter(s => i.get(o.get(s))))
+    new Composition.Exact((o, i) => Getter(Composition.fuse(Getter.reader(i), Getter.reader(o))))

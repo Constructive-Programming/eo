@@ -47,13 +47,14 @@ object Review:
     */
   def apply[S, A](reverseGet: A => S): Review[S, A] = new Review(reverseGet)
 
-  /** The write of an optic that keeps nothing. */
-  private[optics] inline def build[T, B, F[_, _]](o: Optic[?, T, ?, B, F])(b: B)(using
+  /** The build side of an optic, as a function: the one it stores, when it does. */
+  private[optics] inline def builder[T, B, F[_, _]](o: Optic[?, T, ?, B, F])(using
       F: ReverseAccessor[F]
-  ): T =
+  ): B => T =
     inline o match
-      case x: CanReverseGet[T, B] => x.reverseGet(b)
-      case _                      => o.from(F.reverseGet(b))
+      case x: Review[T, B]            => x.build
+      case x: Built[?, T, ?, B, ?, ?] => x.build
+      case _                          => b => o.from(F.reverseGet(b))
 
   /** One of the two only builds. */
   final class OneBuilds[O, I]
@@ -75,4 +76,4 @@ trait ReviewShape extends GetterShape:
     G,
   ]] => (Review.OneBuilds[O, I], ReverseAccessor[F], ReverseAccessor[G])
     => Composition.Exact[O, I, Review[T, D]] =
-    new Composition.Exact((o, i) => Review(d => Review.build(o)(Review.build(i)(d))))
+    new Composition.Exact((o, i) => Review(Composition.fuse(Review.builder(o), Review.builder(i))))

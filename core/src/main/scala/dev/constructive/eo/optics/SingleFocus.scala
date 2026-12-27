@@ -1,7 +1,7 @@
 package dev.constructive.eo
 package optics
 
-import scala.annotation.targetName
+import scala.annotation.{publicInBinary, targetName}
 import scala.compiletime.summonFrom
 
 import compose.Composer
@@ -97,12 +97,10 @@ trait SingleFocus[S, T, A, B, F[_, _], -C[_[_]]]
 /** The classes of this family written here: their `inline` members are there to expand, which a
   * plain [[SingleFocus]]'s are not.
   */
-private[optics] trait Known[S, T, A, B, F[_, _], -C[_[_]]] extends SingleFocus[S, T, A, B, F, C]
+trait Known[S, T, A, B, F[_, _], -C[_[_]]] extends SingleFocus[S, T, A, B, F, C]
 
 /** One focus, always there. */
-private[optics] trait Total[S, T, A, B, F[_, _], -C[_[_]]]
-    extends Known[S, T, A, B, F, C],
-      CanGet[S, A]:
+trait Total[S, T, A, B, F[_, _], -C[_[_]]] extends Known[S, T, A, B, F, C], CanGet[S, A]:
   private[optics] inline def put(s: S, b: B): T
 
   /** The inner's focus at this one's. */
@@ -110,9 +108,10 @@ private[optics] trait Total[S, T, A, B, F[_, _], -C[_[_]]]
     s => inner.get(get(s))
 
 /** Writes that need no source. */
-private[optics] trait Built[S, T, A, B, F[_, _], -C[_[_]]]
-    extends Known[S, T, A, B, F, C],
-      CanReverseGet[T, B]
+trait Built[S, T, A, B, F[_, _], -C[_[_]]] extends Known[S, T, A, B, F, C], CanReverseGet[T, B]:
+
+  /** The stored function behind [[reverseGet]]. */
+  @publicInBinary private[optics] def build: B => T
 
 /** A miss, if there is one, is the source itself. */
-private[optics] trait Picks[S, T, A, B, F[_, _], -C[_[_]]] extends Built[S, T, A, B, F, C]
+trait Picks[S, T, A, B, F[_, _], -C[_[_]]] extends Built[S, T, A, B, F, C]

@@ -84,10 +84,5 @@ trait IsoShape extends SplitLensShape:
   inline given iso: [S, T, A, B, C, D]
     => Composition[BijectionIso[S, T, A, B], BijectionIso[A, B, C, D], BijectionIso[S, T, C, D]] =
     new Composition((o, i) =>
-      // the functions, not the isos: a chain would load a field more at each level
-      val outerRead = o.read
-      val innerRead = i.read
-      val innerBuild = i.build
-      val outerBuild = o.build
-      new BijectionIso(s => innerRead(outerRead(s)), d => outerBuild(innerBuild(d)))
+      new BijectionIso(Composition.fuse(i.read, o.read), Composition.fuse(o.build, i.build))
     )

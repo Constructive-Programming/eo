@@ -73,7 +73,7 @@ extension [S](s: S)
   inline def foci[A](using cf: CanFold[S, A]): List[A] = cf.foci(s)
 
 /** One focus at most: what [[CanGet]] and [[CanGetOption]] share. */
-private[eo] trait AtMostOne[S, A]:
+trait AtMostOne[S, A]:
 
   /** The focus, when there is one. `new Some`, not `Some(…)`: in a long chain that call is the
     * frame past which C2 stops inlining, and every level's `Some` then reaches the heap
