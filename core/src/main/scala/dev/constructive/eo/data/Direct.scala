@@ -86,7 +86,7 @@ object Direct:
         s: S,
         outer: Optic[S, T, A, B, Direct] { type X = Xo },
         inner: Optic[A, B, C, D, Direct] { type X = Xi },
-    ): C = inner.to(outer.to(s))
+    ): Direct[Z, C] = inner.to(outer.to(s))
 
     inline def composeFrom[S, T, A, B, C, D](
         xd: Direct[Z, D],
