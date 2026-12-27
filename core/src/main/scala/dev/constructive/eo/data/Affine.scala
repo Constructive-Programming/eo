@@ -145,7 +145,7 @@ object Affine:
     type SndXi = (Snd[Xo], Snd[Xi])
     type Z = (Miss[Xo] | FstXi, SndXi)
 
-    def composeTo[S, T, A, B, C, D](
+    inline def composeTo[S, T, A, B, C, D](
         s: S,
         outer: Optic[S, T, A, B, Affine] { type X = Xo },
         inner: Optic[A, B, C, D, Affine] { type X = Xi },
@@ -159,7 +159,7 @@ object Affine:
           case ih: Hit[Xi, C] =>
             new Hit[Z, C]((oh.snd, ih.snd), ih.b)
 
-    def composeFrom[S, T, A, B, C, D](
+    inline def composeFrom[S, T, A, B, C, D](
         xd: Affine[Z, D],
         inner: Optic[A, B, C, D, Affine] { type X = Xi },
         outer: Optic[S, T, A, B, Affine] { type X = Xo },

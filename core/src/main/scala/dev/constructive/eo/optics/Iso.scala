@@ -60,15 +60,8 @@ final class BijectionIso[S, T, A, B](
   /** `.conditional[E]` implied (see [[SingleFocus]]): the fused `andThen(Optional)` below, on this
     * iso writing `Conditional[E, T]` (a rejected focus is returned as is).
     */
-  private[optics] def fallibleThen[C, D, E](o: Optional[A, Conditional[E, B], C, D]) = via(o)
-
-  private[optics] inline def foldHit[R](s: S)(inline miss: T => R)(inline hit: (Unit, A) => R): R =
-    hit((), read(s))
-
-  type Kept = Unit
-  private[optics] inline def close(u: Unit, b: B): T = build(b)
-  private[optics] inline def peek(s: S): Option[A] = Some(read(s))
-  private[optics] inline def writeAt(s: S)(inline f: A => B): T = build(f(read(s)))
+  private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
+    new BijectionIso(get, Optional.refusing[E, B, T](reverseGet)).andThen(inner)
 
   inline def get(s: S): A = read(s)
   inline def reverseGet(b: B): T = build(b)
@@ -89,7 +82,7 @@ final class BijectionIso[S, T, A, B](
   // The fused `andThen` matrix: one overload per inner optic, each a carrier-specific kernel.
   // Measured against the generic `AssociativeFunctor` / `Morph` route (AndThenBench, see the 2.0
   // CHANGELOG): never more B/op per call, and only they keep a chain in concrete classes — the
-  // generic route allocates per level (lens∘lens depth 6: 528 vs 120 B/op).
+  // generic route allocates per level (lens∘lens depth 6: 288 vs 120 B/op).
   /** Fused `Iso.andThen(Iso)` — composes `get`s and `reverseGet`s directly. `inline` for the
     * reasons given on [[Getter.andThen]].
     */
@@ -127,4 +120,9 @@ final class BijectionIso[S, T, A, B](
     )
 
   /** Fused `Iso.andThen(Optional)` — iso is transparent; result is `Optional`. */
-  def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, T, C, D] = via(inner)
+  def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, T, C, D] =
+    Optional.composed(
+      write = (s, f) => reverseGet(inner.modifyAt(get(s), f)),
+      keep = s => Optional.liftThrough(inner, get(s))(reverseGet),
+      restore = (mi, d) => reverseGet(inner.rebuild(mi, d)),
+    )

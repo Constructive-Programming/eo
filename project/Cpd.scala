@@ -17,6 +17,8 @@ import scala.xml.XML
   *   - a single code line (a long type);
   *   - two code lines, one of them a `def` / `given` signature: a restated signature plus one body
   *     line, as an override or a capability given must repeat what it implements;
+  *   - one `def` / `given` signature split over several lines, up to its `=` at most: the same
+  *     restatement, with none of the body in it;
   *   - only skeleton lines: closing brackets, one-line named arguments (`name = value`), call
   *     openings (`Optional.fused(`, `new T(`), and `def` / `given` signatures whose same-line body
   *     is empty or itself one of those. That is an overload family's shape, whose kernels differ. A
@@ -66,7 +68,13 @@ object Cpd {
   private val NextDefinition =
     """^\s*((override|inline|final|transparent|abstract|private(\[\w+\])?|protected(\[\w+\])?)\s+)*(def|given)\b""".r
 
-  final case class Occurrence(path: String, begin: Int, end: Int)
+  /** Brackets and separators left over from the statement before a run. */
+  private val LeadingClosers = """^[)\]},\s]+""".r
+
+  /** Lines and columns are 1-based; `end` is the last token's line, `endColumn` the column after
+    * it.
+    */
+  final case class Occurrence(path: String, begin: Int, end: Int, column: Int, endColumn: Int)
   final case class Duplication(tokens: Int, occurrences: Seq[Occurrence])
 
   def settings: Seq[Setting[_]] = Seq(
@@ -148,6 +156,23 @@ object Cpd {
         val code = codeLines(o)
         code.size <= 1 || (code.size == 2 && code.exists(l => Signature.findFirstIn(l).isDefined))
       }
+      // One signature over several lines, cut to the tokens CPD matched: nothing after its `=`, and
+      // no second signature.
+      def signatureOnly(o: Occurrence): Boolean = {
+        val lines =
+          source.getOrElseUpdate(o.path, IO.readLines(root / o.path).toVector).slice(0, o.end)
+        val text = lines
+          .updated(o.end - 1, lines(o.end - 1).take(o.endColumn - 1))
+          .zipWithIndex
+          .drop(o.begin - 1)
+          .collect {
+            case (l, i) if !isCommentLine(l) => if (i == o.begin - 1) l.drop(o.column - 1) else l
+          }
+          .mkString("\n")
+        val signature = LeadingClosers.replaceFirstIn(text, "")
+        Signature.findFirstIn(signature).isDefined && signatureBody(signature).isEmpty &&
+        !signature.linesIterator.drop(1).exists(l => Signature.findFirstIn(l).isDefined)
+      }
       // An overload family's shape (one `andThen` per inner optic, each
       // `Optional.fused(getOrModify = …, to = …)`): its one-line kernels differ per carrier. A
       // signature counts only when its same-line body is empty or skeleton too, so a block of
@@ -175,7 +200,9 @@ object Cpd {
       }
       val offending = dups.filter { d =>
         val schemeOnly = d.occurrences.forall(insideEffectfulScheme)
-        !schemeOnly && !d.occurrences.exists(o => signatureSized(o) || skeleton(o)) &&
+        !schemeOnly && !d
+          .occurrences
+          .exists(o => signatureSized(o) || signatureOnly(o) || skeleton(o)) &&
         d.occurrences.exists { o =>
           changed.get(o.path).exists(lines => (o.begin to o.end).exists(lines))
         }
@@ -244,7 +271,13 @@ object Cpd {
         val begin = (f \ "@line").text.toInt
         val end =
           Option((f \ "@endline").text).filter(_.nonEmpty).map(_.toInt).getOrElse(begin + lines - 1)
-        Occurrence((f \ "@path").text.stripPrefix(prefix), begin, end)
+        Occurrence(
+          (f \ "@path").text.stripPrefix(prefix),
+          begin,
+          end,
+          (f \ "@column").text.toInt,
+          (f \ "@endcolumn").text.toInt,
+        )
       }
       Duplication(tokens, occurrences)
     }
