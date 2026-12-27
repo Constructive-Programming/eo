@@ -47,11 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prisms and compositions across carriers; the concrete classes keep their own
   overloads. The `Tuple2`, `Either`, `Affine` and `Direct` carriers now compose in
   code written at the call site. JMH, 3 forks, a chain of seven optics typed as
-  plain `Optic`s: `getOption` 78 → 46 ns and 472 → 312 B/op on a hit, 80 → 41 ns
-  and 488 → 288 B/op on a miss, `modify` 157 → 91 ns and 928 → 568 B/op.
-  An instance for another carrier can opt in by extending
-  `AssociativeFunctor.Inlined`.
-  Recompile to get it.
+  plain `Optic`s: `getOption` 73 → 36 ns and 472 → 224–288 B/op on a hit, 70 → 38 ns
+  and 488 → 264 B/op on a miss, `modify` 153 → 78 ns and 928 → 496 B/op.
+  An `AssociativeFunctor` instance for another carrier gets the same by making its
+  `composeTo` / `composeFrom` `inline`; in these four instances the two methods are
+  `final` now. Recompile to get it.
 
 ### Fixed
 
