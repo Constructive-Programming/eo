@@ -127,8 +127,7 @@ final class MendTearPrism[S, T, A, B](
   /** `.conditional[E]` implied (see [[SingleFocus]]): the fused `andThen(Optional)` below, on this
     * prism writing `Conditional[E, T]` — same `tear`, a rejected focus is returned as is.
     */
-  private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
-    new MendTearPrism(tear, Optional.refusing[E, B, T](mend)).andThen(inner)
+  private[optics] def fallibleThen[C, D, E](o: Optional[A, Conditional[E, B], C, D]) = via(o)
 
   def to(s: S): Either[T, A] = tear(s)
 
@@ -176,29 +175,20 @@ final class MendTearPrism[S, T, A, B](
   def mendFrom[B1](g: B1 => B): MendTearPrism[S, T, A, B1] =
     new MendTearPrism(tear, g.andThen(mend))
 
-  /** One outer `tear`: how every fused composition with this prism outside starts. `inline`, with
-    * `inline` branches, so each call site expands to the match.
-    */
-  private[optics] inline def onTear[R](s: S)(inline miss: T => R)(inline hit: A => R): R =
+  private[optics] inline def foldHit[R](s: S)(inline miss: T => R)(inline hit: (Unit, A) => R): R =
     tear(s) match
-      case Right(a) => hit(a)
+      case Right(a) => hit((), a)
       case Left(t)  => miss(t)
 
-  /** [[onTear]] as a fused composite's `modify`: a hit runs the inner's own `modifyAt` and writes
-    * the result back through `mend`, a miss passes the outer's leftover through.
-    */
-  private[optics] inline def modifyThrough[C, D](
-      inline innerModifyAt: (A, C => D) => B
-  ): (S, C => D) => T =
-    (s, f) => onTear(s)(identity)(a => mend(innerModifyAt(a, f)))
+  type Kept = Unit
+  private[optics] inline def close(u: Unit, b: B): T = mend(b)
+  private[optics] inline def peek(s: S): Option[A] = tear(s).toOption
 
-  /** [[onTear]] as a fused composite's carrier read: a miss keeps the outer's leftover. */
-  private[optics] inline def toTear[M, C](s: S)(
-      inline hit: A => Affine[(T, M), C]
-  ): Affine[(T, M), C] =
-    onTear[Affine[(T, M), C]](s)(new Affine.Miss(_))(hit)
+  private[optics] inline def writeAt(s: S)(inline f: A => B): T =
+    foldHit[T](s)(identity)((_, a) => mend(f(a)))
 
-  /** [[onTear]] for the composite's read: a miss re-uses the outer's own `Left`, allocating none.
+  /** One `tear` for a composed prism's read: a miss re-uses the outer's own `Left`, allocating
+    * none.
     */
   private[optics] inline def readTear[C](s: S)(inline hit: A => Either[T, C]): Either[T, C] =
     tear(s) match
@@ -253,20 +243,10 @@ final class MendTearPrism[S, T, A, B](
     )
 
   /** Fused `Prism.andThen(Lens)` — prism may miss, lens focuses on hit. Result is `Optional`. */
-  def andThen[C, D](inner: PLens[A, B, C, D]): Optional[S, T, C, D] =
-    Optional.composed(
-      write = modifyThrough(inner.modifyAt),
-      keep = s => toTear(s)(a => new Affine.Hit(a, inner.get(a))),
-      restore = (a, d) => mend(inner.enplace(a, d)),
-    )
+  def andThen[C, D](inner: PLens[A, B, C, D]): Optional[S, T, C, D] = via(inner)
 
   /** Fused `Prism.andThen(Optional)` — nested partial focuses. */
-  def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, T, C, D] =
-    Optional.composed(
-      write = modifyThrough(inner.modifyAt),
-      keep = s => toTear(s)(Optional.liftThrough(inner, _)(mend)),
-      restore = (mi, d) => mend(inner.rebuild(mi, d)),
-    )
+  def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, T, C, D] = via(inner)
 
 /** Concrete Optic subclass for the `Option`-shaped Prism (`Prism.optional` / `Prism.pOptional`).
   * Stores `pick` and `mend` directly; the fused extensions pattern-match on `Option` so the hot
@@ -283,24 +263,25 @@ final class PickMendPrism[S, A, B](
   /** `.conditional[E]` implied (see [[SingleFocus]]): the fused `andThen(Optional)` below, writing
     * `Conditional[E, S]` — same `pick`, a rejected focus is returned as is.
     */
-  private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
-    thenOptional[Conditional[E, B], Conditional[E, S], C, D](inner)(
-      Conditional.rebuildWith(_)(mend)
-    )
+  private[optics] def fallibleThen[C, D, E](o: Optional[A, Conditional[E, B], C, D]) = via(o)
 
-  /** One outer `pick`, the [[MendTearPrism.onTear]] twin: a miss gets the source back. `inline`,
-    * with `inline` branches, so each call site expands to the match.
+  /** One outer `pick`: a miss gets the source back. `inline`, with `inline` branches, so each call
+    * site expands to the match.
     */
   private[optics] inline def onPick[R](s: S)(inline miss: S => R)(inline hit: A => R): R =
     pick(s) match
       case Some(a) => hit(a)
       case None    => miss(s)
 
-  /** [[onPick]] as a fused composite's carrier read: a miss keeps the source. */
-  private[optics] inline def toPick[T2 >: S, M, C](s: S)(
-      inline hit: A => Affine[(T2, M), C]
-  ): Affine[(T2, M), C] =
-    onPick[Affine[(T2, M), C]](s)(new Affine.Miss(_))(hit)
+  private[optics] inline def foldHit[R](s: S)(inline miss: S => R)(inline hit: (Unit, A) => R): R =
+    onPick[R](s)(miss)(a => hit((), a))
+
+  type Kept = Unit
+  private[optics] inline def close(u: Unit, b: B): S = mend(b)
+  private[optics] inline def peek(s: S): Option[A] = pick(s)
+
+  private[optics] inline def writeAt(s: S)(inline f: A => B): S =
+    onPick[S](s)(identity)(a => mend(f(a)))
 
   def to(s: S): Either[S, A] = onPick[Either[S, A]](s)(Left(_))(Right(_))
 
@@ -324,6 +305,16 @@ final class PickMendPrism[S, A, B](
   // Measured against the generic `AssociativeFunctor` / `Morph` route (AndThenBench, see the 2.0
   // CHANGELOG): never more B/op per call, and only they keep a chain in concrete classes — the
   // generic route allocates per level (lens∘lens depth 6: 528 vs 120 B/op).
+  /** Fused `PickMend.andThen(Lens)` — the `MendTearPrism.andThen(inner: PLens)` twin: the write
+    * rebuilds from the picked `A` rather than picking again.
+    */
+  def andThen[C, D](inner: PLens[A, B, C, D]): Optional[S, S, C, D] = via(inner)
+
+  /** Fused `PickMend.andThen(Optional)` — nested partial focuses with the `Option`-shaped outer
+    * read; an inner miss lifts the inner's leftover through `mend`.
+    */
+  def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, S, C, D] = via(inner)
+
   /** Fused `PickMend.andThen(PickMend)` — outer mono in focus; preserves the Option-fast-path shape
     * rather than materialising an intermediate Either. `inline` for the reasons given on
     * [[Getter.andThen]]. A `match`, not `flatMap`: `Option.flatMap` is one body for the whole
@@ -356,33 +347,4 @@ final class PickMendPrism[S, A, B](
     new PickMendPrism(
       pick = s => pick(s).map(inner.get),
       mend = d => mend(inner.reverseGet(d)),
-    )
-
-  /** Fused `PickMend.andThen(Optional)` — nested partial focuses with the `Option`-shaped outer
-    * read; an inner miss lifts the inner's leftover through `mend`.
-    */
-  def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, S, C, D] =
-    thenOptional[B, S, C, D](inner)(mend)
-
-  /** The kernel of `andThen(Optional)` and [[fallibleThen]]: an outer miss passes `s` through, the
-    * inner's result (its miss leftover, its write) goes back through `back`. `inline` with an
-    * `inline` `back`, so each overload expands to its own matches.
-    */
-  private inline def thenOptional[B2, T2 >: S, C, D](inner: Optional[A, B2, C, D])(
-      inline back: B2 => T2
-  ): Optional[S, T2, C, D] =
-    Optional.composed(
-      write = (s, f) => onPick[T2](s)(identity)(a => back(inner.modifyAt(a, f))),
-      keep = s => toPick[T2, inner.M, C](s)(Optional.liftThrough(inner, _)(back)),
-      restore = (mi, d) => back(inner.rebuild(mi, d)),
-    )
-
-  /** Fused `PickMend.andThen(Lens)` — the `MendTearPrism.andThen(inner: PLens)` twin: the write
-    * rebuilds from the picked `A` rather than picking again.
-    */
-  def andThen[C, D](inner: PLens[A, B, C, D]): Optional[S, S, C, D] =
-    Optional.composed(
-      write = (s, f) => onPick(s)(identity)(a => mend(inner.modifyAt(a, f))),
-      keep = s => toPick[S, A, C](s)(a => new Affine.Hit(a, inner.get(a))),
-      restore = (a, d) => mend(inner.enplace(a, d)),
     )

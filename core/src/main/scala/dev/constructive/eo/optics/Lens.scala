@@ -111,6 +111,15 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
       CanGet[S, A]:
   def get(s: S): A = read(s)
 
+  type Kept = S
+
+  private[optics] inline def foldHit[R](s: S)(inline miss: T => R)(inline hit: (S, A) => R): R =
+    hit(s, get(s))
+
+  private[optics] inline def close(s: S, b: B): T = enplace(s, b)
+  private[optics] inline def peek(s: S): Option[A] = Some(get(s))
+  private[optics] inline def writeAt(s: S)(inline f: A => B): T = modifyAt(s, f)
+
   override inline def replace(b: B): S => T = s => enplace(s, b)
 
   /** One read, then the write: the kernel behind [[modify]], taking the source directly so a
@@ -168,46 +177,20 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
   /** Fused `Lens.andThen(Prism)` — outer always hits, inner may miss. Result is `Optional`; skips
     * cross-carrier `Morph.bothViaAffine`.
     */
-  def andThen[C, D](inner: MendTearPrism[A, B, C, D]): Optional[S, T, C, D] =
-    Optional.composed(
-      write = (s, f) => enplace(s, inner.modify(f)(get(s))),
-      keep = s => Optional.tearTo(inner.tear(get(s)))(enplace(s, _), s),
-      restore = (s, d) => enplace(s, inner.mend(d)),
-    )
+  def andThen[C, D](inner: MendTearPrism[A, B, C, D]): Optional[S, T, C, D] = via(inner)
+
+  /** Fused `Lens.andThen(Optional)` — outer always hits, inner may miss. Result is `Optional`. */
+  def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, T, C, D] = via(inner)
 
   /** Fused `Lens.andThen(Prism)` — Option-fast-path inner (PickMend). Mono inner required for type
     * closure.
     */
-  def andThen[C, D](inner: PickMendPrism[A, C, D])(using
-      ev: A =:= B
-  ): Optional[S, T, C, D] =
-    Optional.composed(
-      write = (s, f) =>
-        val a = get(s)
-        inner.pick(a) match
-          case Some(c) => enplace(s, ev(inner.mend(f(c))))
-          case None    => enplace(s, ev(a)),
-      keep = s =>
-        val a = get(s)
-        Optional.pickTo(inner.pick(a))(enplace(s, ev(a)), s)
-      ,
-      restore = (s, d) => enplace(s, ev(inner.mend(d))),
-    )
-
-  /** Fused `Lens.andThen(Optional)` — outer always hits, inner may miss. Result is `Optional`. */
-  def andThen[C, D](inner: Optional[A, B, C, D]): Optional[S, T, C, D] =
-    Optional.composed(
-      write = (s, f) => enplace(s, inner.modifyAt(get(s), f)),
-      keep = s => Optional.liftTo(inner, get(s))(enplace(s, _), (s, _)),
-      restore = (m, d) => enplace(m._1, inner.rebuild(m._2, d)),
-    )
+  def andThen[C, D](inner: PickMendPrism[A, C, D])(using A =:= B): Optional[S, T, C, D] = via(inner)
 
   /** `.conditional[E]` implied (see [[SingleFocus]]): the fused `andThen(Optional)` above, on this
     * lens writing `Conditional[E, T]` (a rejected focus is returned as is, unwritten).
     */
-  private[optics] def fallibleThen[C, D, E](inner: Optional[A, Conditional[E, B], C, D]) =
-    val write = (s: S, b: Conditional[E, B]) => Conditional.rebuildWith(b)(enplace(s, _))
-    new GetReplaceLens(get, write).andThen(inner)
+  private[optics] def fallibleThen[C, D, E](o: Optional[A, Conditional[E, B], C, D]) = via(o)
 
 /** Concrete lens storing `get` and `enplace` directly; the fused-`andThen` overloads on [[PLens]]
   * bypass the `Tuple2` carrier entirely. Returned by every `Lens.*` constructor so hand-written
