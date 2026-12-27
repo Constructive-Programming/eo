@@ -211,7 +211,7 @@ object SimpleLens:
   ): (S => (o.X, A)) = o.split
 
 /** A [[SplitCombineLens]] from two: it keeps both leftovers. */
-trait SplitLensRules extends LensRules:
+trait SplitLensShape extends LensShape:
 
   inline given splitLens: [S, T, A, B, C, D, XO, XI]
     => Composition[
@@ -235,7 +235,7 @@ trait SplitLensRules extends LensRules:
     )
 
 /** A [[GetReplaceLens]] from two lenses, or a lens and an iso. */
-trait LensRules extends PickPrismRules:
+trait LensShape extends PickPrismShape:
 
   inline given lens: [S, T, A, B, C, D, O <: Total[S, T, A, B, ?, ?], I <: Total[A, B, C, D, ?, ?]]
     => Composition[O, I, GetReplaceLens[S, T, C, D]] =

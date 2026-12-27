@@ -9,16 +9,16 @@ import scala.annotation.implicitNotFound
   * applies. The rules here are `inline`, so each call site gets a class or a lambda of its own. A
   * module, or a client, adds one by putting a given in the companion of its own optic.
   *
-  * Several rules may fit a pair. Each trait of rules extends the one that yields to it, so the
-  * order is, first to last: one side only builds, one side only reads, one focus, many foci,
-  * write-only, and any two optics through their carriers.
+  * Several rules may fit a pair. Each `…Shape` trait holds the rules that produce one shape and
+  * extends the trait that yields to it, so the order is, first to last: one side only builds, one
+  * side only reads, one focus, many foci, write-only, and any two optics through their carriers.
   */
 @implicitNotFound(
   "These optics do not compose: ${O} with ${I}. They read or build different types."
 )
 class Composition[-O, -I, +R](val join: (O, I) => R)
 
-object Composition extends UnfoldRules:
+object Composition extends UnfoldShape:
 
   /** A rule that also asks for evidence about its operands. Invariant: the compiler then infers
     * each operand's own class, not the bound of its type parameter, and the `inline` members of

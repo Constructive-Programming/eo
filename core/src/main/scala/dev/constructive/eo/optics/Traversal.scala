@@ -373,7 +373,7 @@ final private[optics] class ConditionalTraversal[S, T, E, A, B](
   override def foldMap[M](f: A => M)(s: S)(using Monoid[M]): M = inner.foldMap(f)(s)
 
 /** A [[Traversal]] from a pair with one: the other operand moves to its carrier. */
-trait TraversalRules extends ModifyRules:
+trait TraversalShape extends ModifyShape:
 
   given each: [S, T, A, B, C, D, G[_, _]] => (lift: Traversal.Lift[G])
     => Composition[Traversal[S, T, A, B], Optic[A, B, C, D, G], Traversal[S, T, C, D]] =

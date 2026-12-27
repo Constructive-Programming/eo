@@ -63,7 +63,7 @@ object Getter:
     given outer: [O <: Optic[?, Unit, ?, Unit, ?], I] => OneReads[O, I] = new OneReads
 
 /** A [[Getter]] from two reads that always hit, one of them read-only. */
-trait GetterRules extends PickFoldRules:
+trait GetterShape extends PickFoldShape:
 
   inline given getter: [S, A, C, O <: CanGet[S, A], I <: CanGet[A, C]] => Getter.OneReads[O, I]
     => Composition.Exact[O, I, Getter[S, C]] =

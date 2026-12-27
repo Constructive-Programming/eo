@@ -320,7 +320,7 @@ sealed abstract class Optional[S, T, A, B]
       case None    => F.empty
 
 /** An [[Optional]] from any other two single-focus classes; the inner's write may be refused. */
-trait OptionalRules extends TraversalRules:
+trait OptionalShape extends TraversalShape:
 
   inline given optional
       : [S, T, A, B, C, D, O <: Known[S, T, A, B, ?, ?], I <: Known[A, B, C, D, ?, ?]]

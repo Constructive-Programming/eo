@@ -79,7 +79,7 @@ final class BijectionIso[S, T, A, B](
     _ => t
 
 /** A [[BijectionIso]] from two. */
-trait IsoRules extends SplitLensRules:
+trait IsoShape extends SplitLensShape:
 
   inline given iso: [S, T, A, B, C, D]
     => Composition[BijectionIso[S, T, A, B], BijectionIso[A, B, C, D], BijectionIso[S, T, C, D]] =

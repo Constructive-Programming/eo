@@ -436,7 +436,8 @@ object Optic:
 /** Any two optics, through their carriers: on the same one, or on the one a [[compose.Morph]] moves
   * them to.
   */
-trait CarrierRules extends MorphRules:
+/** A plain [[Optic]] from any two whose carriers combine: the last resort. */
+trait CarrierShape:
 
   // the operands' own types: an `AssociativeFunctor` in scope may be for their `X`
   inline given carrier: [S, T, A, B, C, D, F[_, _], O <: Optic[S, T, A, B, F], I <: Optic[
@@ -448,13 +449,9 @@ trait CarrierRules extends MorphRules:
   ]] => Composition[O, I, Optic[S, T, C, D, F]] =
     new Composition((o, i) => Optic.associate(o, i)(summonInline[AssociativeFunctor[F, o.X, i.X]]))
 
-trait MorphRules extends EvidenceRules:
-
   inline given morphed: [S, T, A, B, C, D, F[_, _], G[_, _]] => (m: Morph[F, G])
     => Composition[Optic[S, T, A, B, F], Optic[A, B, C, D, G], Optic[S, T, C, D, m.Out]] =
     new Composition((o, i) => Optic.associated(m.morphSelf(o), m.morphO(i)))
-
-trait EvidenceRules:
 
   /** An outer that writes back a `B` known by evidence only to be the `A` the inner builds. */
   given byEvidence: [K[_], A, B, C, D, R]

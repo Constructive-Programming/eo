@@ -75,7 +75,7 @@ object Unfold:
     new Unfold(embed)
 
 /** An [[Unfold]] from a pair: two layers, or one layer around or inside a build. */
-trait UnfoldRules extends ReviewRules:
+trait UnfoldShape extends ReviewShape:
 
   inline given layers: [T, B, D, F[_]] => (F: Applicative[F])
     => Composition[Unfold[T, B, F], Unfold[B, D, F], Unfold[T, D, F]] =

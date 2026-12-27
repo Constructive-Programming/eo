@@ -81,13 +81,11 @@ final class Modify[S, T, A, B](val modifyFn: (A => B) => S => T)
     s => G.map(G.distribute[[x] =>> A => x, A, B](identity)(f))(g => modifyFn(g)(s))
 
 /** A [[Modify]] from a pair with one. */
-trait ModifyRules extends IntoModifyRules:
+trait ModifyShape extends CarrierShape:
 
   inline given modify: [S, T, A, B, C, D, I <: CanModifyP[A, B, C, D]]
     => Composition[Modify[S, T, A, B], I, Modify[S, T, C, D]] =
     new Composition((o, i) => Modify(f => o.modify(i.modify(f))))
-
-trait IntoModifyRules extends CarrierRules:
 
   inline given intoModify: [S, T, A, B, C, D, F[_, _], O <: Optic[S, T, A, B, F]]
     => ForgetfulFunctor[F] => Composition.Exact[O, Modify[A, B, C, D], Modify[S, T, C, D]] =

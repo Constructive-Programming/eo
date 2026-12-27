@@ -65,7 +65,7 @@ object Review:
     given outer: [O <: Review[?, ?], I] => OneBuilds[O, I] = new OneBuilds
 
 /** A [[Review]] from two builds, one of them a [[Review]]. */
-trait ReviewRules extends GetterRules:
+trait ReviewShape extends GetterShape:
 
   inline given review: [T, B, D, F[_, _], G[_, _], O <: Optic[?, T, ?, B, F], I <: Optic[
     ?,

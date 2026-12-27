@@ -227,7 +227,7 @@ final class PickMendPrism[S, A, B](
   inline def reverseGet(b: B): S = mend(b)
 
 /** A [[PickMendPrism]] from two, or from one and an iso. */
-trait PickPrismRules extends TearPrismRules:
+trait PickPrismShape extends TearPrismShape:
 
   inline given pickPrism
       : [S, A, B, C, D, O <: Picks[S, S, A, B, ?, ?], I <: Picks[A, B, C, D, ?, ?]]
@@ -237,7 +237,7 @@ trait PickPrismRules extends TearPrismRules:
     )
 
 /** A [[MendTearPrism]] from any other two of iso and prism. */
-trait TearPrismRules extends OptionalRules:
+trait TearPrismShape extends OptionalShape:
 
   inline given tearPrism
       : [S, T, A, B, C, D, O <: Built[S, T, A, B, ?, ?], I <: Built[A, B, C, D, ?, ?]]

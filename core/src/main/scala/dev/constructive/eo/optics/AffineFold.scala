@@ -73,7 +73,7 @@ object AffineFold:
   // bespoke cross-optic conversion here would be an inconsistent one-off.
 
 /** A [[PickFold]] from two reads of one focus at most, one of them read-only. */
-trait PickFoldRules extends FoldRules:
+trait PickFoldShape extends FoldShape:
 
   inline given pickFold: [S, A, C, O <: AtMostOne[S, A], I <: AtMostOne[A, C]]
     => Getter.OneReads[O, I] => Composition.Exact[O, I, PickFold[S, C]] =

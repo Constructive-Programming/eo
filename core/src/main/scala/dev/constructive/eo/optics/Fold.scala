@@ -76,7 +76,7 @@ final class ForgetFold[S, F[_], A](
 /** A [[ForgetFold]] from a pair with one read-only side: over the outer's own container, or in a
   * `List`; then every other read of such a pair, through [[compose.ReadCompose]].
   */
-trait FoldRules extends ReadRules:
+trait FoldShape extends ReadShape:
 
   given foldFold: [S, A, C, F[_]: {FlatMap as FM, Foldable}]
     => Composition[ForgetFold[S, F, A], ForgetFold[A, F, C], ForgetFold[S, F, C]] =
@@ -94,7 +94,7 @@ trait FoldRules extends ReadRules:
       )
     )
 
-trait ReadRules extends IsoRules:
+trait ReadShape extends IsoShape:
 
   given read: [S, A, C, F[_, _], G[_, _], O <: Optic[S, ?, A, ?, F], I <: Optic[A, ?, C, ?, G]]
     => (Getter.OneReads[O, I]) => (rc: ReadCompose[F, G]) => Composition.Exact[O, I, rc.Out[S, C]] =
