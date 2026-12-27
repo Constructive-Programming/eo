@@ -119,9 +119,8 @@ object Prism:
 final class MendTearPrism[S, T, A, B](
     val tear: S => Either[T, A],
     val mend: B => T,
-) extends SingleFocus[S, T, A, B, Either, Applicative],
-      CanGetOption[S, A],
-      CanReverseGet[T, B]:
+) extends Built[S, T, A, B, Either, Applicative],
+      CanGetOption[S, A]:
   type X = T
 
   def to(s: S): Either[T, A] = tear(s)
@@ -177,7 +176,6 @@ final class MendTearPrism[S, T, A, B](
 
   type Kept = Unit
   private[optics] inline def close(u: Unit, b: B): T = mend(b)
-  private[optics] inline def peek(s: S): Option[A] = tear(s).toOption
 
   private[optics] inline def writeAt(s: S)(inline f: A => B): T =
     foldHit[T](s)(identity)((_, a) => mend(f(a)))
@@ -189,9 +187,8 @@ final class MendTearPrism[S, T, A, B](
 final class PickMendPrism[S, A, B](
     val pick: S => Option[A],
     val mend: B => S,
-) extends SingleFocus[S, S, A, B, Either, Applicative],
-      CanGetOption[S, A],
-      CanReverseGet[S, B]:
+) extends Picks[S, S, A, B, Either, Applicative],
+      CanGetOption[S, A]:
   type X = S
 
   /** One outer `pick`: a miss gets the source back. `inline`, with `inline` branches, so each call
@@ -207,7 +204,6 @@ final class PickMendPrism[S, A, B](
 
   type Kept = Unit
   private[optics] inline def close(u: Unit, b: B): S = mend(b)
-  private[optics] inline def peek(s: S): Option[A] = pick(s)
 
   private[optics] inline def writeAt(s: S)(inline f: A => B): S =
     onPick[S](s)(identity)(a => mend(f(a)))
@@ -229,3 +225,29 @@ final class PickMendPrism[S, A, B](
 
   inline def getOption(s: S): Option[A] = pick(s)
   inline def reverseGet(b: B): S = mend(b)
+
+/** A [[PickMendPrism]] from two, or from one and an iso. */
+trait PickPrismRules extends TearPrismRules:
+
+  inline given pickPrism
+      : [S, A, B, C, D, O <: Picks[S, S, A, B, ?, ?], I <: Picks[A, B, C, D, ?, ?]]
+        => Composition[O, I, PickMendPrism[S, C, D]] =
+    new Composition((o, i) =>
+      new PickMendPrism(s => o.peekThen(i)(s), d => o.reverseGet(i.reverseGet(d)))
+    )
+
+/** A [[MendTearPrism]] from any other two of iso and prism. */
+trait TearPrismRules extends OptionalRules:
+
+  inline given tearPrism
+      : [S, T, A, B, C, D, O <: Built[S, T, A, B, ?, ?], I <: Built[A, B, C, D, ?, ?]]
+        => Composition[O, I, MendTearPrism[S, T, C, D]] =
+    new Composition((o, i) =>
+      new MendTearPrism[S, T, C, D](
+        tear = s =>
+          o.foldHit[Either[T, C]](s)(Left(_))((_, a) =>
+            i.foldHit[Either[T, C]](a)(b => Left(o.reverseGet(b)))((_, c) => Right(c))
+          ),
+        mend = d => o.reverseGet(i.reverseGet(d)),
+      )
+    )

@@ -7,6 +7,7 @@ import scala.collection.immutable.ArraySeq
 import cats.data.{Chain, NonEmptyChain}
 import cats.{Applicative, Bitraverse, Eval, Monoid, MonoidK, Traverse}
 
+import compose.Composer
 import data.{Conditional, MultiFocus, MultiFocusK, PSVec}
 
 /** Concrete family class for `Traversal` — the many-focus optic on the `MultiFocus[PSVec]` carrier.
@@ -134,6 +135,20 @@ object Traversal:
       inner: Optic[A, B, C, D, MultiFocus[PSVec]],
   ): Traversal[S, T, C, D] =
     new ComposedTraversal[S, T, A, B, C, D, outer.X, inner.X](outer, inner)
+
+  /** How a `G`-carrier optic gets on the traversal carrier: through its [[Composer]], or it is
+    * there already.
+    */
+  final class Lift[G[_, _]](
+      lift: [S, T, A, B] => Optic[S, T, A, B, G] => Optic[S, T, A, B, MultiFocus[PSVec]]
+  ):
+    def apply[S, T, A, B](o: Optic[S, T, A, B, G]): Optic[S, T, A, B, MultiFocus[PSVec]] = lift(o)
+
+  object Lift:
+    given same: Lift[MultiFocus[PSVec]] = new Lift([S, T, A, B] => o => o)
+
+    given composed: [G[_, _]] => (c: Composer[G, MultiFocus[PSVec]]) => Lift[G] =
+      new Lift([S, T, A, B] => o => c.to(o))
 
   /** Monomorphic Traversal over `Traverse[T]` — `S = T = T[A]`, focus preserved.
     *
@@ -356,3 +371,22 @@ final private[optics] class ConditionalTraversal[S, T, E, A, B](
       case None => inner.from(xb.asInstanceOf[MultiFocus[PSVec][X, B]])
 
   override def foldMap[M](f: A => M)(s: S)(using Monoid[M]): M = inner.foldMap(f)(s)
+
+/** A [[Traversal]] from a pair with one: the other operand moves to its carrier. */
+trait TraversalRules extends ModifyRules:
+
+  given each: [S, T, A, B, C, D, G[_, _]] => (lift: Traversal.Lift[G])
+    => Composition[Traversal[S, T, A, B], Optic[A, B, C, D, G], Traversal[S, T, C, D]] =
+    new Composition((many, one) => Traversal.composed(many, lift(one)))
+
+  given intoEach: [S, T, A, B, C, D, F[_, _]] => (lift: Composer[F, MultiFocus[PSVec]])
+    => Composition[Optic[S, T, A, B, F], Traversal[A, B, C, D], Traversal[S, T, C, D]] =
+    new Composition((one, many) => Traversal.composed(lift.to(one), many))
+
+  given eachRefusable: [S, T, A, B, E, C, D, G[_, _]] => (lift: Traversal.Lift[G])
+    => Composition[
+      Traversal[S, T, A, B],
+      Optic[A, Conditional[E, B], C, D, G],
+      Traversal[S, Conditional[E, T], C, D],
+    ] =
+    new Composition((many, one) => Traversal.composed(many.conditional[E], lift(one)))

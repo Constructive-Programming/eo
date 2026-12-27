@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 **Recompile against this release.** Binary-incompatible with 2.1.1 (MiMa-checked exclusions):
-every optic's `andThen` overloads became one inline method. Upgrade all eo-* modules together: most
+every optic's `andThen` overloads became one method. Upgrade all eo-* modules together: most
 2.1.1 modules call a method that is gone.
 
 ### Added
@@ -21,11 +21,12 @@ every optic's `andThen` overloads became one inline method. Upgrade all eo-* mod
 ### Changed
 
 - **One `andThen` for every optic family (2.2.0).** The overloads of each class and the ones for
-  other carriers are gone. `Optic.andThen` is one `inline` method that looks the two static types up
-  in a table and writes the body for that pair at the call site: lens, prism, iso and `Optional`,
-  `Traversal`, the read-only optics (so `lens.andThen(cata(…))` is a `Getter` that calls the lens
-  and the fold directly), the build-only ones (`ana`, algebras), `Modify`, and fallible inners. The
-  results keep their concrete types. Source-compatible, except that a subclass overriding `andThen`
+  other carriers are gone. `Optic.andThen` takes a `Composition[O, I, R]`, a given that says what the pair
+  becomes; each result class keeps its own rules in its own file, and the compiler writes a rule's
+  body out at the call site. They cover lens, prism, iso and `Optional`, `Traversal`, the read-only
+  optics (so `lens.andThen(cata(…))` is a `Getter` that calls the lens and the fold directly), the
+  build-only ones (`ana`, algebras), `Modify`, and fallible inners. The results keep their concrete
+  types. An optic of your own can add a rule in its companion. Source-compatible, except that a subclass overriding `andThen`
   no longer compiles, but **binary-incompatible**: a client compiled against 2.0.x or 2.1.x must
   recompile, or it fails with `NoSuchMethodError`; `mima.sbt` lists the deliberate exclusions.
 

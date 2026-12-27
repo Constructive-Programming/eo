@@ -13,19 +13,14 @@ import data.{Affine, Conditional}
   */
 trait SingleFocus[S, T, A, B, F[_, _], -C[_[_]]]
     extends Optic[S, T, A, B, F],
-      Writes[S, T, A, B, C]:
+      Writes[S, T, A, B, C],
+      AtMostOne[S, A]:
 
   /** What a hit keeps for the write. */
   type Kept
 
   /** One read: a hit with what the write needs, or the miss's `T`. */
   private[optics] inline def foldHit[R](s: S)(inline miss: T => R)(inline hit: (Kept, A) => R): R
-
-  /** One read that nothing will write back: what [[foldHit]] keeps is never built. Implementations
-    * write `new Some`, not `Some(…)`: in a long chain that call is the frame past which C2 stops
-    * inlining, and every level's `Some` then reaches the heap (`OptionalBench.eoGetOption_chain`).
-    */
-  private[optics] inline def peek(s: S): Option[A]
 
   /** Write `b` back from what a hit kept. */
   private[optics] inline def close(kept: Kept, b: B): T
@@ -77,10 +72,7 @@ trait SingleFocus[S, T, A, B, F[_, _], -C[_[_]]]
       inline ofInner: M => inner.Kept,
   )(inline write: (S, C => D) => T2): Optional[S, T2, C, D] =
     Optional.composed[S, T2, C, D, M](
-      look = s =>
-        peek(s) match
-          case Some(a) => inner.peek(a)
-          case None    => None,
+      look = peekThen(inner)(_),
       write = write,
       keep = s =>
         foldHit[Affine[(T2, M), C]](s)(new Affine.Miss(_))((k, a) =>
@@ -101,3 +93,26 @@ trait SingleFocus[S, T, A, B, F[_, _], -C[_[_]]]
       br: Composer[F, Affine]
   ): Optional[S, Conditional[E, T], A, Conditional[E, B]] =
     new Optional.Lifted[S, T, A, B, E](br.to(this))
+
+/** The classes of this family written here: their `inline` members are there to expand, which a
+  * plain [[SingleFocus]]'s are not.
+  */
+private[optics] trait Known[S, T, A, B, F[_, _], -C[_[_]]] extends SingleFocus[S, T, A, B, F, C]
+
+/** One focus, always there. */
+private[optics] trait Total[S, T, A, B, F[_, _], -C[_[_]]]
+    extends Known[S, T, A, B, F, C],
+      CanGet[S, A]:
+  private[optics] inline def put(s: S, b: B): T
+
+  /** The inner's focus at this one's. */
+  private[optics] inline def getThen[C](inner: Total[A, ?, C, ?, ?, ?]): S => C =
+    s => inner.get(get(s))
+
+/** Writes that need no source. */
+private[optics] trait Built[S, T, A, B, F[_, _], -C[_[_]]]
+    extends Known[S, T, A, B, F, C],
+      CanReverseGet[T, B]
+
+/** A miss, if there is one, is the source itself. */
+private[optics] trait Picks[S, T, A, B, F[_, _], -C[_[_]]] extends Built[S, T, A, B, F, C]

@@ -52,3 +52,19 @@ object Getter:
     */
   def apply[S, A](get: S => A): Getter[S, A] =
     new Getter(get)
+
+  /** One of the two only reads. */
+  final class OneReads[O, I]
+
+  sealed trait InnerReads:
+    given inner: [O, I <: Optic[?, Unit, ?, Unit, ?]] => OneReads[O, I] = new OneReads
+
+  object OneReads extends InnerReads:
+    given outer: [O <: Optic[?, Unit, ?, Unit, ?], I] => OneReads[O, I] = new OneReads
+
+/** A [[Getter]] from two reads that always hit, one of them read-only. */
+trait GetterRules extends PickFoldRules:
+
+  inline given getter: [S, A, C, O <: CanGet[S, A], I <: CanGet[A, C]] => Getter.OneReads[O, I]
+    => Composition.Exact[O, I, Getter[S, C]] =
+    new Composition.Exact((o, i) => Getter(s => i.get(o.get(s))))

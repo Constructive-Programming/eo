@@ -179,7 +179,7 @@ The structure of the voids is the taxonomy speaking:
   `ReverseAccessor`, Review, Unfold) compose in.
 
 One method, `.andThen`, produces the inhabited cells. When both classes
-are known it writes the composition out from their own `get` /
+are known a `Composition` rule writes it out from their own `get` /
 `getOption` / `reverseGet` (see
 [What `.andThen` writes](../decisions/composition.md#what-andthen-writes)).
 Otherwise one of four mechanisms applies, all resolved at compile

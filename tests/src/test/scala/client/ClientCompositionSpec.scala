@@ -106,6 +106,17 @@ class ClientCompositionSpec extends Specification:
       .and(own.andThen(nameL).modify(_ + "!")(source.address).street === Street("ab!"))
   }
 
+  // covers: a rule in the companion of a client's optic wins over the carrier's
+  "A client's own rule decides what its optics compose into" >> {
+    val street = new OwnOptic[Address, Street](_.street, (a, s) => a.copy(street = s))
+    val name = new OwnOptic[Street, String](_.name, (_, n) => Street(n))
+    val both: OwnOptic[Address, String] = street.andThen(name)
+
+    (both.to(source.address)._2 === "ab")
+      .and(both.replace("c")(source.address).street === Street("c"))
+      .and(street.andThen(nameL).get(source.address) === "ab")
+  }
+
 object ClientCompositionSpec:
   final case class Street(name: String)
   final case class Address(street: Street, zip: Option[String])
@@ -132,7 +143,16 @@ object ClientCompositionSpec:
       reads += 1
       super.get(s)
 
-  final class OwnOptic[S, A](read: S => A, write: (S, A) => S) extends Optic[S, S, A, A, Tuple2]:
+  final class OwnOptic[S, A](val read: S => A, val write: (S, A) => S)
+      extends Optic[S, S, A, A, Tuple2]:
     type X = S
     def to(s: S): (S, A) = (s, read(s))
     def from(pair: (S, A)): S = write(pair._1, pair._2)
+
+  object OwnOptic:
+
+    given composed: [S, A, C]
+      => Composition[OwnOptic[S, A], OwnOptic[A, C], OwnOptic[S, C]] =
+      new Composition((o, i) =>
+        new OwnOptic(s => i.read(o.read(s)), (s, c) => o.write(s, i.write(o.read(s), c)))
+      )

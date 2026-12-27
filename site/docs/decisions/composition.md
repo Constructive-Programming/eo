@@ -88,10 +88,11 @@ ergonomics of one carrier, extended across all of them.
 
 ## What `.andThen` writes
 
-There is one `.andThen`, for every `Optic`, and it is `inline`. It looks the
-two operands' static types up in a table and writes the body for that
-pair at the call site, so the result has the most precise class and
-calls the two optics directly:
+There is one `.andThen`, a member of `Optic`. It asks for a
+`Composition[O, I, R]`: a given that says how an `O` and an `I` join,
+and into what. Each result class keeps its rules in its own file, and
+the compiler writes a rule's body out at the call site, so the result
+has the most precise class and calls the two optics directly:
 
 | Outer ∘ inner | Result | Body |
 |---------------|--------|------|
@@ -105,7 +106,7 @@ calls the two optics directly:
 | Review / Unfold ∘ a build side, a build side ∘ Unfold | `Review` or `Unfold` | the two builds composed |
 | single focus or Traversal ∘ a fallible inner | the same with `Conditional[E, T]` | a rejection is returned unwritten |
 
-The recursion schemes are ordinary rows of it: `cata` is a `Getter`,
+The recursion schemes need no rules of their own: `cata` is a `Getter`,
 `ana` a `Review`, an algebra an `Unfold` and a coalgebra a `Fold`, so
 `lens.andThen(cata)` is a `Getter` and `iso.andThen(ana)` a `Review`.
 
@@ -113,6 +114,15 @@ A pair whose classes are not known, because an operand is typed as a
 plain `Optic[…]` or comes from another module, goes through the
 carriers as described above. A pair that reads or builds different
 types is a compile error.
+
+An optic class of your own can say what it composes into, with a rule in
+its companion:
+
+```scala
+object MyLens:
+  given [S, A, C] => Composition[MyLens[S, A], MyLens[A, C], MyLens[S, C]] =
+    new Composition((outer, inner) => ???)
+```
 
 ## Composition lattice
 

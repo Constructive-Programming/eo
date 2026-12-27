@@ -3,6 +3,7 @@ package optics
 
 import scala.annotation.publicInBinary
 
+import accessor.ReverseAccessor
 import data.Direct
 
 /** Reverse-only counterpart to [[Getter]] — wraps `reverseGet: A => S` and is the exact **mirror of
@@ -45,3 +46,33 @@ object Review:
     * @group Constructors
     */
   def apply[S, A](reverseGet: A => S): Review[S, A] = new Review(reverseGet)
+
+  /** The write of an optic that keeps nothing. */
+  private[optics] inline def build[T, B, F[_, _]](o: Optic[?, T, ?, B, F])(b: B)(using
+      F: ReverseAccessor[F]
+  ): T =
+    inline o match
+      case x: CanReverseGet[T, B] => x.reverseGet(b)
+      case _                      => o.from(F.reverseGet(b))
+
+  /** One of the two only builds. */
+  final class OneBuilds[O, I]
+
+  sealed trait InnerBuilds:
+    given inner: [O, I <: Review[?, ?]] => OneBuilds[O, I] = new OneBuilds
+
+  object OneBuilds extends InnerBuilds:
+    given outer: [O <: Review[?, ?], I] => OneBuilds[O, I] = new OneBuilds
+
+/** A [[Review]] from two builds, one of them a [[Review]]. */
+trait ReviewRules extends GetterRules:
+
+  inline given review: [T, B, D, F[_, _], G[_, _], O <: Optic[?, T, ?, B, F], I <: Optic[
+    ?,
+    B,
+    ?,
+    D,
+    G,
+  ]] => (Review.OneBuilds[O, I], ReverseAccessor[F], ReverseAccessor[G])
+    => Composition.Exact[O, I, Review[T, D]] =
+    new Composition.Exact((o, i) => Review(d => Review.build(o)(Review.build(i)(d))))

@@ -150,17 +150,21 @@ ThisBuild / mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.schemes.Schemes$.apoM"),
 )
 
-// Deliberate exception, 2.2.0: every optic's `andThen` overloads are removed for one inline
-// `Optic.andThen`. Source-compatible, unless a subclass overrides `andThen`; binary-incompatible: a
-// client compiled against 2.0.x / 2.1.x must recompile. `Optional.fused` / `refusing`, which only
+// Deliberate exception, 2.2.0: every optic's `andThen` overloads are removed for the one in
+// `Optic`, which takes a `Composition`. Source-compatible, unless a subclass overrides `andThen`; binary-incompatible: a
+// client compiled against 2.0.x / 2.1.x must recompile. `Optional.fused` / `refusing` / `ofPrism`, which only
 // code inlined from those releases calls, go with them, and so does the 2.0 constructor of the
 // schemes engine's private `OnStack`. `ReadCompose.Out` is now bounded by
 // `Optic`, which changes the erased result of `compose`.
 ThisBuild / mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.*andThen*"),
+  ProblemFilters.exclude[IncompatibleMethTypeProblem]("dev.constructive.eo.*andThen*"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("dev.constructive.eo.optics.Optional*.fused"),
   ProblemFilters.exclude[DirectMissingMethodProblem](
     "dev.constructive.eo.optics.Optional*.refusing"
+  ),
+  ProblemFilters.exclude[DirectMissingMethodProblem](
+    "dev.constructive.eo.optics.Optional*.ofPrism"
   ),
   ProblemFilters.exclude[MissingClassProblem]("dev.constructive.eo.optics.Optional$Fused"),
   ProblemFilters.exclude[DirectMissingMethodProblem](

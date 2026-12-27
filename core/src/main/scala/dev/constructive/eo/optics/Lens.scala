@@ -103,8 +103,7 @@ object Lens:
   * whole source as the leftover, [[SplitCombineLens]] the complement its splitter returns.
   */
 sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
-    extends SingleFocus[S, T, A, B, Tuple2, Functor],
-      CanGet[S, A]:
+    extends Total[S, T, A, B, Tuple2, Functor]:
   def get(s: S): A = read(s)
 
   type Kept = S
@@ -113,7 +112,7 @@ sealed abstract class PLens[S, T, A, B](read: S => A, val enplace: (S, B) => T)
     hit(s, get(s))
 
   private[optics] inline def close(s: S, b: B): T = enplace(s, b)
-  private[optics] inline def peek(s: S): Option[A] = new Some(get(s))
+  private[optics] inline def put(s: S, b: B): T = enplace(s, b)
   private[optics] inline def writeAt(s: S)(inline f: A => B): T = modifyAt(s, f)
 
   override inline def replace(b: B): S => T = s => enplace(s, b)
@@ -210,3 +209,42 @@ object SimpleLens:
   given transformEvidence[S, A, XA](using
       o: SimpleLens[S, A, XA]
   ): (S => (o.X, A)) = o.split
+
+/** A [[SplitCombineLens]] from two: it keeps both leftovers. */
+trait SplitLensRules extends LensRules:
+
+  inline given splitLens: [S, T, A, B, C, D, XO, XI]
+    => Composition[
+      SplitCombineLens[S, T, A, B, XO],
+      SplitCombineLens[A, B, C, D, XI],
+      SplitCombineLens[S, T, C, D, (XO, XI)],
+    ] =
+    new Composition((o, i) =>
+      val read = o.getThen(i)
+      val split = (s: S) =>
+        val (x, a) = o.split(s)
+        val (y, c) = i.split(a)
+        ((x, y), c)
+      val combine = (x: (XO, XI), d: D) => o.combine(x._1, i.combine(x._2, d))
+      final class Composed extends SplitCombineLens[S, T, C, D, (XO, XI)](read, split, combine):
+        override def get(s: S): C = i.get(o.get(s))
+        override def modifyAt(s: S, f: C => D): T =
+          val p = o.split(s)
+          o.combine(p._1, i.modifyAt(p._2, f))
+      new Composed
+    )
+
+/** A [[GetReplaceLens]] from two lenses, or a lens and an iso. */
+trait LensRules extends PickPrismRules:
+
+  inline given lens: [S, T, A, B, C, D, O <: Total[S, T, A, B, ?, ?], I <: Total[A, B, C, D, ?, ?]]
+    => Composition[O, I, GetReplaceLens[S, T, C, D]] =
+    new Composition((o, i) =>
+      // outside the class: a lambda in the `extends` clause captures the enclosing instance
+      val read = o.getThen(i)
+      val write = (s: S, d: D) => o.put(s, i.put(o.get(s), d))
+      final class Composed extends GetReplaceLens[S, T, C, D](read, write):
+        override def modifyAt(s: S, f: C => D): T = o.put(s, i.writeAt(o.get(s))(f))
+        override def get(s: S): C = i.get(o.get(s))
+      new Composed
+    )

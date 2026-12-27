@@ -108,22 +108,23 @@ object Optional:
     def rebuild(m: M, b: B): T = o.from(new Affine.Hit[o.X, B](m, b))
     override def modifyAt(s: S, f: A => B): T = read(s)(identity)((m, a) => rebuild(m, f(a)))
 
-  /** [[OfAffine]] for code inlined into another package. */
-  @publicInBinary
-  private[optics] def ofAffine[S, T, A, B](o: Optic[S, T, A, B, Affine]): Optional[S, T, A, B] =
-    new OfAffine(o)
-
-  /** A prism as an [[Optional]] reading through its `tear` and writing through `mend`, so a fused
-    * `andThen` serves it with no carrier on its read or write path.
+  /** An [[Optional]] as it is, or another optic of one focus at most as one. A prism reads through
+    * its `tear` and writes through `mend`, so it pays for no carrier.
     */
   @publicInBinary
-  private[optics] def ofPrism[S, T, A, B](p: MendTearPrism[S, T, A, B]): Optional[S, T, A, B] =
-    composed(
-      look = p.getOption(_),
-      write = (s, f) => p.modify(f)(s),
-      keep = s => tearTo(p.tear(s))(identity, ()),
-      restore = (_, b) => p.mend(b),
-    )
+  private[optics] def of[S, T, A, B](
+      o: MendTearPrism[S, T, A, B] | Optic[S, T, A, B, Affine]
+  ): Optional[S, T, A, B] =
+    o match
+      case x: Optional[S, T, A, B]      => x
+      case p: MendTearPrism[S, T, A, B] =>
+        composed(
+          look = p.getOption(_),
+          write = (s, f) => p.modify(f)(s),
+          keep = s => tearTo(p.tear(s))(identity, ()),
+          restore = (_, b) => p.mend(b),
+        )
+      case x: Optic[S, T, A, B, Affine] => new OfAffine(x)
 
   /** Read-only Optional — `T = Unit` rules out `.modify` / `.replace`. Delegates to
     * [[AffineFold.apply]]; see [[PickFold]] for the specialised `X = (Unit, Unit)` shape and its
@@ -244,7 +245,7 @@ object Optional:
   * other side is a known concrete class.
   */
 sealed abstract class Optional[S, T, A, B]
-    extends SingleFocus[S, T, A, B, Affine, Applicative],
+    extends Known[S, T, A, B, Affine, Applicative],
       CanGetOption[S, A]:
 
   /** What a hit keeps for the write: the part of the read the rebuild needs. */
@@ -306,7 +307,6 @@ sealed abstract class Optional[S, T, A, B]
 
   type Kept = M
   private[optics] inline def close(m: M, b: B): T = rebuild(m, b)
-  private[optics] inline def peek(s: S): Option[A] = getOption(s)
   private[optics] inline def writeAt(s: S)(inline f: A => B): T = modifyAt(s, f)
 
   private[optics] inline def foldHit[R](s: S)(inline miss: T => R)(inline hit: (M, A) => R): R =
@@ -318,3 +318,19 @@ sealed abstract class Optional[S, T, A, B]
     getOption(s) match
       case Some(a) => f(a)
       case None    => F.empty
+
+/** An [[Optional]] from any other two single-focus classes; the inner's write may be refused. */
+trait OptionalRules extends TraversalRules:
+
+  inline given optional
+      : [S, T, A, B, C, D, O <: Known[S, T, A, B, ?, ?], I <: Known[A, B, C, D, ?, ?]]
+        => Composition[O, I, Optional[S, T, C, D]] =
+    new Composition((o, i) => o.via(i))
+
+  inline given refusable: [S, T, A, B, E, C, D, O <: Known[S, T, A, B, ?, ?]]
+    => Composition[
+      O,
+      MendTearPrism[A, Conditional[E, B], C, D] | Optic[A, Conditional[E, B], C, D, Affine],
+      Optional[S, Conditional[E, T], C, D],
+    ] =
+    new Composition((o, i) => o.via[C, D, E](Optional.of(i)))

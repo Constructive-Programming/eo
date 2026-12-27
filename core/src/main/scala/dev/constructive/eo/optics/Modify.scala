@@ -5,6 +5,7 @@ import cats.instances.function.*
 import cats.{Distributive, Functor}
 
 import data.{ModifyF, ModifyFOptic}
+import forgetful.ForgetfulFunctor
 
 /** Constructor for `Modify` — write-only single-focus optic, backed by `ModifyF`. The caller
   * applies a function at the focus but cannot read it back; useful when observation would leak
@@ -46,6 +47,14 @@ object Modify:
   def functor[F[_], A, B](using F: Functor[F]): Modify[F[A], F[B], A, B] =
     Modify(f => fa => F.map(fa)(f))
 
+  private[optics] inline def modifier[S, T, A, B, F[_, _]](o: Optic[S, T, A, B, F])(
+      f: A => B
+  )(using ForgetfulFunctor[F]): S => T =
+    inline o match
+      case x: CanModifyP[S, T, A, B] => x.modify(f)
+      case x: Traversal[S, T, A, B]  => x.modify(f)
+      case _                         => Optic.modify(o)(f)
+
 /** Concrete Optic subclass for a write-only modifier. Stores the writer `modifyFn` directly (so the
   * hot path skips the `ModifyF` carrier round-trip the generic extension performs) and carries a
   * fused `andThen` for modify∘modify composition — the same shape as [[GetReplaceLens]] /
@@ -70,3 +79,16 @@ final class Modify[S, T, A, B](val modifyFn: (A => B) => S => T)
     */
   def modifyF[G[_]](f: A => G[B])(using G: Distributive[G] & Functor[G]): S => G[T] =
     s => G.map(G.distribute[[x] =>> A => x, A, B](identity)(f))(g => modifyFn(g)(s))
+
+/** A [[Modify]] from a pair with one. */
+trait ModifyRules extends IntoModifyRules:
+
+  inline given modify: [S, T, A, B, C, D, I <: CanModifyP[A, B, C, D]]
+    => Composition[Modify[S, T, A, B], I, Modify[S, T, C, D]] =
+    new Composition((o, i) => Modify(f => o.modify(i.modify(f))))
+
+trait IntoModifyRules extends CarrierRules:
+
+  inline given intoModify: [S, T, A, B, C, D, F[_, _], O <: Optic[S, T, A, B, F]]
+    => ForgetfulFunctor[F] => Composition.Exact[O, Modify[A, B, C, D], Modify[S, T, C, D]] =
+    new Composition.Exact((o, i) => Modify(f => Modify.modifier(o)(i.modify(f))))

@@ -18,8 +18,10 @@ import optics.Optic
   * `CanFold[S, A]` searches only `CanFold`'s companion, so the subtyping adds no ambiguity there.
   */
 @FunctionalInterface
-trait CanGet[S, A] extends CanFold[S, A]:
+trait CanGet[S, A] extends CanFold[S, A], AtMostOne[S, A]:
   def get(s: S): A
+
+  private[eo] inline def peek(s: S): Option[A] = new Some(get(s))
 
   def foldMap[M: Monoid](f: A => M)(s: S): M = f(get(s))
 

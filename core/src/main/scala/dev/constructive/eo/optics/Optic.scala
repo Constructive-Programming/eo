@@ -2,6 +2,7 @@ package dev.constructive.eo
 package optics
 
 import scala.annotation.targetName
+import scala.compiletime.summonInline
 
 import cats.arrow.Profunctor
 import cats.syntax.functor.*
@@ -68,6 +69,24 @@ trait Optic[S, T, A, B, F[_, _]] extends Serializable:
     */
   def from(b: F[X, B]): T
 
+  /** Compose with an optic whose source is this one's focus. The pair decides what comes back, as a
+    * concrete class with its fused members: Lens ∘ Prism is an [[Optional]], anything ∘ [[Getter]]
+    * only reads. The [[Composition]] rule for a class is in that class's file; operands typed as a
+    * plain `Optic` compose through their carriers ([[compose.AssociativeFunctor]],
+    * [[compose.Morph]]). A pair with no rule does not compile.
+    *
+    * @group Operations
+    * @example
+    *   {{{
+    * case class Address(street: String)
+    * case class Person(address: Address)
+    *
+    * val streetLens = lens[Person](_.address).andThen(lens[Address](_.street))
+    *   }}}
+    */
+  def andThen[I <: Optic[?, ?, ?, ?, ?], R](inner: I)(using c: Composition[this.type, I, R]): R =
+    c.join(this, inner)
+
   /** Build-then-observe across the *build-output ⇄ read-input* seam, **preserving structure**, on a
     * **shared carrier** `F`. Flip `self` (it must be reversible — `Accessor[F]` *and*
     * `ReverseAccessor[F]`, i.e. an `Iso` or `Review` over `Direct`) so it reads `T` from `B`, then
@@ -87,7 +106,7 @@ trait Optic[S, T, A, B, F[_, _]] extends Serializable:
   inline def cross[C, D](
       o: Optic[T, S, C, D, F]
   )(using Accessor[F], ReverseAccessor[F]): Optic[B, A, C, D, F] =
-    Bodies.associated(self.reverse, o)
+    Optic.associated(self.reverse, o)
 
 /** Companion for [[Optic]]. Hosts the profunctor instances and the capability-gated extension
   * catalogue — `.get`, `.modify`, `.replace`, `.foldMap`, `.all`, `.modifyF`, `.reverseGet`,
@@ -107,6 +126,28 @@ trait Optic[S, T, A, B, F[_, _]] extends Serializable:
   * [[Optic.morph]] form — never a missing feature. `CompositionMatrixSpec` pins the full matrix.
   */
 object Optic:
+
+  /** `af`'s members, when `inline`, expand into the class written here, so it calls these two
+    * operands and no shared code. The class is named: an anonymous one in an `inline` method is a
+    * compiler warning.
+    */
+  private[optics] inline def associate[S, T, A, B, C, D, F[_, _]](
+      outer: Optic[S, T, A, B, F],
+      inner: Optic[A, B, C, D, F],
+  )(af: AssociativeFunctor[F, outer.X, inner.X]): Optic[S, T, C, D, F] =
+    val o: outer.type = outer
+    val i: inner.type = inner
+    final class Composed extends Optic[S, T, C, D, F]:
+      type X = af.Z
+      def to(s: S): F[X, C] = af.composeTo(s, o, i)
+      def from(xd: F[X, D]): T = af.composeFrom(xd, i, o)
+    new Composed
+
+  private[optics] inline def associated[S, T, A, B, C, D, F[_, _]](
+      o: Optic[S, T, A, B, F],
+      i: Optic[A, B, C, D, F],
+  ): Optic[S, T, C, D, F] =
+    associate(o, i)(summonInline[AssociativeFunctor[F, o.X, i.X]])
 
   /** The identity optic — `S` is its own focus and modification has no effect. Carrier is
     * [[data.Direct]] (no leftover). Returns the concrete [[BijectionIso]] (not an anonymous
@@ -164,29 +205,6 @@ object Optic:
         def from(xd: F[X, D]): T = o.from(F.map(xd, f))
 
   extension [S, T, A, B, F[_, _]](self: Optic[S, T, A, B, F])
-
-    /** Compose with an optic whose source is this one's focus. The pair decides what comes back, as
-      * a concrete class whenever both operands are: iso ∘ lens is a lens, lens ∘ prism an
-      * [[Optional]], anything ∘ traversal a [[Traversal]], anything read-only a [[Getter]] /
-      * [[AffineFold]] / [[Fold]], anything build-only a [[Review]] / [[Unfold]]. Operands typed as
-      * a plain `Optic` compose through their carriers ([[compose.AssociativeFunctor]],
-      * [[compose.Morph]]). A pair that cannot compose does not compile. The table is in
-      * `Compose.scala`.
-      *
-      * An extension, not a member: on a member, the inliner names the types of an optic declared
-      * beside an `opaque type` through a proxy, and they no longer match the inner's.
-      *
-      * @example
-      *   {{{
-      * case class Address(street: String)
-      * case class Person(address: Address)
-      *
-      * val streetLens = lens[Person](_.address).andThen(lens[Address](_.street))
-      *   }}}
-      */
-    transparent inline def andThen[IS, IT, C, D, G[_, _]](
-        inner: Optic[IS, IT, C, D, G]
-    ): Optic[?, ?, ?, ?, ?] = Compose(self, inner)
 
     /** Re-express this optic over a different carrier `G` via the summoned `Composer[F, G]`.
       * Ordinary code composes cross-carrier through [[andThen]] above (which morphs implicitly);
@@ -278,7 +296,7 @@ object Optic:
     inline def cross[G[_, _], C, D](o: Optic[T, S, C, D, G])(using
         m: Morph[F, G]
     ): Optic[B, A, C, D, m.Out] =
-      Bodies.associated(m.morphSelf(reverse), m.morphO(o))
+      Optic.associated(m.morphSelf(reverse), m.morphO(o))
 
     def reverse: Optic[B, A, T, S, F] =
       new Optic[B, A, T, S, F]:
@@ -414,3 +432,32 @@ object Optic:
       */
     def exists(p: A => Boolean)(s: S): Boolean =
       o.foldMap[Boolean](p)(using Monoid.instance[Boolean](false, _ || _))(s)
+
+/** Any two optics, through their carriers: on the same one, or on the one a [[compose.Morph]] moves
+  * them to.
+  */
+trait CarrierRules extends MorphRules:
+
+  // the operands' own types: an `AssociativeFunctor` in scope may be for their `X`
+  inline given carrier: [S, T, A, B, C, D, F[_, _], O <: Optic[S, T, A, B, F], I <: Optic[
+    A,
+    B,
+    C,
+    D,
+    F,
+  ]] => Composition[O, I, Optic[S, T, C, D, F]] =
+    new Composition((o, i) => Optic.associate(o, i)(summonInline[AssociativeFunctor[F, o.X, i.X]]))
+
+trait MorphRules extends EvidenceRules:
+
+  inline given morphed: [S, T, A, B, C, D, F[_, _], G[_, _]] => (m: Morph[F, G])
+    => Composition[Optic[S, T, A, B, F], Optic[A, B, C, D, G], Optic[S, T, C, D, m.Out]] =
+    new Composition((o, i) => Optic.associated(m.morphSelf(o), m.morphO(i)))
+
+trait EvidenceRules:
+
+  /** An outer that writes back a `B` known by evidence only to be the `A` the inner builds. */
+  given byEvidence: [K[_], A, B, C, D, R]
+    => (ev: A =:= B, c: Composition[K[A], PickMendPrism[A, C, D], R])
+    => Composition[K[B], PickMendPrism[A, C, D], R] =
+    ev.liftCo[[X] =>> Composition[K[X], PickMendPrism[A, C, D], R]](c)

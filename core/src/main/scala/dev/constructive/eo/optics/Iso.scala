@@ -50,9 +50,8 @@ object Iso:
 final class BijectionIso[S, T, A, B](
     @publicInBinary private[optics] val read: S => A,
     @publicInBinary private[optics] val build: B => T,
-) extends SingleFocus[S, T, A, B, Direct, Invariant],
-      CanGet[S, A],
-      CanReverseGet[T, B]:
+) extends Total[S, T, A, B, Direct, Invariant],
+      Picks[S, T, A, B, Direct, Invariant]:
   type X = Nothing
 
   private[optics] inline def foldHit[R](s: S)(inline miss: T => R)(inline hit: (Unit, A) => R): R =
@@ -60,7 +59,7 @@ final class BijectionIso[S, T, A, B](
 
   type Kept = Unit
   private[optics] inline def close(u: Unit, b: B): T = build(b)
-  private[optics] inline def peek(s: S): Option[A] = new Some(read(s))
+  private[optics] inline def put(s: S, b: B): T = build(b)
   private[optics] inline def writeAt(s: S)(inline f: A => B): T = build(f(read(s)))
 
   inline def get(s: S): A = read(s)
@@ -78,3 +77,17 @@ final class BijectionIso[S, T, A, B](
   override inline def replace(b: B): S => T =
     val t = reverseGet(b)
     _ => t
+
+/** A [[BijectionIso]] from two. */
+trait IsoRules extends SplitLensRules:
+
+  inline given iso: [S, T, A, B, C, D]
+    => Composition[BijectionIso[S, T, A, B], BijectionIso[A, B, C, D], BijectionIso[S, T, C, D]] =
+    new Composition((o, i) =>
+      // the functions, not the isos: a chain would load a field more at each level
+      val outerRead = o.read
+      val innerRead = i.read
+      val innerBuild = i.build
+      val outerBuild = o.build
+      new BijectionIso(s => innerRead(outerRead(s)), d => outerBuild(innerBuild(d)))
+    )

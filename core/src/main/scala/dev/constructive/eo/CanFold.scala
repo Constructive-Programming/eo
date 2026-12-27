@@ -71,3 +71,24 @@ extension [S](s: S)
 
   /** Every `A` focus inside `s` in traversal order, via the [[CanFold]] instance in scope. */
   inline def foci[A](using cf: CanFold[S, A]): List[A] = cf.foci(s)
+
+/** One focus at most: what [[CanGet]] and [[CanGetOption]] share. */
+private[eo] trait AtMostOne[S, A]:
+
+  /** The focus, when there is one. `new Some`, not `Some(…)`: in a long chain that call is the
+    * frame past which C2 stops inlining, and every level's `Some` then reaches the heap
+    * (`OptionalBench.eoGetOption_chain`).
+    */
+  private[eo] inline def peek(s: S): Option[A]
+
+  /** The inner's focus at this one's. */
+  private[eo] inline def peekThen[C](inner: AtMostOne[A, C])(s: S): Option[C] =
+    peek(s) match
+      case Some(a) => inner.peek(a)
+      case None    => None
+
+  /** The focus, if any, in front of `rest`. */
+  private[eo] inline def prepend(s: S, rest: List[A]): List[A] =
+    peek(s) match
+      case Some(a) => a :: rest
+      case None    => rest

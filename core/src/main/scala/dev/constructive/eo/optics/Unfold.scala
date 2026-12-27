@@ -1,6 +1,9 @@
 package dev.constructive.eo
 package optics
 
+import cats.{Applicative, Functor}
+
+import accessor.ReverseAccessor
 import data.Forget
 
 /** Build-only counterpart to [[Fold]] — the inhabitant of the build-only / many cell of the optic
@@ -70,3 +73,19 @@ object Unfold:
     */
   def algebra[T, B, F[_]](embed: F[B] => T): Unfold[T, B, F] =
     new Unfold(embed)
+
+/** An [[Unfold]] from a pair: two layers, or one layer around or inside a build. */
+trait UnfoldRules extends ReviewRules:
+
+  inline given layers: [T, B, D, F[_]] => (F: Applicative[F])
+    => Composition[Unfold[T, B, F], Unfold[B, D, F], Unfold[T, D, F]] =
+    new Composition((o, i) => Unfold(fd => o.embed(F.pure(i.embed(fd)))))
+
+  inline given parts: [T, B, D, F[_], G[_, _], I <: Optic[?, B, ?, D, G]]
+    => (F: Functor[F], G: ReverseAccessor[G])
+    => Composition.Exact[Unfold[T, B, F], I, Unfold[T, D, F]] =
+    new Composition.Exact((o, i) => Unfold(fd => o.embed(F.map(fd)(d => Review.build(i)(d)))))
+
+  inline given whole: [T, B, D, F[_, _], G[_], O <: Optic[?, T, ?, B, F]]
+    => (F: ReverseAccessor[F]) => Composition.Exact[O, Unfold[B, D, G], Unfold[T, D, G]] =
+    new Composition.Exact((o, i) => Unfold(gd => Review.build(o)(i.embed(gd))))

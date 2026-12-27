@@ -71,3 +71,10 @@ object AffineFold:
   // just `AffineFold(optic.getOption)` (`.getOption` is defined on both the Affine and Either
   // carriers), and eo provides no analogous `Getter.fromLens` / `Fold.fromTraversal`, so a
   // bespoke cross-optic conversion here would be an inconsistent one-off.
+
+/** A [[PickFold]] from two reads of one focus at most, one of them read-only. */
+trait PickFoldRules extends FoldRules:
+
+  inline given pickFold: [S, A, C, O <: AtMostOne[S, A], I <: AtMostOne[A, C]]
+    => Getter.OneReads[O, I] => Composition.Exact[O, I, PickFold[S, C]] =
+    new Composition.Exact((o, i) => new PickFold(s => o.peekThen(i)(s)))

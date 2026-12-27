@@ -1,11 +1,13 @@
 package dev.constructive.eo
 package optics
 
-import scala.annotation.publicInBinary
+import scala.annotation.tailrec
 
 import cats.instances.option.given
 import cats.{FlatMap, Foldable, Monoid}
-import dev.constructive.eo.data.Forget
+
+import compose.ReadCompose
+import data.Forget
 
 /** Constructors for `Fold` — read-only multi-focus optic, backed by `Forget[F]` (`Forget[F][X, A] =
   * F[A]`). `T = Unit` rules out the write path; `.foldMap` is the consumption surface.
@@ -71,11 +73,29 @@ final class ForgetFold[S, F[_], A](
   def foldMap[M](f: A => M)(s: S)(using Monoid[M]): M =
     FF.foldMap(read(s))(f)
 
-  /** Fold ∘ fold over one container: `read(s).flatMap(inner.read)`, where any other pair of folds
-    * lands in a `List`.
-    */
-  @publicInBinary
-  private[optics] def flatMapped[C](inner: ForgetFold[A, F, C])(using
-      FM: FlatMap[F]
-  ): ForgetFold[S, F, C] =
-    new ForgetFold[S, F, C](s => FM.flatMap(read(s))(inner.read))
+/** A [[ForgetFold]] from a pair with one read-only side: over the outer's own container, or in a
+  * `List`; then every other read of such a pair, through [[compose.ReadCompose]].
+  */
+trait FoldRules extends ReadRules:
+
+  given foldFold: [S, A, C, F[_]: {FlatMap as FM, Foldable}]
+    => Composition[ForgetFold[S, F, A], ForgetFold[A, F, C], ForgetFold[S, F, C]] =
+    new Composition((o, i) => new ForgetFold(s => FM.flatMap(o.read(s))(i.read)))
+
+  inline given eachRead
+      : [S, T, A, B, C, I <: AtMostOne[A, C]] => Getter.OneReads[Traversal[S, T, A, B], I]
+        => Composition.Exact[Traversal[S, T, A, B], I, ForgetFold[S, List, C]] =
+    new Composition.Exact((o, i) =>
+      new ForgetFold[S, List, C](s =>
+        val foci = o.to(s).foci
+        @tailrec def go(n: Int, acc: List[C]): List[C] =
+          if n < 0 then acc else go(n - 1, i.prepend(foci(n), acc))
+        go(foci.length - 1, Nil)
+      )
+    )
+
+trait ReadRules extends IsoRules:
+
+  given read: [S, A, C, F[_, _], G[_, _], O <: Optic[S, ?, A, ?, F], I <: Optic[A, ?, C, ?, G]]
+    => (Getter.OneReads[O, I]) => (rc: ReadCompose[F, G]) => Composition.Exact[O, I, rc.Out[S, C]] =
+    new Composition.Exact((o, i) => rc.compose(o, i))
