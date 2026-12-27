@@ -1,7 +1,7 @@
 package dev.constructive.eo
 package optics
 
-import scala.annotation.{nowarn, targetName}
+import scala.annotation.targetName
 import scala.compiletime.summonInline
 
 import cats.arrow.Profunctor
@@ -80,14 +80,12 @@ trait Optic[S, T, A, B, F[_, _]] extends Serializable:
     *
     * val streetLens = lens[Person](_.address).andThen(lens[Address](_.street))
     *   }}}
+    *
+    * An [[compose.AssociativeFunctor]] with `inline` members gets bodies of its own at every call
+    * site (see `associate` in `Fuse.scala`).
     */
-  @nowarn("id=E197")
   inline def andThen[C, D](o: Optic[A, B, C, D, F]): Optic[S, T, C, D, F] =
-    val af = summonInline[AssociativeFunctor[F, self.X, o.X]]
-    new Optic:
-      type X = af.Z
-      def to(s: S): F[X, C] = af.composeTo(s, self, o)
-      def from(xd: F[X, D]): T = af.composeFrom(xd, o, self)
+    associate(self, o)(summonInline[AssociativeFunctor[F, self.X, o.X]])
 
   /** ANY outer ∘ read-only inner — the inner is honestly one-way (`T = Unit`: a Getter, AffineFold,
     * or Fold), so only the two READ sides matter and the composite collapses to the read-only join

@@ -113,16 +113,33 @@ class OptionalBench extends JmhDefaults:
   private val eoChain =
     eoP6.andThen(eoN5).andThen(eoP4).andThen(eoN3).andThen(eoP2).andThen(eoN1).andThen(eoFlag)
 
+  /** The same chain with every step typed as a plain `Optic`: the generic `andThen`. */
+  private val eoGenericChain =
+    generic(eoP6)
+      .andThen(generic(eoN5))
+      .andThen(generic(eoP4))
+      .andThen(generic(eoN3))
+      .andThen(generic(eoP2))
+      .andThen(generic(eoN1))
+      .andThen(generic(eoFlag))
+
   private val mChain =
     mP6.andThen(mN5).andThen(mP4).andThen(mN3).andThen(mP2).andThen(mN1).andThen(mFlag)
 
   private val d6Empty = Nested6(Nested5(Nested4(Nested3(Nested2(Nested1(leafEmpty))))))
 
   @Benchmark def eoGetOption_chain: Option[String] = eoChain.getOption(d6)
+  @Benchmark def eoGenericGetOption_chain: Option[String] = eoGenericChain.getOption(d6)
   @Benchmark def mGetOption_chain: Option[String] = mChain.getOption(d6)
 
   @Benchmark def eoGetOptionMiss_chain: Option[String] = eoChain.getOption(d6Empty)
+  @Benchmark def eoGenericGetOptionMiss_chain: Option[String] = eoGenericChain.getOption(d6Empty)
   @Benchmark def mGetOptionMiss_chain: Option[String] = mChain.getOption(d6Empty)
 
   @Benchmark def eoModify_chain: Nested6 = eoChain.modify(_.toUpperCase)(d6)
+  @Benchmark def eoGenericModify_chain: Nested6 = eoGenericChain.modify(_.toUpperCase)(d6)
   @Benchmark def mModify_chain: Nested6 = mChain.modify(_.toUpperCase)(d6)
+
+  private def generic[S, T, A, B, F[_, _]](
+      o: optics.Optic[S, T, A, B, F]
+  ): optics.Optic[S, T, A, B, F] = o

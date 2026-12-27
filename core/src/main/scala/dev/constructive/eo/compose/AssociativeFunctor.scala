@@ -11,6 +11,10 @@ import optics.Optic
   * can refinement-type on them. Carriers can specialise by pattern-matching on the `outer` /
   * `inner` arguments.
   *
+  * An instance may implement the two as `inline`, as `Tuple2`, `Either`, `Affine` and `Direct` do:
+  * `Optic.andThen` then writes them out at each call site, so every composed optic calls its own
+  * operands, instead of all of them sharing one megamorphic `outer.to` / `inner.to`.
+  *
   * @tparam F
   *   carrier
   * @tparam Xo
@@ -18,7 +22,7 @@ import optics.Optic
   * @tparam Xi
   *   inner-optic existential
   */
-trait AssociativeFunctor[F[_, _], Xo, Xi]:
+trait AssociativeFunctor[F[_, _], Xo, Xi] extends Serializable:
   /** Combined existential carried through the composed optic. */
   type Z
 
@@ -46,7 +50,7 @@ object AssociativeFunctor:
   given tupleAssocF[Xo, Xi]: AssociativeFunctor[Tuple2, Xo, Xi] with
     type Z = (Xo, Xi)
 
-    def composeTo[S, T, A, B, C, D](
+    inline def composeTo[S, T, A, B, C, D](
         s: S,
         outer: Optic[S, T, A, B, Tuple2] { type X = Xo },
         inner: Optic[A, B, C, D, Tuple2] { type X = Xi },
@@ -55,7 +59,7 @@ object AssociativeFunctor:
       val (y, c) = inner.to(a)
       (x -> y, c)
 
-    def composeFrom[S, T, A, B, C, D](
+    inline def composeFrom[S, T, A, B, C, D](
         xd: (Z, D),
         inner: Optic[A, B, C, D, Tuple2] { type X = Xi },
         outer: Optic[S, T, A, B, Tuple2] { type X = Xo },
@@ -70,14 +74,14 @@ object AssociativeFunctor:
   given eitherAssocF[Xo, Xi]: AssociativeFunctor[Either, Xo, Xi] with
     type Z = Either[Xo, Xi]
 
-    def composeTo[S, T, A, B, C, D](
+    inline def composeTo[S, T, A, B, C, D](
         s: S,
         outer: Optic[S, T, A, B, Either] { type X = Xo },
         inner: Optic[A, B, C, D, Either] { type X = Xi },
     ): Either[Z, C] =
       outer.to(s).fold(_.asLeft[Xi].asLeft[C], inner.to(_).leftMap(_.asRight[Xo]))
 
-    def composeFrom[S, T, A, B, C, D](
+    inline def composeFrom[S, T, A, B, C, D](
         xd: Either[Z, D],
         inner: Optic[A, B, C, D, Either] { type X = Xi },
         outer: Optic[S, T, A, B, Either] { type X = Xo },
