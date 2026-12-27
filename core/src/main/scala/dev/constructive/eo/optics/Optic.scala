@@ -87,7 +87,7 @@ trait Optic[S, T, A, B, F[_, _]] extends Serializable:
   inline def cross[C, D](
       o: Optic[T, S, C, D, F]
   )(using Accessor[F], ReverseAccessor[F]): Optic[B, A, C, D, F] =
-    Compose.associated[B, A, T, S, C, D, F](self.reverse, o)
+    Bodies.associated(self.reverse, o)
 
 /** Companion for [[Optic]]. Hosts the profunctor instances and the capability-gated extension
   * catalogue — `.get`, `.modify`, `.replace`, `.foldMap`, `.all`, `.modifyF`, `.reverseGet`,
@@ -278,7 +278,7 @@ object Optic:
     inline def cross[G[_, _], C, D](o: Optic[T, S, C, D, G])(using
         m: Morph[F, G]
     ): Optic[B, A, C, D, m.Out] =
-      Compose.associated[B, A, T, S, C, D, m.Out](m.morphSelf(reverse), m.morphO(o))
+      Bodies.associated(m.morphSelf(reverse), m.morphO(o))
 
     def reverse: Optic[B, A, T, S, F] =
       new Optic[B, A, T, S, F]:
