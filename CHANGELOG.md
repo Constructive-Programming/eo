@@ -38,8 +38,8 @@ every optic's `andThen` overloads became one method. Upgrade all eo-* modules to
   10.4 → 1.3 µs and 52 520 → 8 248 B/op.
 
 - **`getOption` on a composed `Optional` builds nothing a write would need.**
-  `OptionalBench.eoGetOption_chain` allocates 48 B/op instead of 80, and a miss 32
-  instead of 184.
+  `OptionalBench.eoGetOption_chain` allocates 16 B/op instead of 80, and a miss
+  nothing instead of 184.
 
 - **Fused compositions are classes of their own, not closures in a shared one.**
   `Lens ∘ Lens` (hand-written and macro-derived) and every composition that lands

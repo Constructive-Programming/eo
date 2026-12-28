@@ -188,6 +188,12 @@ object Optional:
       case Left(b)  => new Affine.Miss(back(b))
       case Right(c) => new Affine.Hit(keep, c)
 
+  /** Proof that `A` and `B` are one type; matching on it tells the compiler so. Public only for the
+    * code `andThen` writes at its call sites.
+    */
+  enum Same[A, B]:
+    case Refl[A]() extends Same[A, A]
+
   /** What [[composed]] extends: an [[Optional]] with its intermediate fixed. Public only for the
     * subclasses `andThen` writes at its call sites.
     */
@@ -203,8 +209,12 @@ object Optional:
     *
     * `getOrModify` is `keep` without its intermediate, which the JIT removes. `look` and `write` do
     * pay for themselves. `look` builds nothing a write would need, not even a miss's `T`
-    * (`OptionalBench.eoGetOption_chain`: 48 B/op against 80, a miss 32 against 184); `write`
-    * derived from `keep` costs `eoModify_firstQty` 24 B/op.
+    * (`OptionalBench.eoGetOptionMiss_chain`: 0 B/op against 112); `write` derived from `keep` makes
+    * `eoModify_firstQty` take about half as long again.
+    *
+    * The class names its types by the parameters of `join`, not by the call site's own types. Those
+    * would erase to concrete classes, and every method would then need a bridge from the erased one
+    * it overrides: a second frame per level (`eoGetOption_chain`: 48 B/op against 16).
     */
   private[optics] inline def composed[S, T, A, B, M0](
       inline look: S => Option[A],
@@ -212,13 +222,19 @@ object Optional:
       inline keep: S => Affine[(T, M0), A],
       inline restore: (M0, B) => T,
   ): Optional[S, T, A, B] =
-    final class Joined extends Composed[S, T, A, B, M0]:
-      def to(s: S): Affine[X, A] = keep(s)
-      def rebuild(m: M0, b: B): T = restore(m, b)
-      def getOrModify(s: S): Either[T, A] = hitOrMiss(keep(s))
-      override def getOption(s: S): Option[A] = look(s)
-      override def modifyAt(s: S, f: A => B): T = write(s, f)
-    new Joined
+    def join[S1, T1, A1, B1, M1](
+        same: Same[(S, T, A, B, M0), (S1, T1, A1, B1, M1)]
+    ): Optional[S1, T1, A1, B1] =
+      same match
+        case Same.Refl() =>
+          final class Joined extends Composed[S1, T1, A1, B1, M1]:
+            def to(s: S1): Affine[X, A1] = keep(s)
+            def rebuild(m: M1, b: B1): T1 = restore(m, b)
+            def getOrModify(s: S1): Either[T1, A1] = hitOrMiss(keep(s))
+            override def getOption(s: S1): Option[A1] = look(s)
+            override def modifyAt(s: S1, f: A1 => B1): T1 = write(s, f)
+          new Joined
+    join(Same.Refl())
 
 /** The conditionally-present single-focus optic over the `Affine` carrier. Every operation tears
   * the source ONCE: [[getOrModify]] / [[getOption]] / [[foldMap]] read and drop what only a write
