@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-30
+
 **Recompile against this release.** Binary-incompatible with 2.1.1 (MiMa-checked exclusions):
 every optic's `andThen` overloads became one method. Upgrade all eo-* modules together: most
-2.1.1 modules call a method that is gone.
+2.1.1 modules call a method that is gone. Source keeps compiling, except a subclass that overrides
+`andThen`.
+
+Reads and writes through composed optics are faster and allocate less. The benchmark figures below
+are from the project's CI, each change against its base on one machine.
 
 ### Added
 
@@ -30,51 +36,47 @@ every optic's `andThen` overloads became one method. Upgrade all eo-* modules to
   no longer compiles, but **binary-incompatible**: a client compiled against 2.0.x or 2.1.x must
   recompile, or it fails with `NoSuchMethodError`; `mima.sbt` lists the deliberate exclusions.
 
-- **Read-only compositions read through the two optics, not their carriers.** JMH, before and
-  after: `lens.andThen(affineFold)` `getOption` 10.4 → 4.0 ns and 32 → 16 B/op,
-  `getter.andThen(lens)` `get` 8.0 → 2.8 ns, at 0 B/op. A traversal or fold of many foci into a
-  read-only inner collects its foci once, where it used to append lists, quadratically: over 64
-  elements `each.andThen(getter)` 11.9 → 0.44 µs and 50 960 → 2 576 B/op, `fold.andThen(each)`
-  10.4 → 1.3 µs and 52 520 → 8 248 B/op.
+- **Read-only compositions read through the two optics, not their carriers.**
+  `lens.andThen(affineFold)` and `getter.andThen(lens)` no longer build what only a write would
+  need. A traversal or fold of many foci into a read-only inner, such as `each.andThen(getter)` or
+  `fold.andThen(each)`, collects its foci once; it used to append lists, quadratically.
 
-- **`getOption` on a composed `Optional` builds nothing a write would need.**
-  `OptionalBench.eoGetOption_chain` allocates 16 B/op instead of 80, and a miss
-  nothing instead of 184.
+- **`getOption` on a composed `Optional` builds nothing a write would need.** On a chain of seven
+  optics (`OptionalBench.eoGetOption_chain`): 21.8 → 13.3 ns and 112 → 16 B/op on a hit,
+  35.5 → 13.0 ns and 192 → 0 B/op on a miss; `modify` 55.5 → 47.1 ns and 304 → 256 B/op.
 
 - **Fused compositions are classes of their own, not closures in a shared one.**
   `Lens ∘ Lens` (hand-written and macro-derived) and every composition that lands
   in an `Optional` now override `get` / `modifyAt` directly. Before, each level of a chain called its read through one shared,
   megamorphic call site, and the closure layers of a composed `Optional` ran past
-  C2's inline depth, so temporaries reached the heap. JMH, 3 forks, against 2.1.1:
-  modifying through a composed lens 12.0 → 3.3 ns at depth 1 and 78.7 → 43.9 ns at
-  depth 6, same B/op; `OptionalBench.eoModify_firstQty` 19.9 → 8.9 ns and
+  C2's inline depth, so temporaries reached the heap.
+  Modifying through a composed lens: 9.3 → 3.4 ns at depth 1 and 67.7 → 41.9 ns at
+  depth 6, same B/op; `OptionalBench.eoModify_firstQty` 17.7 → 8.5 ns and
   160 → 104 B/op, what the hand-written version allocates. Building a composed
   lens costs more, once: 72 → 80 B at depth 1, 352 → 480 B at depth 6. Each
-  `andThen` call site now compiles to a class. Recompile to get the lens and
-  `Optional ∘ Optional` part: those `andThen`s are `inline`.
+  `andThen` call site now compiles to a class. Recompile to get it.
 
 - **`Getter.get`, `Iso.get` / `reverseGet` and `Review.reverseGet` are `inline`**,
-  so each caller has a call site of its own. JMH, 3 forks, against 2.1.1, at
-  composition depth 6: `Getter.get` 18.8 → 4.3 ns, `Iso.get` 18.8 → 4.8 ns,
-  `Iso.reverseGet` 17.7 → 7.0 ns, `Review.reverseGet` 20.0 → 10.5 ns. Using several
-  different optics in a row without composing them (the `_mixed` rows): 5.5 → 1.8,
-  5.2 → 3.0 and 8.1 → 5.1 ns.
-  B/op is unchanged. Recompile to get it.
+  so each caller has a call site of its own. At composition depth 6: `Getter.get`
+  18.2 → 4.3 ns and `Review.reverseGet` 17.9 → 10.1 ns, same B/op. `Iso`, and code that uses
+  several different optics in a row, gain the same way. Recompile to get it.
 
 - **`Prism ∘ Prism` no longer reads through `Option.flatMap` or an extra
-  closure.** JMH, 3 forks, against 2.1.1, six prisms deep: `Prism.optional` chains
-  `getOption` 15.4 → 10.5 ns and 96 → 48 B/op, `modify` 26.1 → 16.9 ns and
-  216 → 152 B/op; `Prism.apply` chains `getOption` 64 → 48 B/op at about the same
-  speed, `modify` 22.6 → 18.0 ns and 168 → 152 B/op. Recompile to get it.
+  closure**, so a chain of prisms reads and writes faster and allocates less. Recompile to get it.
 
 - **The generic `Optic.andThen` no longer runs every composition through one
   shared body.** This is the route for optics typed as a plain `Optic[…]`, module
   prisms and compositions across carriers. The `Tuple2`, `Either`, `Affine` and `Direct` carriers now compose in
-  code written at the call site. JMH, 3 forks, a chain of seven optics typed as
-  plain `Optic`s: `getOption` 73 → 36 ns and 472 → 224–288 B/op on a hit, 70 → 38 ns
-  and 488 → 264 B/op on a miss, `modify` 153 → 78 ns and 928 → 496 B/op.
+  code written at the call site, so a chain of optics typed as plain `Optic`s is faster and
+  allocates less.
   An `AssociativeFunctor` instance for another carrier gets the same by making its
   `composeTo` / `composeFrom` `inline`. Recompile to get it.
+
+- **`eo-schemes`: a fused `cata`, `ana` or `hylo` over a chain has a walk of its own** (#221). A
+  pattern functor with at most one child per case, such as an event stream, no longer goes through
+  the general heap engine past 512 levels: no child slots, no frames, no stack taken from the
+  thread. A `hylo` written in place over 20 000 events takes 100 µs, against 153 µs for a
+  hand-written loop that builds its layers (`SchemesChainBench`). Recompile to get it.
 
 ### Fixed
 
@@ -82,9 +84,8 @@ every optic's `andThen` overloads became one method. Upgrade all eo-* modules to
   the one before it.** At 512 levels each child of a node goes to the heap engine as a run of its
   own. In 2.1.1 a run of a single leaf replaced the `slots` / `held` arrays, just sized for the next
   deep run, with 16-entry ones, so the next deep run grew them again by doubling. A small run now
-  clears what it wrote and keeps them. Fused `cata` on a spine 4 096 levels deep: 148 KB → 49 KB
-  allocated; at 100 000 levels 4.7 MB → 1.6 MB; time unchanged within noise. The other typed
-  schemes save the same bytes.
+  clears what it wrote and keeps them. Fused `cata` on a deep spine allocates a third of what it
+  did. The other typed schemes save the same bytes.
 
 - **`lens`, `plate`, `Basis.derived` and `Basis.traverse` take a case with more than one parameter
   list** (#228), such as `case Node(kids: List[T])(using val info: Info)`. Every `val` of a later
