@@ -37,11 +37,13 @@ Spine (depth 4 096):
 
 | Scheme | fused | fused, `val` algebra | generic `F` | hand-written basis | untyped | hand |
 |---|--:|--:|--:|--:|--:|--:|
-| `cata` | 65.9 µs, 0 B | 97.6 µs, 8 KB | 121.6 µs, 227 KB | 168.4 µs, 371 KB | 119.8 µs, 293 KB | 14.6 µs, 0 B |
-| `ana` | 122.6 µs, 363 KB | 127.1 µs, 391 KB | 149.6 µs, 391 KB | 208.0 µs, 592 KB | 186.0 µs, 676 KB | 22.8 µs, 164 KB |
-| `hylo` | 93.1 µs, 199 KB | 112.3 µs, 227 KB | 160.3 µs, 389 KB | — | 158.7 µs, 748 KB | 11.1 µs, 0 B |
+| `cata` | 54.6 µs, 49 KB | 68.6 µs, 57 KB | 90.8 µs, 277 KB | 120.9 µs, 477 KB | 89.1 µs, 293 KB | 12.2 µs, 0 B |
+| `ana` | 84.6 µs, 412 KB | 88.3 µs, 440 KB | 109.5 µs, 440 KB | 144.3 µs, 641 KB | 112.5 µs, 682 KB | 19.5 µs, 164 KB |
+| `hylo` | 71.2 µs, 248 KB | 95.3 µs, 277 KB | 130.5 µs, 438 KB | — | 134.1 µs, 742 KB | 8.8 µs, 0 B |
 
-The spine's `ana` times varied by about ±20% between runs on a loaded machine; its bytes did not.
+The spine's times varied by about ±20% between runs on a loaded machine. Its bytes repeat, except
+in two cells where the JIT removes more in some forks: `cata` over a hand-written basis (363 KB in
+one fork of five) and untyped `hylo`.
 
 Reading the tables:
 
@@ -54,10 +56,11 @@ Reading the tables:
   spine almost the whole tree runs there: four to fifteen times plain recursion, which is the
   price of not overflowing the stack (plain recursion here is 4 096 frames deep; much deeper, it
   throws `StackOverflowError` where eo does not). The typed heap engine keeps no object per open
-  node and writes each child's result over the child's slot, and each thread reuses its arrays
-  from run to run, so the engine itself allocates nothing once they have grown (fused `cata`: 0
-  B on the spine). A fused scheme gets its own copy of
-  the engine's walk, inlined at the call site, so its calls stay monomorphic and an `Int`, `Long`
+  node and writes each child's result over the child's slot. Each thread keeps the engine's
+  primitive arrays from run to run; its two reference arrays are replaced after a deep run, at the
+  size that run needed, because writing new objects into arrays the garbage collector has promoted
+  costs more than allocating them. That is all a fused `cata` allocates: 49 KB
+  here. A fused scheme gets its own copy of the engine's walk, inlined at the call site, so its calls stay monomorphic and an `Int`, `Long`
   or `Double` result is never boxed; it folds each node with the algebra matched in place again
   (`ana`: makes the node from the coalgebra's layer), building no layer of results. Fused `cata`
   is the fastest deep path, well ahead of untyped. The other paths share one walk, with the
