@@ -78,6 +78,14 @@ every optic's `andThen` overloads became one method. Upgrade all eo-* modules to
 
 ### Fixed
 
+- **`eo-schemes`: a deep run no longer regrows the heap engine's arrays because a leaf ran after
+  the one before it.** At 512 levels each child of a node goes to the heap engine as a run of its
+  own. In 2.1.1 a run of a single leaf replaced the `slots` / `held` arrays, just sized for the next
+  deep run, with 16-entry ones, so the next deep run grew them again by doubling. A small run now
+  clears what it wrote and keeps them. Fused `cata` on a spine 4 096 levels deep: 148 KB → 49 KB
+  allocated; at 100 000 levels 4.7 MB → 1.6 MB; time unchanged within noise. The other typed
+  schemes save the same bytes.
+
 - **`lens`, `plate`, `Basis.derived` and `Basis.traverse` take a case with more than one parameter
   list** (#228), such as `case Node(kids: List[T])(using val info: Info)`. Every `val` of a later
   list is carried over from the source: a `lens` keeps it in its complement (and can focus it), so

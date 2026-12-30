@@ -288,6 +288,17 @@ class FusedSchemesSuite extends munit.ScalaCheckSuite:
     assertEquals(st.held.length, 16)
   }
 
+  test("a run of a leaf keeps the arrays a deep run left for the next one, and leaves them empty") {
+    val sum = cata[BinF, Bin, Int](binSum)
+    val st = HeapStack.raw.get()
+    val _ = sum.get(spine(4096))
+    val (slots, held) = (st.slots, st.held)
+    assert(held.length >= 4096 - 512)
+    val _ = sum.get(spine(513)) // only leaf-sized subtrees reach the heap engine
+    assert((st.slots eq slots) && (st.held eq held))
+    assert(slots.forall(_ == null) && held.forall(_ == null))
+  }
+
   private def generic[F[_]: Traverse, S](alg: Unfold[Int, Int, F])(using
       Basis[F, S]
   ): Getter[S, Int] =

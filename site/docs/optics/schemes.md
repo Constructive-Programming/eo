@@ -316,8 +316,8 @@ in microseconds, then the bytes allocated per call (`-prof gc`) in kilobytes (1 
 | `hylo` | 19 µs, 0 B | 43 µs, 98 KB | — | 18 µs, 0 B |
 
 Past 512 levels the subtree goes to the heap engine, which costs more per node: on a spine
-4 096 levels deep, the fused `cata` takes about 4.5 times plain recursion's time, and still
-allocates nothing: each thread reuses the engine's arrays from run to run. A fused scheme
+4 096 levels deep, the fused `cata` takes about 4.5 times plain recursion's time and allocates
+49 KB: the engine's two reference arrays, new for each deep run. A fused scheme
 gets its own copy of the heap engine's walk, inlined at the call site: it folds each node with
 the algebra matched in place, building no layer of results, and an `Int` result is never boxed.
 That is the price of stack safety; the [benchmarks page](../benchmarks/schemes.md) prices every

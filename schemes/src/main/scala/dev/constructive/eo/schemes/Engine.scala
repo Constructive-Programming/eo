@@ -712,10 +712,10 @@ private[schemes] object Engine:
   * node's children end at `top`, since each child's own children are popped before the next one
   * runs. Each thread keeps one stack per kind and reuses it from run to run: `marks` (and
   * [[HeapStack.Bits]]'s `bits`) are primitive arrays and stay up to `Keep`, while `slots` and
-  * `held` are fresh young arrays each run, because writing young references into old arrays pays
-  * G1's post-write barrier. Past `Keep`, or after `Idle` runs in a row using under a quarter of the
-  * primitive arrays, they are replaced with new `Initial` ones. Public only for the code a derived
-  * basis and a fused scheme generate.
+  * `held` are fresh young arrays after each run past `Initial`, sized for the next one like it,
+  * because writing young references into old arrays pays G1's post-write barrier. Past `Keep`, or
+  * after `Idle` runs in a row using under a quarter of the primitive arrays, they are replaced with
+  * new `Initial` ones. Public only for the code a derived basis and a fused scheme generate.
   */
 sealed class HeapStack @publicInBinary private[schemes] ():
   import HeapStack.{Idle, Initial, Keep}
@@ -779,7 +779,9 @@ sealed class HeapStack @publicInBinary private[schemes] ():
   /** Ready for the next run: `slots` and `held` are reference arrays, so they are replaced with
     * fresh young ones rather than reused after they have been promoted; writing young references
     * into old arrays pays G1's post-write barrier. `marks` and `bits` hold primitives only, so they
-    * stay until they pass `Keep` or `Idle` runs in a row use under a quarter of them.
+    * stay until they pass `Keep` or `Idle` runs in a row use under a quarter of them. A run that
+    * fits `Initial` only clears what it wrote: replacing the arrays by its own size would throw
+    * away those a deep run left ready for the next one.
     */
   private[schemes] def release(): Unit =
     // a run that fits `Initial` (a leaf at the hand-off depth) says nothing about the next one
@@ -789,6 +791,9 @@ sealed class HeapStack @publicInBinary private[schemes] ():
       idle = 0
       slots = new Array[Any](Initial)
       held = new Array[Any](Initial)
+    else if used <= Initial && usedFrames <= Initial && slots.length <= Keep then
+      Array.copy(HeapStack.Blank, 0, slots, 0, used)
+      Array.copy(HeapStack.Blank, 0, held, 0, usedFrames)
     else
       slots = new Array[Any](HeapStack.capacity(used))
       held = new Array[Any](math.min(HeapStack.capacity(usedFrames), marks.length / 2))
@@ -813,12 +818,15 @@ object HeapStack:
 
   private inline val Initial = 16
 
+  // never written: `release` copies it over what a small run wrote
+  private val Blank = new Array[Any](Initial)
+
   private def capacity(n: Int): Int =
     if n <= Initial then Initial else Integer.highestOneBit(n - 1) << 1
 
   // ponytail: each thread keeps up to Keep marks ints (~1 MiB) and, in Bits, Keep bits longs (~2
   // MiB more), dropped when those arrays pass Keep or after 8 runs in a row using under a quarter
-  // of them; slots/held are fresh young arrays per run (~8 bytes per slot). Many threads each
+  // of them; slots/held are fresh young arrays per deep run (~8 bytes per slot). Many threads each
   // running a deep scheme once (virtual threads) keep that much each. Lower it, or pool, if so.
   private inline val Keep = 1 << 18
 
