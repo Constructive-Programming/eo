@@ -156,8 +156,8 @@ When the selector set covers **every** case field of `S` (in any
 order, at any arity including N = 1 on a 1-field wrapper), the
 macro emits a `BijectionIso[S, S, Focus, Focus]` instead of a
 `SimpleLens`. Downstream `.get` / `.reverseGet` / `.modify` all
-work without extra evidence; `.andThen` picks up the fused
-`BijectionIso` overloads for free.
+work without extra evidence, and `.andThen` composes it as an
+iso.
 
 ```scala mdoc:silent
 val nameAgeIso = lens[NameAgePair](_.name, _.age)

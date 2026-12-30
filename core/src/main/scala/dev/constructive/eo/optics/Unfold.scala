@@ -1,8 +1,6 @@
 package dev.constructive.eo
 package optics
 
-import scala.annotation.targetName
-
 import cats.{Applicative, Functor}
 
 import accessor.ReverseAccessor
@@ -30,7 +28,7 @@ import data.Forget
   * be called, and read-side operations (`.modify`, `.foldMap`, …) do not type-check on any value.
   *
   * A `final class` storing `embed` directly — NOT an abstract member — per the composed-dispatch
-  * findings on [[Getter]] / [[Review]]. Fused `andThen` members keep build-only chains concrete.
+  * findings on [[Getter]] / [[Review]]. `andThen` keeps build-only chains concrete.
   */
 final class Unfold[T, B, F[_]] @scala.annotation.publicInBinary private (val embed: F[B] => T)
     extends Optic[Nothing, T, Nothing, B, Forget[F]]:
@@ -38,42 +36,6 @@ final class Unfold[T, B, F[_]] @scala.annotation.publicInBinary private (val emb
 
   def to(s: Nothing): Forget[F][X, Nothing] = s
   def from(fb: Forget[F][X, B]): T = embed(fb.value)
-
-  /** Fused `Unfold.andThen(Review)` — pre-process each part. `inner` builds the part `B` from a
-    * `D`, so the composite assembles `T` from a layer of `D`s: `embed ∘ map(inner.reverseGet)`.
-    * Needs only `Functor[F]`, so it is available to pattern-functor algebras. `inline` for the same
-    * per-level-lambda reason as [[Getter.andThen]] / [[Review.andThen]].
-    */
-  inline def andThen[D](inner: Review[B, D])(using F: Functor[F]): Unfold[T, D, F] =
-    holding(embed, inner.build) { (f, g) => new Unfold(fd => f(F.map(fd)(g))) }
-
-  /** Fused `Unfold.andThen(Unfold)` — layered algebra composition on a shared `F`. `inner`
-    * assembles the part `B` from its own layer `F[D]`; the composite assembles `T` from that layer
-    * by re-lifting the single assembled `B` via `pure` — the same algebraic-lens pull as
-    * `assocForgetMonad` (`from_outer ∘ pure ∘ from_inner`), so `Applicative[F]` is required and
-    * pattern functors are excluded, exactly as they are from same-carrier `Fold.andThen`.
-    */
-  inline def andThen[D](inner: Unfold[B, D, F])(using F: Applicative[F]): Unfold[T, D, F] =
-    holding(embed, inner.embed) { (f, g) => new Unfold(fd => f(F.pure(g(fd)))) }
-
-  /** Build-only outer ∘ ANY reversible inner — an `Unfold` only builds, so the inner's read side is
-    * irrelevant and only its build half is threaded: each part `D` is mended to a `B` via
-    * `reverseGet` (available when `G` admits a `ReverseAccessor`: `Direct` for Iso, `Either` for
-    * Prism), then the layer embeds. The build-direction mirror of [[Getter]]'s `andThenReadAny`;
-    * the fused `andThen(Review)` member above stays as the more-specific fast path.
-    */
-  @targetName("andThenBuildAny")
-  inline def andThen[G[_, _], D](inner: Optic[?, B, ?, D, G])(using
-      ra: ReverseAccessor[G],
-      F: Functor[F],
-  ): Unfold[T, D, F] =
-    holding(embed, inner) { (f, i) => new Unfold(fd => f(F.map(fd)(d => i.reverseGet(d)))) }
-
-  /** `g ∘ embed` — rehome the assembled whole. Backs the fused [[Review.andThen]] (which cannot
-    * reach the private constructor from its own file).
-    */
-  private[optics] def into[U](g: T => U): Unfold[U, B, F] =
-    new Unfold(fb => g(embed(fb)))
 
 /** Constructors for [[Unfold]] — build-only multi-focus optic, backed by `Forget[F]` (`Forget[F][X,
   * B] = F[B]`) with `S = A = Nothing` ruling out the read path; `.embed` is the consumption
@@ -111,3 +73,22 @@ object Unfold:
     */
   def algebra[T, B, F[_]](embed: F[B] => T): Unfold[T, B, F] =
     new Unfold(embed)
+
+/** An [[Unfold]] from a pair: two layers, or one layer around or inside a build. */
+trait UnfoldShape extends ReviewShape:
+
+  inline given layers: [T, B, D, F[_]] => (F: Applicative[F])
+    => Composition[Unfold[T, B, F], Unfold[B, D, F], Unfold[T, D, F]] =
+    new Composition((o, i) => Unfold(fd => o.embed(F.pure(i.embed(fd)))))
+
+  inline given parts: [T, B, D, F[_], G[_, _], I <: Optic[?, B, ?, D, G]]
+    => (F: Functor[F], G: ReverseAccessor[G])
+    => Composition.Exact[Unfold[T, B, F], I, Unfold[T, D, F]] =
+    new Composition.Exact((o, i) =>
+      val build = Review.builder(i)
+      Unfold(fd => o.embed(F.map(fd)(build)))
+    )
+
+  inline given whole: [T, B, D, F[_, _], G[_], O <: Optic[?, T, ?, B, F]]
+    => (F: ReverseAccessor[F]) => Composition.Exact[O, Unfold[B, D, G], Unfold[T, D, G]] =
+    new Composition.Exact((o, i) => Unfold(Composition.fuse(Review.builder(o), i.embed)))

@@ -1,6 +1,7 @@
 package dev.constructive.eo
 package compose
 
+import cats.data.Chain
 import cats.{Foldable, Functor, FunctorFilter, Monoid}
 
 import forgetful.ForgetfulFold
@@ -26,10 +27,9 @@ import optics.{ForgetFold, Getter, Optic, PickFold}
   * into `Option`, `Either[E, *]` or an error-carrying result type stays one, with the inner read
   * applied inside it, instead of being flattened to a `List` of foci.
   *
-  * Drives the read-collapse `andThen` members: the `Optic` trait's *any-outer ∘ read-only-inner*
-  * overload and the *read-only-outer ∘ any-inner* members on [[optics.Getter]] /
-  * [[optics.PickFold]] / [[optics.ForgetFold]]. Instances live in this companion, so they are in
-  * implicit scope for every carrier pair with no import.
+  * [[optics.Optic.andThen]] uses it for a pair with a read-only side whose two classes do not say
+  * how to read directly. Instances live in this companion, so they are in implicit scope for every
+  * carrier pair with no import.
   *
   * @tparam F
   *   outer optic's carrier
@@ -41,7 +41,7 @@ trait ReadCompose[F[_, _], G[_, _]]:
     * `ForgetFold[*, List, *]`; concrete so collapsed chains keep collapsing through the fused
     * members.
     */
-  type Out[_, _]
+  type Out[S, C] <: Optic[S, ?, C, ?, ?]
 
   def compose[S, T, A, B, V, C, D](
       outer: Optic[S, T, A, B, F],
@@ -209,8 +209,10 @@ trait LowPriorityReadCompose:
         inner: Optic[A, V, C, D, G],
     ): ForgetFold[S, List, C] =
       new ForgetFold[S, List, C](s =>
+        // a `Chain`: `List`'s monoid copies what is already collected at every focus
         FF.foldMap(
-          (a: A) => FG.foldMap((c: C) => c :: Nil, inner.to(a))(using Monoid[List[C]]),
+          (a: A) => FG.foldMap(Chain.one[C], inner.to(a))(using Monoid[Chain[C]]),
           outer.to(s),
-        )(using Monoid[List[C]])
+        )(using Monoid[Chain[C]])
+          .toList
       )

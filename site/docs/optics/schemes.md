@@ -519,7 +519,7 @@ refoldSum.get(2)
 intermediate structure is large; reach for `ana` / `cata` / `cross` when you want the
 intermediate `S`, or want to drop the schemes into a larger optic pipeline.
 
-`cross` is overloaded (like `andThen`): a trait-member overload composes under a single carrier,
+`cross` is overloaded: a trait-member overload composes under a single carrier,
 and a `Morph`-bridged overload (same name) composes *across* carriers — overload resolution picks
 the right one. So crossing a builder with a **`Fold`** (not just a single-focus getter) bridges
 `Direct → Forget` via `Morph` and reads *many* foci from what was built — read-many falls out of

@@ -5,6 +5,7 @@ import cats.instances.function.*
 import cats.{Distributive, Functor}
 
 import data.{ModifyF, ModifyFOptic}
+import forgetful.ForgetfulFunctor
 
 /** Constructor for `Modify` — write-only single-focus optic, backed by `ModifyF`. The caller
   * applies a function at the focus but cannot read it back; useful when observation would leak
@@ -14,7 +15,7 @@ import data.{ModifyF, ModifyFOptic}
   * `Modify.modify` and `Setter.set` ↦ `Modify.replace` — do not look for a `Setter` type here.
   *
   * [[Modify.apply]] returns a concrete [[Modify]], so a Modify composes with another Modify through
-  * the ordinary `andThen` (the fused [[Modify.andThen]]) — `s1.andThen(s2).modify(f) ==
+  * the ordinary `andThen` (see [[Optic.andThen]]) — `s1.andThen(s2).modify(f) ==
   * s1.modify(s2.modify(f))` — exactly as `Iso` / `Lens` / `Getter` compose via their own fused
   * subclasses, bypassing the generic `AssociativeFunctor[ModifyF]` round-trip.
   */
@@ -46,6 +47,14 @@ object Modify:
   def functor[F[_], A, B](using F: Functor[F]): Modify[F[A], F[B], A, B] =
     Modify(f => fa => F.map(fa)(f))
 
+  private[optics] inline def modifier[S, T, A, B, F[_, _]](o: Optic[S, T, A, B, F])(
+      f: A => B
+  )(using ForgetfulFunctor[F]): S => T =
+    inline o match
+      case x: CanModifyP[S, T, A, B] => x.modify(f)
+      case x: Traversal[S, T, A, B]  => x.modify(f)
+      case _                         => Optic.modify(o)(f)
+
 /** Concrete Optic subclass for a write-only modifier. Stores the writer `modifyFn` directly (so the
   * hot path skips the `ModifyF` carrier round-trip the generic extension performs) and carries a
   * fused `andThen` for modify∘modify composition — the same shape as [[GetReplaceLens]] /
@@ -71,14 +80,13 @@ final class Modify[S, T, A, B](val modifyFn: (A => B) => S => T)
   def modifyF[G[_]](f: A => G[B])(using G: Distributive[G] & Functor[G]): S => G[T] =
     s => G.map(G.distribute[[x] =>> A => x, A, B](identity)(f))(g => modifyFn(g)(s))
 
-  /** Fused `Modify.andThen(…)` for any inner that can modify — another `Modify`, a lens, iso, prism
-    * or optional: the composite writer is `modifyFn(inner.modify(g))`, again a `Modify`, with no
-    * `ModifyF` carrier round-trip (`Plated.everywhere[Expr].andThen(varPrism)` is "every variable,
-    * rewritten"). Scala's overload resolution picks this whenever the inner is a `CanModifyP`; any
-    * other inner falls back to the generic `Optic.andThen`.
-    *
-    * `inline` so a deep `modify.andThen(modify)…` chain splices distinct writer lambdas per level,
-    * staying under C2's recursive-inline cap (see [[Getter.andThen]]).
-    */
-  inline def andThen[C, D](inner: CanModifyP[A, B, C, D]): Modify[S, T, C, D] =
-    holding(modifyFn, inner) { (f, i) => new Modify(g => f(i.modify(g))) }
+/** A [[Modify]] from a pair with one. */
+trait ModifyShape extends CarrierShape:
+
+  inline given modify: [S, T, A, B, C, D, I <: CanModifyP[A, B, C, D]]
+    => Composition[Modify[S, T, A, B], I, Modify[S, T, C, D]] =
+    new Composition((o, i) => Modify(f => o.modify(i.modify(f))))
+
+  inline given intoModify: [S, T, A, B, C, D, F[_, _], O <: Optic[S, T, A, B, F]]
+    => ForgetfulFunctor[F] => Composition.Exact[O, Modify[A, B, C, D], Modify[S, T, C, D]] =
+    new Composition.Exact((o, i) => Modify(f => Modify.modifier(o)(i.modify(f))))

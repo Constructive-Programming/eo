@@ -14,7 +14,7 @@ inheritance hierarchy, so the library reads as beautifully as the
 code you write with it. eo is built for **performance and
 industrial application**, and it accepts internal complexity to get
 there. The library's own source is not the most elegant code you
-will ever read — existential carriers, fused composition overloads,
+will ever read — existential carriers, a compile-time composition table,
 opaque types, hand-tuned array machines — but every one of those
 choices buys something at *your* call site:
 

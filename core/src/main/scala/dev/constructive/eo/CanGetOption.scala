@@ -15,8 +15,10 @@ import optics.Optic
   * `Monoid.empty`).
   */
 @FunctionalInterface
-trait CanGetOption[S, A] extends CanFold[S, A]:
+trait CanGetOption[S, A] extends CanFold[S, A], AtMostOne[S, A]:
   def getOption(s: S): Option[A]
+
+  private[eo] inline def peek(s: S): Option[A] = getOption(s)
 
   def foldMap[M: Monoid](f: A => M)(s: S): M =
     getOption(s) match

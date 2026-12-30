@@ -1,9 +1,8 @@
 package dev.constructive.eo
 package optics
 
-import scala.annotation.{publicInBinary, targetName}
+import scala.annotation.publicInBinary
 
-import compose.*
 import data.Direct
 
 /** Concrete Optic subclass for a read-only getter — the one-way view of an `S` whose focus `A` can
@@ -30,48 +29,14 @@ final class Getter[S, A](@publicInBinary private[optics] val read: S => A)
 
   inline def get(s: S): A = read(s)
 
-  /** Fused `Getter.andThen(Getter)` — composes the reads; the vestigial `Unit` write path needs no
-    * threading.
-    *
-    * `inline`, so every compose site gets a lambda body of its own. Two C2 limits make that matter
-    * in a depth-N chain: with one shared body, C2 takes the cascade for recursion and stops at
-    * `MaxRecursiveInlineLevel`, and the shared call site goes megamorphic, as in [[get]].
-    */
-  inline def andThen[B](inner: Getter[A, B]): Getter[S, B] =
-    new Getter(fuse(inner.read, read))
-  end andThen
-
-  /** Read-only outer ∘ ANY inner — a `Getter` only reads, so the inner's write side is irrelevant
-    * and the composite is the read-only join via [[compose.ReadCompose]] (`Getter` when the inner
-    * reads totally, `PickFold` when partially, `ForgetFold` when it has many foci). This member
-    * covers the writable inners (`getter ∘ lens / prism / optional / traversal`) that the trait's
-    * read-only-inner overload cannot reach; the fused `andThen(Getter)` / `andThen(PickFold)`
-    * members above stay as the more-specific fast paths.
-    */
-  @targetName("andThenReadAny")
-  def andThen[C, IT, IB, FI[_, _]](inner: Optic[A, IT, C, IB, FI])(using
-      rc: ReadCompose[Direct, FI]
-  ): rc.Out[S, C] =
-    rc.compose(this, inner)
-
-  /** Override of the trait's read-only-inner overload, re-homed in this class so it shares an owner
-    * with `andThenReadAny` above — otherwise a read-only inner is ambiguous between the two (the
-    * trait one wins on signature specificity, the class one on owner derivation, and dotty calls
-    * the split a tie). Same `ReadCompose` route either way.
-    */
-  override def andThen[C, IB, G[_, _]](inner: Optic[A, Unit, C, IB, G])(using
-      rc: ReadCompose[Direct, G]
-  ): rc.Out[S, C] =
-    rc.compose(this, inner)
-
 /** Constructor for `Getter` — read-only single-focus optic, backed by `Direct` with `T = B = Unit`.
   * `.get(s)` is the only meaningful operation; the write path is vestigial.
   *
   * Both the leftover `T` *and* the back-focus `B` are `Unit`, which makes the read-only-ness
   * explicit in the type (there is no `B` to put back). [[Getter.apply]] returns a concrete
-  * [[Getter]], so a Getter composes with another Getter through the ordinary `andThen` (the fused
-  * `Getter.andThen`) — `g1.andThen(g2)` reads `s => g2.get(g1.get(s))` — exactly as `Iso` / `Lens`
-  * compose via their own fused subclasses.
+  * [[Getter]], so a Getter composes with another Getter through the ordinary `andThen` —
+  * `g1.andThen(g2)` reads `s => g2.get(g1.get(s))` — exactly as `Iso` / `Lens` compose via their
+  * own fused subclasses.
   */
 object Getter:
 
@@ -87,3 +52,25 @@ object Getter:
     */
   def apply[S, A](get: S => A): Getter[S, A] =
     new Getter(get)
+
+  /** The read of an optic, as a function: the one it stores, when it does. */
+  private[optics] inline def reader[S, A](o: CanGet[S, A]): S => A =
+    inline o match
+      case x: Getter[S, A] => x.read
+      case _               => s => o.get(s)
+
+  /** One of the two only reads. */
+  final class OneReads[O, I]
+
+  sealed trait InnerReads:
+    given inner: [O, I <: Optic[?, Unit, ?, Unit, ?]] => OneReads[O, I] = new OneReads
+
+  object OneReads extends InnerReads:
+    given outer: [O <: Optic[?, Unit, ?, Unit, ?], I] => OneReads[O, I] = new OneReads
+
+/** A [[Getter]] from two reads that always hit, one of them read-only. */
+trait GetterShape extends PickFoldShape:
+
+  inline given getter: [S, A, C, O <: CanGet[S, A], I <: CanGet[A, C]] => Getter.OneReads[O, I]
+    => Composition.Exact[O, I, Getter[S, C]] =
+    new Composition.Exact((o, i) => Getter(Composition.fuse(Getter.reader(i), Getter.reader(o))))
