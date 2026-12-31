@@ -129,8 +129,8 @@ into the asymptote on large ones. It was also invisible to `-prof gc` (the two w
 always allocation-identical at 14 080 B/op @512; escape analysis elides the
 closure, so the cost was cycles, not bytes — only CI's low-noise timing resolves
 it). The traversal is where the carriers genuinely diverge: EO's `each` (carrier
-`MultiFocus[PSVec]`) collects element references into a flat focus vector and
-rebuilds via `Functor[PSVec].map`, where Monocle wraps each element in
-`Applicative[Id]` — so EO tracks the hand-written `map` more closely and
+`MultiFocus[PSVec]`) maps the container directly (when these numbers were taken it
+still collected the elements into a flat focus vector and rebuilt from it), where Monocle
+wraps each element in `Applicative[Id]` — so EO tracks the hand-written `map` more closely and
 Monocle trails, widening to ~4.8× by 512 line items (each element pays a `LineItem`
 copy that dwarfs the carrier difference).
