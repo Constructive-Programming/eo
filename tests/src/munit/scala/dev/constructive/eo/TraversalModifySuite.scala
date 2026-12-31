@@ -8,7 +8,6 @@ import cats.instances.option.given
 import cats.instances.vector.given
 import org.scalacheck.{Arbitrary, Cogen, Prop}
 
-import compose.Composer
 import data.{Conditional, MultiFocus, MultiFocusK, PSVec}
 import optics.{GetReplaceLens, Iso, Lens, Optic, Optional, Prism, Traversal}
 
@@ -76,21 +75,15 @@ class TraversalModifySuite extends munit.ScalaCheckSuite:
     Lens.second[Int, List[Int]].andThen(list).andThen(positive).andThen(even),
   )
 
-  // An inner lifted by a bridge eo did not write: it has nothing but `to` / `from`.
-  agrees(
-    "each ∘ foreign bridge",
-    Traversal
-      .each[List, (Int, Int)]
-      .andThen(second)(using
-        new Composer[Tuple2, MultiFocus[PSVec]]:
-          def to[S, T, A, B](o: Optic[S, T, A, B, Tuple2]): Optic[S, T, A, B, MultiFocus[PSVec]] =
-            val lifted = MultiFocusK.tuple2multifocusPSVec.to(o)
-            new Optic[S, T, A, B, MultiFocus[PSVec]]:
-              type X = lifted.X
-              def to(s: S): MultiFocus[PSVec][X, A] = lifted.to(s)
-              def from(b: MultiFocus[PSVec][X, B]): T = lifted.from(b)
-      ),
-  )
+  // A carrier optic eo did not write has nothing but `to` / `from`.
+  private val foreign: Optic[(Int, Int), (Int, Int), Int, Int, MultiFocus[PSVec]] =
+    val lifted = MultiFocusK.tuple2multifocusPSVec.to(second)
+    new Optic[(Int, Int), (Int, Int), Int, Int, MultiFocus[PSVec]]:
+      type X = lifted.X
+      def to(s: (Int, Int)): MultiFocus[PSVec][X, Int] = lifted.to(s)
+      def from(b: MultiFocus[PSVec][X, Int]): (Int, Int) = lifted.from(b)
+
+  agrees("each ∘ foreign carrier optic", Traversal.each[List, (Int, Int)].andThen(foreign))
 
   test("a composed conditional traversal still writes all or nothing, keeping every refusal"):
     val checked =
